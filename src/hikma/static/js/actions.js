@@ -1,11 +1,11 @@
 /* Hikma dashboard · actions.js */
-import { GB, LOOKS, MODES, PAGES, liveModel, mname, modeConfirm } from "./lib.js";
+import { GB, LOOKS, liveModel, mname, modeConfirm, modesFor, pagesFor } from "./lib.js";
 
 /* ---------------- every action, for the command palette and pins ---------------- */
 export function buildActions(S, ui) {
   const A = [];
   const add = (a) => A.push(a);
-  for (const [id, label, icon, desc] of MODES)
+  for (const [id, label, icon, desc] of modesFor(S))
     add({ id: "mode:" + id, group: "Modes", icon, title: `${label} mode`, hint: desc, on: S.mode === id,
           run: () => ui.act("mode", "mode", { mode: id }, modeConfirm(S, id)) });
   for (const x of S.models || []) {
@@ -39,7 +39,7 @@ export function buildActions(S, ui) {
   add({ id: "page:models", group: "Pages", icon: "package", title: "Models: install, download, remove", short: true, run: () => { location.hash = "#models"; } });
   add({ id: "page:system", group: "Pages", icon: "server", title: "System: updates, restart, clean up", short: true, run: () => { location.hash = "#system"; } });
   add({ id: "page:overview", group: "Pages", icon: "layout-dashboard", title: "Overview", short: true, run: () => { history.pushState(null, "", location.pathname); dispatchEvent(new HashChangeEvent("hashchange")); } });
-  for (const [v, t, ic] of PAGES.slice(1)) if (!["system", "models"].includes(v)) add({ id: "page:" + v, group: "Pages", icon: ic, title: t, short: true, run: () => { location.hash = "#" + v; } });
+  for (const [v, t, ic] of pagesFor(S).slice(1)) if (!["system", "models"].includes(v)) add({ id: "page:" + v, group: "Pages", icon: ic, title: t, short: true, run: () => { location.hash = "#" + v; } });
   add({ id: "updates-check", group: "System", icon: "refresh-cw", title: "Check for system updates", run: () => ui.act("upd-check", "updates-check", {}) });
   add({ id: "comfy-free", group: "Image & video", icon: "zap", title: "Free ComfyUI memory", disabled: !S.comfy.up || S.comfy.running > 0,
         hint: S.comfy.running ? "wait for the job" : "", run: () => ui.act("comfyfree", "comfy-free", {}) });

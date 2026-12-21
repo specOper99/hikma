@@ -102,7 +102,7 @@ export function HardwarePage({ S }) {
         <div class="kv"><span>Swap</span><code>${H.mem.swap_total ? `${GiB(H.mem.swap_total - H.mem.swap_free)} of ${GiB(H.mem.swap_total)} GiB used` : "none"}</code></div><//>
     </div><div class="col">
       <${Panel} id="h-disk" span=${6} title="Disks" icon="hard-drive">
-        ${H.disks.map(d => html`<div class="disk" key=${d.name}><div class="dh"><b>${d.model || d.name}</b><span class="muted sm">${d.kind} · ${GB(d.size)}${d.firmware ? " · firmware " + d.firmware : ""}</span></div>
+        ${H.disks.map(d => html`<div class="disk" key=${d.name}><div class="disk-h"><b>${d.model || d.name}</b><span class="muted sm">${d.kind} · ${GB(d.size)}${d.firmware ? " · firmware " + d.firmware : ""}</span></div>
           ${d.parts.filter(p => p.usage).map(p => { const used = p.usage.total - p.usage.free, pct = used / p.usage.total * 100;
             return html`<div class="meter" key=${p.name}><div class="ml"><span class="mono">${p.mount}</span><span class="num">${GB(used)} of ${GB(p.usage.total)} · ${GB(p.usage.free)} free</span></div>
               <div class="track"><i style=${{ width: pct + "%" }}></i></div></div>`; })}</div>`)}<//>
@@ -154,6 +154,7 @@ export const PRESETS = [
   { title: "Video mode every night", action: "mode", body: { mode: "video" }, time: "01:00", days: [0, 1, 2, 3, 4, 5, 6] },
   { title: "Chat mode every morning", action: "mode", body: { mode: "chat" }, time: "08:00", days: [0, 1, 2, 3, 4, 5, 6] },
   { title: "Check for updates daily", action: "updates-check", body: {}, time: "06:00", days: [0, 1, 2, 3, 4, 5, 6] },
+  { title: "Weekly settings backup", action: "backup-now", body: {}, time: "03:30", days: [6] },
   { title: "Weekly clean-up", action: "cleanup", body: { kind: "comfy-temp" }, time: "04:00", days: [6] },
 ];
 export function ScheduleEditor({ S, spec, item, onSave, onCancel }) {

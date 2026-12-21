@@ -1,8 +1,8 @@
 /* Hikma dashboard · app.js */
 import { html, render, useState, useEffect, useRef, useMemo, useCallback } from "./preact.js";
 import { buildActions } from "./actions.js";
-import { Confirm, Logs, Mark, Media, layout } from "./components.js";
-import { I, PAGES, api, applyLook, cap, loadPrefs, modeConfirm, now, savePrefs } from "./lib.js";
+import { Confirm, Logs, Mark, Media, Modal, layout } from "./components.js";
+import { I, PAGES, api, applyLook, cap, loadPrefs, modeConfirm, now, pagesFor, savePrefs } from "./lib.js";
 import { Activity, Alerts, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
 import { ModelsPage, SystemPage } from "./pages/admin.js";
 import { ActivityPage, HealthPage } from "./pages/health.js";
@@ -20,7 +20,7 @@ export function App() {
   const [prefs, setPrefs] = useState(loadPrefs), [busy, setBusy] = useState(new Set());
   const [toasts, setToasts] = useState([]), [ask, setAsk] = useState(null), [logs, setLogs] = useState(null), [media, setMedia] = useState(null);
   const [palette, setPalette] = useState(false), [sheet, setSheet] = useState(false), [stamp, setStamp] = useState(0);
-  const [media2, setMedia2] = useState(null), [keysHelp, setKeysHelp] = useState(false);
+  const [media2, setMedia2] = useState(null), [keysHelp, setKeysHelp] = useState(false), [more, setMore] = useState(false);
   const lastEvent = useRef(null), prefsRef = useRef(prefs);
   const viewOf = () => (PAGES.find(p => "#" + p[0] === location.hash) || PAGES[0])[0];
   const [view, setView] = useState(viewOf);
@@ -107,7 +107,7 @@ export function App() {
   const panels = { console: Console, now: Now, trends: Trends, jobs: Jobs, models: Models, services: Services, activity: Activity, network: Network, alerts: Alerts, storage: Storage, help: Help };
   return html`
     <header class="top"><div class="top-in">
-      <div class="brand"><${Mark} /><div><b>Hikma</b><small>${activityLine(S) || [S.mode ? cap(S.mode) + " mode" : "Mixed", S.host].filter(Boolean).join(" · ")}</small></div></div>
+      <div class="brand"><${Mark} /><div><b>Hikma${S.me && S.me.role !== "admin" ? html` <span class="rolechip" title=${"Signed in as " + S.me.who}>${S.me.role}</span>` : ""}</b><small>${activityLine(S) || [S.mode ? cap(S.mode) + " mode" : "Mixed", S.host].filter(Boolean).join(" · ")}</small></div></div>
       <nav class="pins" aria-label="Pinned actions">
         ${prefs.pins.map(id => actions.find(a => a.id === id)).filter(Boolean).map(a => html`<button class="pin ${a.on ? "on" : ""}" key=${a.id} disabled=${a.disabled}
             title=${a.title} onClick=${a.run}><${I} n=${a.icon} />${a.short ? a.title : a.title.replace(/ mode$/, "")}</button>`)}
@@ -118,12 +118,14 @@ export function App() {
       <span class="live" role="status"><span class="led ${fresh ? "ok" : "bad"}"></span><span class="lab">${fresh ? "live" : "offline"}</span></span>
     </div></header>
     <nav class=${"sidenav" + (prefs.navSmall ? " small" : "")} aria-label="Pages">
-      ${PAGES.map(([v, t, ic, grp], i) => {
+      ${pagesFor(S).map(([v, t, ic, grp], i, list) => {
         const badge = v === "models" && (S.tasks || []).some(x => x.status === "running" && x.kind === "download") ? "dot"
           : v === "system" && (S.tasks || []).some(x => x.status === "running" && x.kind === "updates") ? "dot" : null;
-        const head = i > 0 && PAGES[i - 1][3] !== grp ? html`<div class="navgrp" key=${"g" + grp}>${grp}</div>` : null;
-        return html`${head}<a href=${"#" + v} key=${v} title=${t} aria-current=${view === v ? "page" : null}><${I} n=${ic} /><span>${t}</span>${badge && html`<i class="dot"></i>`}</a>`;
+        const head = i > 0 && list[i - 1][3] !== grp ? html`<div class="navgrp" key=${"g" + grp}>${grp}</div>` : null;
+        return html`${head}<a href=${"#" + v} key=${v} class=${grp === "Use" ? "primary" : ""} title=${t} aria-current=${view === v ? "page" : null}><${I} n=${ic} /><span>${t}</span>${badge && html`<i class="dot"></i>`}</a>`;
       })}
+      <button class="navmore" aria-label="More pages" aria-haspopup="dialog" aria-current=${PAGES.find(p => p[0] === view)?.[3] !== "Use" ? "page" : null} onClick=${() => setMore(true)}>
+        <${I} n="layout-dashboard" /><span>More</span>${(S.tasks || []).some(x => x.status === "running") && html`<i class="dot"></i>`}</button>
       <span class="grow"></span>
       <button class="navsize" onClick=${() => setPref({ navSmall: !prefs.navSmall })} aria-label=${prefs.navSmall ? "Show page names" : "Hide page names"} title=${prefs.navSmall ? "Show page names" : "Hide page names"}>
         <${I} n=${prefs.navSmall ? "chevron-right" : "arrow-left"} /><span>Collapse</span></button>
@@ -147,6 +149,11 @@ export function App() {
     ${media && html`<${Media} o=${media} onClose=${() => setMedia(null)} />`}
     ${media2 && html`<${Viewer} it=${media2} ui=${ui} onClose=${() => setMedia2(null)} onChanged=${media2._reload} />`}
     ${keysHelp && html`<${Shortcuts} onClose=${() => setKeysHelp(false)} />`}
+    ${more && html`<${Modal} cls="sheet more" onClose=${() => setMore(false)} label="All pages">
+      <div class="ph"><h2>All pages</h2><div class="acts"><button class="btn sm icon ghost" aria-label="Close" onClick=${() => setMore(false)}><${I} n="x" /></button></div></div>
+      ${["Use", "Manage", "Watch"].map(g => html`<div class="moregrp" key=${g}><div class="navgrp">${g}</div><div class="moregrid">
+        ${pagesFor(S).filter(p => p[3] === g).map(([v, t, ic]) => html`<a href=${"#" + v} key=${v} aria-current=${view === v ? "page" : null} onClick=${() => setMore(false)}><${I} n=${ic} s=${20} /><span>${t}</span></a>`)}</div></div>`)}
+    <//>`}
     ${ask && html`<${Confirm} c=${ask} onDone=${(v) => { ask.res(v); setAsk(null); }} />`}
   `;
 }

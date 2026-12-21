@@ -54,14 +54,14 @@ export function Sheet({ prefs, ui, actions, onClose }) {
       <h3>Look</h3>
       <div class="looks">${Object.entries(LOOKS).map(([id, l]) => html`<button class="look" aria-pressed=${String(prefs.look === id)} onClick=${() => set({ look: id })}>
         <div class="sw" style=${{ background: l.bg, border: "1px solid " + l.b }}><i style=${{ top: "10px", background: l.a }}></i><i style=${{ top: "22px", background: l.b, right: "45%" }}></i></div><b>${l.name}</b></button>`)}</div>
-      <div class="field"><span>Appearance</span><div class="seg" role="group" aria-label="Appearance">
+      <div class="setting"><span>Appearance</span><div class="seg" role="group" aria-label="Appearance">
         ${[["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([v, t]) => html`<button aria-pressed=${String(prefs.scheme === v)} onClick=${() => set({ scheme: v })}>${t}</button>`)}</div></div>
-      <div class="field"><span>Accent colour</span></div>
+      <div class="setting"><span>Accent colour</span></div>
       <div class="swatches">
         <button class="swatch auto" aria-pressed=${String(!prefs.accent)} title="The look's own accent" aria-label="Default accent" onClick=${() => set({ accent: null })}></button>
         ${ACCENTS.map(c => html`<button class="swatch" style=${{ background: c }} aria-pressed=${String(prefs.accent === c)} aria-label=${"Accent " + c} onClick=${() => set({ accent: c })}></button>`)}
       </div>
-      <div class="field"><span>Spacing</span><div class="seg" role="group" aria-label="Spacing">
+      <div class="setting"><span>Spacing</span><div class="seg" role="group" aria-label="Spacing">
         ${[["comfortable", "Comfortable"], ["compact", "Compact"]].map(([v, t]) => html`<button aria-pressed=${String(prefs.density === v)} onClick=${() => set({ density: v })}>${t}</button>`)}</div></div>
 
       <h3>Sections · order, visibility and width</h3>
@@ -75,7 +75,7 @@ export function Sheet({ prefs, ui, actions, onClose }) {
       </li>`)}</ul>
 
       <h3>Charts</h3>
-      <div class="field"><span>Range</span><div class="seg" role="group" aria-label="Chart range">
+      <div class="setting"><span>Range</span><div class="seg" role="group" aria-label="Chart range">
         ${[[900, "15 min"], [3600, "1 hour"], [21600, "6 hours"]].map(([v, t]) => html`<button aria-pressed=${String(prefs.range === v)} onClick=${() => set({ range: v })}>${t}</button>`)}</div></div>
       <div class="checks">${METRICS.map(m => html`<label><input type="checkbox" checked=${prefs.metrics.includes(m.id)}
         onChange=${(e) => set({ metrics: e.currentTarget.checked ? METRICS.map(x => x.id).filter(id => id === m.id || prefs.metrics.includes(id)) : prefs.metrics.filter(x => x !== m.id) })} />${m.label}</label>`)}</div>
@@ -88,11 +88,11 @@ export function Sheet({ prefs, ui, actions, onClose }) {
           <button class="btn sm icon ghost" aria-label=${"Unpin " + (a ? a.title : id)} onClick=${() => ui.togglePin(id)}><${I} n="x" /></button></li>`; })}
         ${prefs.pins.length === 0 && html`<li><span class="muted">Nothing pinned.</span></li>`}
       </ul>
-      <div class="field"><span><small>Open the command palette (<kbd>/</kbd>) and press the pin next to any action.</small></span>
+      <div class="setting"><span><small>Open the command palette (<kbd>/</kbd>) and press the pin next to any action.</small></span>
         <button class="btn sm" onClick=${() => { onClose(); setTimeout(() => ui.setPalette(true), 50); }}><${I} n="command" />Browse actions</button></div>
 
       <h3>This browser</h3>
-      <div class="field"><span>Desktop notifications<small>When this page is open: finished videos and problems.</small></span>
+      <div class="setting"><span>Desktop notifications<small>When this page is open: finished videos and problems.</small></span>
         <${Toggle} checked=${notifOn} label="Desktop notifications" onChange=${async (on) => {
           if (!on) return set({ notify: false });
           if (!("Notification" in window)) return ui.toast("This browser doesn't support notifications.", true);

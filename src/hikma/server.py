@@ -8,33 +8,36 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import actions, events, health, llm, metrics, ops, services, status, studio, tailscale
-from .config import DASH_PORT, DATA, HERE, OUTPUTS
+from . import access, actions, admin, events, health, llm, metrics, ops, services, status, studio, tailscale
+from .config import DASH_PORT, DATA, HERE, OUTPUTS, TAILSCALE
 from .util import HikmaError
 
 MANIFEST = {
     "name": "Hikma",
     "short_name": "Hikma",
+    "description": "Control room for your home AI server",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#0f1115",
-    "theme_color": "#0f1115",
-    "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+    "background_color": "#111214",
+    "theme_color": "#111214",
+    "icons": [
+        {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+        {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"},
+    ],
+    "shortcuts": [
+        {"name": "Chat", "url": "/#chat"},
+        {"name": "Create", "url": "/#create"},
+        {"name": "Health", "url": "/#health"},
+    ],
 }
-
-
-ICON = (
-    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='#0f1115'/>"
-    "<rect x='12' y='15' width='40' height='13' rx='3' fill='#10b981'/><rect x='12' y='36' width='40' height='13' rx='3' fill='#4b5563'/>"
-    "<circle cx='19' cy='21.5' r='2.5' fill='#0f1115'/><circle cx='19' cy='42.5' r='2.5' fill='#0f1115'/></svg>"
-)
 
 
 STATIC = HERE / "static"
 DOCS = HERE.parent.parent / "docs"  # repository checkout: src/hikma -> docs
 
 
-STATIC_TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
+STATIC_TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png"}
 
 
 CSP = (
@@ -69,20 +72,38 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def source(self):
+        ident = getattr(self, "ident", None) or {}
+        if ident.get("token"):
+            return f"api ({ident['who']})"
         ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or None
-        return f"dashboard ({tailscale.device_name(ip)})"
+        who = ident.get("who")
+        device = tailscale.device_name(ip)
+        return f"dashboard ({device}{', ' + who if who and who not in ('this machine', device) else ''})"
 
-    def allowed(self):
-        """Only this machine and its owner's Tailscale devices; blocks DNS rebinding and other sites."""
+    def identity(self):
+        """Who is asking and their role, or None to refuse. Blocks DNS rebinding first (Host allowlist).
+        See access.py for the roles and how they are assigned."""
         host = (self.headers.get("Host") or "").split(":")[0]
         if host not in ("127.0.0.1", "localhost", tailscale.tailscale_info().get("dns")):
-            return False
+            return None
+        auth = self.headers.get("Authorization")
+        if auth:
+            # a request that presents a token is judged by that token alone: a wrong one is refused, never
+            # quietly treated as a local or Tailscale request
+            tok = access.token_identity(auth)
+            return {**tok, "token": True} if tok else None
         login = self.headers.get("Tailscale-User-Login")
-        owner = tailscale.tailscale_info().get("owner")
         if login is not None:
-            return owner is not None and login == owner
+            role = access.user_role(login, tailscale.tailscale_info().get("owner"))
+            return {"role": role, "who": login} if role else None
         # No identity header: only direct local requests (a proxied request always carries X-Forwarded-For)
-        return self.headers.get("X-Forwarded-For") is None and self.client_address[0] == "127.0.0.1"
+        if self.headers.get("X-Forwarded-For") is None and self.client_address[0] == "127.0.0.1":
+            return {"role": access.ACCESS_LOCAL, "who": "this machine"}
+        return None
+
+    def allowed(self):
+        self.ident = self.identity()
+        return self.ident is not None
 
     def same_origin(self):
         """Browsers send Origin and Sec-Fetch-Site on POST; refuse anything that comes from another site.
@@ -171,21 +192,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed():
-            if not tailscale.tailscale_info().get("dns"):
+            if TAILSCALE and not tailscale.tailscale_info().get("dns"):
                 return self.send(503, {"error": "Tailscale is still starting; reload in a few seconds"})
             return self.send(403, {"error": "forbidden: open this dashboard from this machine or one of your own Tailscale devices"})
         parsed = urllib.parse.urlsplit(self.path)
         path, params = parsed.path, dict(urllib.parse.parse_qsl(parsed.query))
         ops.seen(self.source(), path)
+        need = access.route_role(path)
+        if not access.allows(self.ident["role"], need):
+            return self.send(403, {"error": f"this needs the {need} role; you have {self.ident['role']}"})
         try:
             if path in ("/", "/index.html"):
                 return self.send(200, (STATIC / "index.html").read_bytes(), "text/html")
             if path == "/manifest.webmanifest":
                 return self.send(200, json.dumps(MANIFEST).encode(), "application/manifest+json")
             if path == "/icon.svg":
-                return self.send(200, ICON.encode(), "image/svg+xml")
+                return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
             if path == "/api/status":
-                return self.send(200, status.cached_status())
+                me = {"role": self.ident["role"], "who": self.ident["who"]}
+                return self.send(200, {**access.redact(status.cached_status(), self.ident["role"]), "me": me})
             if path == "/api/history":
                 return self.send(
                     200,
@@ -222,7 +247,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/thumb":
                 return studio.thumb(self, params.get("f", ""))
             if path == "/api/backup":
-                data = json.dumps(health.backup(), indent=1).encode()
+                saved = health.backup_file(params["name"]) if params.get("name") else None
+                if params.get("name") and not saved:
+                    return self.send(404, {"error": "no such backup"})
+                data = saved.read_bytes() if saved else json.dumps(health.backup(), indent=1).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Disposition", f'attachment; filename="ai-server-backup-{time.strftime("%Y%m%d-%H%M")}.json"')
@@ -238,12 +266,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
-        # A custom header forces a CORS preflight, which this server never approves: other websites can't post here.
-        if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")):
-            return self.send(403, {"error": "missing header X-Hikma: 1"})
-        if not self.same_origin():
-            return self.send(403, {"error": "cross-site request refused"})
+        # Browsers send cookies and Tailscale identity on their own, so a browser request must prove it comes from
+        # this dashboard: a custom header (forces a CORS preflight, never approved) and a same-origin request.
+        # A bearer token is never sent automatically, so token requests skip both checks.
+        if not self.ident.get("token"):
+            if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")):
+                return self.send(403, {"error": "missing header X-Hikma: 1"})
+            if not self.same_origin():
+                return self.send(403, {"error": "cross-site request refused"})
         name = self.path.split("?")[0].removeprefix("/api/")
+        need = "operator" if name == "chat-stream" else access.action_role(name)
+        if not access.allows(self.ident["role"], need):
+            return self.send(403, {"ok": False, "error": f"your role ({self.ident['role']}) can't do this; it needs {need}"})
         if name == "chat-stream":
             n = int(self.headers.get("Content-Length") or 0)
             try:
@@ -259,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(n, cap)) or b"{}")
             msg = actions.ACTIONS[name](body, self.source())
             status._status_cache["t"] = 0
-            return self.send(200, {"ok": True, "message": msg})
+            return self.send(200, {"ok": True, **msg} if isinstance(msg, dict) else {"ok": True, "message": msg})
         except HikmaError as e:
             events.log_event("error", str(e), self.source())
             return self.send(400, {"ok": False, "error": str(e)})
@@ -271,6 +305,7 @@ def serve(port=DASH_PORT):
     # background work runs only inside the dashboard service, never in a CLI call
     ops.start_scheduler()
     studio.start()
+    admin.start()
     tailscale.tailscale_info()
     DATA.mkdir(parents=True, exist_ok=True)
     events.trim_events()

@@ -1,0 +1,9 @@
+# Example ntfy settings for private phone alerts, reached only over Tailscale.
+base-url: "https://YOUR-MACHINE.YOUR-TAILNET.ts.net:2586"
+listen-http: ":80"
+behind-proxy: true
+cache-file: "/var/cache/ntfy/cache.db"
+cache-duration: "48h"
+enable-signup: false
+enable-login: false
+web-root: "disable"

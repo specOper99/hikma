@@ -4,14 +4,16 @@ import json
 import time
 
 from . import events
-from .config import SHARES
+from .config import SHARES, TAILSCALE
 from .util import HikmaError, run
 
 _ts_cache = {}
 
 
 def tailscale_info(refresh=False):
-    """DNS name, owner login and peers (cached; peers refreshed on request)."""
+    """DNS name, owner login and peers (cached; peers refreshed on request). Empty when Tailscale is turned off."""
+    if not TAILSCALE:
+        return {}
     # At boot this can run before Tailscale is up: a missing name or owner is retried every 5 s, never kept.
     missing = not _ts_cache.get("dns") or not _ts_cache.get("owner")
     if refresh or not _ts_cache or (missing and time.time() - _ts_cache.get("tried", 0) > 5):

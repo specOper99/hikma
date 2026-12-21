@@ -13,7 +13,8 @@ code are all welcome.
 ```bash
 git clone <your fork> && cd hikma
 python3 -m pytest                      # needs only pytest
-ruff check src tests && ruff format --check src tests
+ruff check src tests scripts && ruff format --check src tests scripts
+node scripts/check-imports.mjs && node scripts/check-css.mjs
 HIKMA_CONFIG=hikma.example.toml bin/hikma serve   # run from the checkout
 ```
 
@@ -29,6 +30,8 @@ front end has no build step. If something truly needs a library, raise it in an 
   needs a test for the refusal cases too.
 - **Words on screen** are for people who are not system administrators: say what happens, in plain language,
   and what to do about a problem.
+- **New actions and routes** go in `API_HELP`, then run `python3 scripts/make-api-docs.py`. Tests fail if the API
+  reference or the example config is out of date.
 - Update `CHANGELOG.md` under "Unreleased".
 
 ## Commit messages

@@ -137,3 +137,8 @@ export const PAGES = [["overview", "Overview", "layout-dashboard", "Use"], ["cha
   ["gallery", "Gallery", "images", "Use"], ["models", "Models", "package", "Manage"], ["schedule", "Schedule", "calendar-clock", "Manage"], ["system", "System", "server", "Manage"],
   ["health", "Health", "heart-pulse", "Watch"], ["stats", "Stats", "chart-column", "Watch"], ["processes", "Processes", "activity", "Watch"], ["hardware", "Hardware", "cpu", "Watch"],
   ["logs", "Logs", "scroll-text", "Watch"], ["activity", "Activity", "history", "Watch"]];
+
+/* services turned off in the config are not in the status; hide what depends on them */
+export const hasService = (S, name) => (S.services || []).some(v => v.name === name);
+export const pagesFor = (S) => PAGES.filter(p => p[0] !== "create" || hasService(S, "comfyui"));
+export const modesFor = (S) => MODES.filter(m => m[0] !== "video" || hasService(S, "comfyui"));

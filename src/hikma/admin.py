@@ -3,6 +3,8 @@ system updates, reboot and cleanup. Long work runs as background tasks the dashb
 
 Root-only steps go through /usr/local/sbin/aictl-root (see root/aictl-root), via `sudo -n`."""
 
+import contextlib
+import fcntl
 import hashlib
 import http.client
 import json
@@ -404,11 +406,47 @@ def load_downloads():
     try:
         for t in json.loads(DL_FILE.read_text()):
             if t["status"] == "running":
-                t["status"], t["detail"] = "failed", "stopped by a restart; start it again to resume"
+                # the dashboard stopped mid-download (restart, update, power cut): start() picks it up again
+                t["status"], t["detail"], t["interrupted"] = "failed", "stopped by a restart", True
             t["_h"] = None
             TASKS[t["id"]] = t
     except Exception:
         pass
+
+
+def resume_body(t: dict) -> dict | None:
+    """What download_start needs to pick an interrupted download up again (None if it can't)."""
+    if t.get("body"):
+        return dict(t["body"])
+    if t.get("repo") and t.get("files") and t.get("target"):  # saved by an older version
+        return {"repo": t["repo"], "files": list(t["files"]), "target": t["target"]}
+    return None
+
+
+def resume_interrupted(delay: float = 15) -> None:
+    """Start downloads that were running when the dashboard stopped. Partial files are kept in the
+    staging folder, so each continues where it stopped and is checked against its checksum as usual."""
+
+    def work():
+        time.sleep(delay)  # let the network and Tailscale come up after a reboot
+        for t in [x for x in list(TASKS.values()) if x.get("interrupted") and x["kind"] == "download"]:
+            t["interrupted"] = False
+            body = resume_body(t)
+            if not body:
+                continue
+            try:
+                download_start(body, "restart")
+                t["detail"] = "stopped by a restart; resumed as a new task"
+            except HikmaError as e:
+                t["detail"] = f"stopped by a restart; could not resume: {e}"
+        save_downloads()
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def start() -> None:
+    """Background work of the dashboard service (never run by a CLI call)."""
+    resume_interrupted()
 
 
 def save_downloads():
@@ -462,7 +500,14 @@ def download_start(body, source="hikma"):
         raise HikmaError("preset name: lowercase letters, digits, . _ -")
     title = f"Download {repo.split('/')[1]}" + (f" · {Path(chosen[0]['path']).name}" if len(chosen) == 1 else f" · {len(chosen)} files")
     t = task("download", title, _download, repo, chosen, target, subdir, preset)
-    t.update(repo=repo, target=target, size=need, source=source, files=[f["path"] for f in chosen])
+    t.update(
+        repo=repo,
+        target=target,
+        size=need,
+        source=source,
+        files=[f["path"] for f in chosen],
+        body={k: body[k] for k in ("repo", "files", "target", "folder", "preset") if body.get(k)},
+    )
     events.log_event("action", f"Started downloading {', '.join(Path(f['path']).name for f in chosen)[:160]} from {repo}", source)
     save_downloads()
     return f"Download started ({gb(need)})"
@@ -471,6 +516,28 @@ def download_start(body, source="hikma"):
 def _download(t, repo, files, target, subdir, preset):
     job = STAGING / ("dl-" + hashlib.sha1((repo + "|" + "|".join(f["path"] for f in files)).encode()).hexdigest()[:12])
     job.mkdir(parents=True, exist_ok=True)
+    lock = lock_job(job)  # held until this function returns
+    try:
+        return _download_locked(t, repo, files, target, subdir, preset, job)
+    finally:
+        lock.close()
+        with contextlib.suppress(OSError):
+            (job / ".lock").unlink()
+            job.rmdir()  # only succeeds when nothing partial is left
+
+
+def lock_job(job: Path):
+    """An exclusive lock on one download's staging folder, so two processes never write the same partial file."""
+    f = open(job / ".lock", "w")  # noqa: SIM115 - the open file is the lock
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise HikmaError("this download is already running in another Hikma process") from None
+    return f
+
+
+def _download_locked(t, repo, files, target, subdir, preset, job):
     total = sum(f["size"] for f in files)
     done_before = 0
     for _i, f in enumerate(files):

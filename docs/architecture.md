@@ -12,11 +12,11 @@ Modules depend only on modules above them in this list, except where a function 
 | Layer | Modules | Job |
 |---|---|---|
 | Base | `config`, `util` | Settings from the TOML file; running commands; HTTP to local services |
-| Records | `events`, `notify`, `settings` | Activity log; phone alerts and muting; settings changed from the dashboard |
+| Records | `events`, `notify`, `webhooks`, `settings`, `access` | Activity log; phone alerts and muting; alerts to other apps; settings changed from the dashboard; roles and API tokens |
 | Machine | `system`, `services`, `tailscale`, `tuning` | Readings from /proc and /sys; systemd units and containers; Tailscale; Strix Halo checks |
 | AI services | `llm`, `comfy` | llama.cpp router (models, memory check, live requests); ComfyUI (jobs, queue, workflows) |
 | Combined | `modes`, `status`, `metrics` | One-step modes; the status snapshot, alerts and the background sampler; Prometheus output |
-| Features | `admin`, `ops`, `health`, `studio` | Models and system jobs; processes, logs and schedule; health and uptime; chat, create, gallery, stats |
+| Features | `admin`, `ops`, `health`, `studio`, `doctor`, `release` | Models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check |
 | Entry points | `actions`, `server`, `cli` | The action table and API reference; the HTTP server; the command line |
 
 Conventions:
@@ -24,6 +24,9 @@ Conventions:
 - **State changes go through `actions.ACTIONS`.** Each action is `name -> function(body, source)` and returns
   a short sentence for the user. The server, the scheduler and the CLI all use this table, so every change is
   validated and logged the same way (`events.log_event`).
+- **Every request has a role.** `server.identity()` decides who is asking, `access.py` decides what they may do. A new
+  action needs admin unless it is added to `access.OPERATOR_ACTIONS`; a new route that shows secrets goes in `GET_ROLES`.
+- **Optional services may be missing.** Check `config.SERVICES` before using one (`tests/test_minimal_setup.py`).
 - **Errors meant for people** are `util.HikmaError("plain sentence")`. The server turns them into
   `{"ok": false, "error": ...}`; anything else is a bug.
 - **Reads are cheap or cached.** The dashboard polls `/api/status` every few seconds; slow readings
@@ -36,6 +39,7 @@ Conventions:
   ES module. No bundler, no npm install: edit a file and reload.
 - `js/lib.js` (helpers, preferences, constants) → `js/components.js` (shared pieces) → `js/overview.js`
   (Overview panels) and `js/pages/*.js` (one file per group of pages) → `js/app.js` (routing, header, sidebar).
+- One class name belongs to one feature: `scripts/check-css.mjs` fails when a class is defined twice.
 - Styles are in `css/app.css`, organised by area; colours and sizes are CSS custom properties, so the three
   looks (instrument, paper, terminal) and light/dark are only token changes.
 - The page runs under a strict Content Security Policy: no inline scripts, no third-party hosts.
@@ -49,4 +53,7 @@ Conventions:
 | `uptime.json` | per-minute service states for 7 days |
 | `usage.json` | tokens, jobs and energy per day |
 | `settings.json`, `schedule.json`, `notify.json` | what you change on the dashboard (`notify.json` holds the private alert topic) |
+| `tokens.json`, `webhooks.json` | API token hashes; webhook addresses (private files) |
+| `backups/` | the newest 14 saved settings backups |
+| `downloads.json` | downloads, so interrupted ones resume after a restart |
 | `templates.json`, `media-meta.json`, `thumbs/` | Create templates; Gallery metadata and previews |

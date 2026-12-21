@@ -7,7 +7,7 @@ import threading
 import time
 import urllib.request
 
-from . import events, settings, tailscale
+from . import events, settings, tailscale, webhooks
 from .config import DATA, NTFY_URL, SHARES
 from .util import HikmaError, http
 
@@ -53,7 +53,7 @@ def save_notify(c):
     tmp.replace(NOTIFY_FILE)
 
 
-def push(text, kind="test", title="AI Server"):
+def push(text, kind="test", title="Hikma"):
     """Send one notification to the phone through the local ntfy server. Returns True if it was accepted."""
     c = notify_config()
     prio, tag = PUSH_STYLE.get(kind, ("3", "bell"))
@@ -69,17 +69,18 @@ def push(text, kind="test", title="AI Server"):
 
 
 def maybe_push(kind, text, meta):
+    """Send an event to the phone and to webhooks, unless it is muted or a job too short to matter."""
     try:
+        if kind not in NOTIFY_KINDS or is_muted(meta.get("key")):
+            return
         c = notify_config()
-        if not c.get("enabled") or not c.get("kinds", {}).get(kind):
-            return
-        if is_muted(meta.get("key")):
-            return
         if kind == "job_done" and meta.get("took") is not None and meta["took"] < c.get("min_job_seconds", 0):
             return
-        threading.Thread(target=push, args=(text, kind), daemon=True).start()
-    except Exception:
-        pass
+        webhooks.send_all(kind, text)
+        if c.get("enabled") and c.get("kinds", {}).get(kind):
+            threading.Thread(target=push, args=(text, kind), daemon=True).start()
+    except Exception as e:  # alerts are best effort: never break the action that caused them
+        print(f"alerts: {e}", flush=True)
 
 
 def notify_status():

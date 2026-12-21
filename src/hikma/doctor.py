@@ -1,0 +1,168 @@
+"""Setup check: is everything Hikma manages installed and where the config says it is?
+
+``hikma doctor`` and the System page's "Setup check" show the same list. Health (health.py) answers "does it
+work right now?"; this module answers "is it set up?", with the next step for each gap.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+from . import tailscale
+from .config import (
+    CHAT_MODELS,
+    COMFY_DIR,
+    CONFIG_FILE,
+    DASH_UNIT,
+    DATA,
+    HELPER,
+    LLAMA_DIR,
+    LLAMA_INI,
+    OUTPUTS,
+    SERVICES,
+    TAILSCALE,
+)
+from .util import run
+
+GUIDE = "docs/setup.md"
+
+
+def item(group: str, name: str, ok: bool | None, detail: str, fix: str | None = None) -> dict:
+    """ok: True = set up, None = optional and missing, False = needed and missing."""
+    return {"group": group, "name": name, "ok": ok, "detail": detail, "fix": None if ok else fix}
+
+
+def check_python(version: tuple[int, ...]) -> dict:
+    ok = version[:2] >= (3, 11)
+    return item("Hikma", "Python 3.11 or newer", ok, ".".join(map(str, version[:3])), "Install a newer Python (Ubuntu 24.04+ has one)")
+
+
+def check_path(group: str, name: str, path: Path, fix: str, optional: bool = False) -> dict:
+    exists = path.exists()
+    return item(group, name, True if exists else None if optional else False, str(path) if exists else f"{path} not found", fix)
+
+
+def check_tool(name: str, why: str, package: str) -> dict:
+    found = shutil.which(name)
+    return item("Tools", name, True if found else None, found or f"not installed ({why})", f"sudo apt install {package}")
+
+
+def check_unit(name: str, service: dict, load_state: str) -> dict:
+    ok = load_state.strip() == "loaded"
+    scope = "--user " if service["kind"] == "user" else ""
+    return item(
+        "Services",
+        service["label"],
+        ok,
+        f"{service['unit']} {'installed' if ok else 'not found'}",
+        f"Create {service['unit']} (examples in packaging/systemd/), then: systemctl {scope}enable --now {service['unit']}. "
+        f"Or set enabled = false for it in the config. See {GUIDE}",
+    )
+
+
+def check_container(service: dict, inspect_rc: int) -> dict:
+    ok = inspect_rc == 0
+    return item(
+        "Services",
+        service["label"],
+        ok,
+        f"container {service['container']} {'found' if ok else 'not found'}",
+        f"Start it with Docker (commands in {GUIDE}), or set enabled = false for it in the config",
+    )
+
+
+def checks() -> list[dict]:
+    out = [
+        check_python(sys.version_info[:3]),
+        item(
+            "Hikma",
+            "Config file",
+            True if CONFIG_FILE and CONFIG_FILE.exists() else None,
+            str(CONFIG_FILE) if CONFIG_FILE else "using the defaults",
+            "Copy hikma.example.toml to ~/.config/hikma/config.toml",
+        ),
+        item("Hikma", "Data folder is writable", os.access(DATA, os.W_OK), str(DATA), f"mkdir -p {DATA}"),
+    ]
+    _, state = run(["systemctl", "--user", "is-enabled", DASH_UNIT], timeout=5)
+    enabled = state.strip() == "enabled"
+    out.append(
+        item(
+            "Hikma",
+            "Starts with the computer",
+            enabled,
+            f"{DASH_UNIT}: {state.strip()[:60] or 'unknown'}",
+            "Run scripts/install.sh from the Hikma folder",
+        )
+    )
+    _, linger = run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"], timeout=5)
+    out.append(
+        item(
+            "Hikma",
+            "Runs without anyone logged in",
+            linger.strip() == "yes",
+            f"linger: {linger.strip()[:20] or 'unknown'}",
+            "sudo loginctl enable-linger $USER",
+        )
+    )
+    out.append(
+        item(
+            "Hikma",
+            "Root helper",
+            True if os.path.exists(HELPER) else None,
+            HELPER if os.path.exists(HELPER) else "not installed (model installs, updates and restarts are off)",
+            "sudo bash root/install.sh",
+        )
+    )
+
+    for name, s in SERVICES.items():
+        if s["kind"] == "docker":
+            rc, _ = run(["docker", "inspect", "-f", "{{.Id}}", s["container"]], timeout=10)
+            out.append(check_container(s, rc))
+        else:
+            scope = ["--user"] if s["kind"] == "user" else []
+            _, loaded = run(["systemctl", *scope, "show", "-p", "LoadState", "--value", s["unit"]], timeout=5)
+            out.append(check_unit(name, s, loaded))
+
+    out += [
+        check_path("Folders", "llama.cpp", LLAMA_DIR, f"Install a llama.cpp build there, or set [chat] install_dir. See {GUIDE}"),
+        check_path("Folders", "Chat model presets", LLAMA_INI, f"Create the router presets file (example in {GUIDE})"),
+        check_path("Folders", "Chat models", CHAT_MODELS, f"sudo mkdir -p {CHAT_MODELS}"),
+    ]
+    if "comfyui" in SERVICES:
+        out.append(check_path("Folders", "ComfyUI", COMFY_DIR, "Clone ComfyUI there, or set [comfyui] dir"))
+        out.append(check_path("Folders", "Outputs", OUTPUTS, "Set [dashboard] outputs_dir to ComfyUI's output folder", optional=True))
+    out += [
+        check_tool("ffmpeg", "previews in the Gallery", "ffmpeg"),
+        check_tool("ffprobe", "prompts and length of videos", "ffmpeg"),
+        check_tool("gio", "moving deleted files to the Trash", "libglib2.0-bin"),
+    ]
+    if TAILSCALE:
+        dns = tailscale.tailscale_info().get("dns")
+        out.append(
+            item(
+                "Remote access",
+                "Tailscale",
+                bool(dns),
+                "connected" if dns else "not connected",
+                "Install it from tailscale.com, then: sudo tailscale up. Or set [tailscale] enabled = false",
+            )
+        )
+    return out
+
+
+def report() -> dict:
+    items = checks()
+    return {
+        "items": items,
+        "summary": {
+            "ok": sum(i["ok"] is True for i in items),
+            "optional": sum(i["ok"] is None for i in items),
+            "missing": sum(i["ok"] is False for i in items),
+        },
+    }
+
+
+GET = {"/api/doctor": lambda p: report()}

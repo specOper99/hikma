@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 
 from . import events, notify, ops, status, tailscale, tuning
-from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL
+from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL, TAILSCALE
 from .util import HikmaError, read, run
 
 UP_KEEP = 7 * 1440
@@ -32,12 +32,17 @@ def _up_load():
     return _up["v"]
 
 
-def state_code(v):
-    if v["active"] == "failed" or (v["active"] == "active" and v.get("healthy") is False):
+START_GRACE = 120  # seconds a service may take to answer after it starts, before that counts as an outage
+
+
+def state_code(v, now=None):
+    """1 = running, 2 = turned off, 0 = failed or not answering."""
+    if v["active"] == "failed":
         return 0
-    if v["active"] in ("active", "activating", "reloading"):
-        return 1
-    return 2
+    if v["active"] == "active" and v.get("healthy") is False:
+        starting = v.get("since") and (now if now is not None else time.time()) - v["since"] < START_GRACE
+        return 1 if starting else 0
+    return 1 if v["active"] in ("active", "activating", "reloading") else 2
 
 
 def record(snapshot):
@@ -110,7 +115,8 @@ def uptime(rng="24h"):
                     "incidents": [{"start": a * 60, "end": (b + 1) * 60} for a, b in incidents[-10:]][::-1],
                 }
             )
-    return {"range": rng, "start": start * 60, "bucket_minutes": per, "services": out}
+    first = min((int(k) for row in d.values() for k in row), default=now_m)
+    return {"range": rng, "start": start * 60, "first": first * 60, "bucket_minutes": per, "services": out}
 
 
 def _get(url, timeout=4):
@@ -139,6 +145,8 @@ def checks():
         ("openwebui", OPENWEBUI_URL + "/health", "Open WebUI answers"),
         ("alerts", NTFY_URL + "/v1/health", "Phone alert server answers"),
     ]:
+        if key not in SERVICES:
+            continue  # turned off in the config: nothing to check
         v = svc.get(key, {})
         if v.get("active") != "active":
             add(
@@ -171,19 +179,20 @@ def checks():
         "Look them up on the Logs page" if failed else None,
     )
     # network
-    ts = tailscale.tailscale_info()
-    _, tj = run(["tailscale", "status", "--json"], timeout=10)
-    try:
-        st = json.loads(tj).get("BackendState")
-    except Exception:
-        st = None
-    add(
-        "Network",
-        "Tailscale connected",
-        st == "Running",
-        f"{st or 'unknown'} · {ts.get('dns') or '?'}",
-        None if st == "Running" else "Run: tailscale up",
-    )
+    if TAILSCALE:
+        ts = tailscale.tailscale_info()
+        _, tj = run(["tailscale", "status", "--json"], timeout=10)
+        try:
+            st = json.loads(tj).get("BackendState")
+        except Exception:
+            st = None
+        add(
+            "Network",
+            "Tailscale connected",
+            st == "Running",
+            f"{st or 'unknown'} · {ts.get('dns') or '?'}",
+            None if st == "Running" else "Run: tailscale up",
+        )
     try:
         t0 = time.time()
         socket.getaddrinfo("huggingface.co", 443)
@@ -249,8 +258,9 @@ def checks():
         HELPER if helper else "missing",
         None if helper else "sudo bash root/install.sh (from the Hikma folder)",
     )
-    nc = notify.notify_config()
-    add("Safety", "Phone alerts on", bool(nc.get("enabled")), "on" if nc.get("enabled") else "off", "Turn them on in the Alerts panel")
+    if "alerts" in SERVICES:
+        nc = notify.notify_config()
+        add("Safety", "Phone alerts on", bool(nc.get("enabled")), "on" if nc.get("enabled") else "off", "Turn them on in the Alerts panel")
     boots = ops.boots()
     prev = boots[1] if len(boots) > 1 else None
     add(
@@ -291,9 +301,14 @@ def checks():
     }
 
 
+BACKUP_PARTS = ("settings.json", "schedule.json", "notify.json", "webhooks.json", "templates.json")
+PRIVATE_PARTS = ("notify.json", "webhooks.json")  # hold secrets: the alert topic and webhook addresses
+BACKUP_KEEP = 14
+
+
 def backup():
     files = {}
-    for name in ("settings.json", "schedule.json", "notify.json"):
+    for name in BACKUP_PARTS:
         p = DATA / name
         if p.exists():
             try:
@@ -311,11 +326,35 @@ def backup():
     }
 
 
+def backup_list():
+    d = DATA / "backups"
+    files = sorted(d.glob("hikma-*.json"), reverse=True) if d.is_dir() else []
+    return [{"name": f.name, "size": f.stat().st_size, "t": f.stat().st_mtime} for f in files]
+
+
+def backup_now(body=None, source="hikma"):
+    """Save a backup in the data folder and keep the newest BACKUP_KEEP."""
+    d = DATA / "backups"
+    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    f = d / f"hikma-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    f.touch(mode=0o600)
+    f.write_text(json.dumps(backup(), indent=1))
+    for old in sorted(d.glob("hikma-*.json"), reverse=True)[BACKUP_KEEP:]:
+        old.unlink()
+    events.log_event("action", f"Saved a settings backup ({f.name})", source)
+    return f"Backup saved: {f.name} (the newest {BACKUP_KEEP} are kept)"
+
+
+def backup_file(name):
+    """A saved backup by name, or None. The name must be one of the listed files, so no path can be smuggled in."""
+    return DATA / "backups" / name if name in {b["name"] for b in backup_list()} else None
+
+
 def restore(body, source="hikma"):
     b = body.get("backup") or {}
     if b.get("kind") not in ("hikma-backup", "aictl-backup"):
         raise HikmaError("that is not a dashboard backup file")
-    parts = [p for p in body.get("parts", ["settings.json", "schedule.json"]) if p in ("settings.json", "schedule.json", "notify.json")]
+    parts = [p for p in body.get("parts", ["settings.json", "schedule.json"]) if p in BACKUP_PARTS]
     done = []
     for p in parts:
         if p in b.get("files", {}):
@@ -326,7 +365,7 @@ def restore(body, source="hikma"):
             if dest.exists():
                 shutil.copy2(dest, dest.with_suffix(".before-restore"))
             dest.write_text(json.dumps(v, indent=1))
-            if p == "notify.json":
+            if p in PRIVATE_PARTS:
                 os.chmod(dest, 0o600)
             done.append(p)
     if not done:
@@ -338,6 +377,7 @@ def restore(body, source="hikma"):
 ACTIONS = {
     "mute": lambda b, src: notify.mute_set(b, src),
     "restore": lambda b, src: restore(b, src),
+    "backup-now": lambda b, src: backup_now(b, src),
 }
 
 
@@ -345,4 +385,5 @@ GET = {
     "/api/uptime": lambda p: uptime(p.get("range", "24h")),
     "/api/checks": lambda p: checks(),
     "/api/mute": lambda p: notify.mute_state(),
+    "/api/backups": lambda p: backup_list(),
 }

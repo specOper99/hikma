@@ -16,6 +16,12 @@ def settings():
         return {"default_model": DEFAULT_MODEL}
 
 
+def default_model() -> str:
+    """The model Chat mode loads: the chosen one if it still exists, else the first preset, else "" (no models yet)."""
+    chosen, known = settings()["default_model"], list(llm.model_meta())
+    return chosen if chosen in known else (known[0] if known else "")
+
+
 def settings_set(body, source="hikma"):
     cur = settings()
     if "default_model" in body:

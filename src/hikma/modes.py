@@ -3,7 +3,7 @@
 import time
 
 from . import comfy, events, llm, services, settings
-from .config import ALL, LIVE_MODEL
+from .config import ALL, LIVE_MODEL, SERVICES
 from .util import HikmaError
 
 
@@ -15,7 +15,7 @@ def mode(name, source="hikma"):
         msgs.append(services.service_action("all", "stop", source))
     elif name == "chat":
         for svc in ("chat", "speech", "openwebui"):
-            if services.service_status(svc)["active"] != "active":
+            if svc in SERVICES and services.service_status(svc)["active"] != "active":
                 msgs.append(services.service_action(svc, "start", source))
         c = comfy.comfy()
         if c.get("up") and not c.get("running") and not c.get("pending"):
@@ -26,8 +26,11 @@ def mode(name, source="hikma"):
                 break
             time.sleep(2)
         if ms is not None and not any(m["status"] in LIVE_MODEL for m in ms):
-            msgs.append(llm.model_action(settings.settings()["default_model"], "load", source))
+            model = settings.default_model()
+            msgs.append(llm.model_action(model, "load", source) if model else "No chat models yet: add one on the Models page")
     elif name == "video":
+        if "comfyui" not in SERVICES:
+            raise HikmaError("Video mode needs ComfyUI, which is turned off in the config")
         if services.service_status("comfyui")["active"] != "active":
             msgs.append(services.service_action("comfyui", "start", source))
         for m in llm.models() or []:

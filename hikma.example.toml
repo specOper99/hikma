@@ -53,6 +53,15 @@ helper = "/usr/local/sbin/hikma-root"   # installed by `sudo bash root/install.s
 staging_dir = "~/.local/share/hikma/staging"
 apt_log = "/var/log/hikma-apt.log"
 
+[access]
+local = "admin"                     # role for requests from this machine itself
+# other Tailscale logins (share the machine with them in Tailscale first); you, the owner, are always admin
+users = {}                          # { "friend@example.com" = "viewer", "partner@example.com" = "operator" }
+
+[updates]
+check = true                        # look for a newer Hikma when the System page is opened (at most once a day)
+repository = "specOper99/hikma"
+
 [storage]
 # extra folders to show on the Storage panel
 extra = [

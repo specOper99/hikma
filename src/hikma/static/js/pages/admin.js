@@ -4,12 +4,13 @@ import { Modal, Panel, useJSON } from "../components.js";
 import { GB, I, ago, api, fmtN, liveModel, mname, now } from "../lib.js";
 import { Services } from "../overview.js";
 import { AlertRulesPanel, SessionsPanel } from "./ops.js";
+import { PlannerPanel, SetupPanel, VersionRow } from "./setup.js";
 
 /* ---------------- admin pages: models and system ---------------- */
 export function HelperNote({ ok }) {
   if (ok) return null;
   const cmd = "sudo bash root/install.sh";
-  return html`<div class="setup"><${I} n="shield" /><div><b>One-time setup needed for root changes</b>
+  return html`<div class="setup-note"><${I} n="shield" /><div><b>One-time setup needed for root changes</b>
     <p>Adding, removing and installing chat models, system updates and restarts need a small root helper. Run this once on the server (in a terminal, or over Tailscale SSH):</p>
     <div class="copyline"><code>${cmd}</code><button class="btn sm" onClick=${() => navigator.clipboard?.writeText(cmd)}><${I} n="copy" />Copy</button></div>
     <p class="muted sm">It installs <code>/usr/local/sbin/hikma-root</code>, which can only do the listed jobs and checks every path it is given. Undo: <code>sudo rm /usr/local/sbin/aictl-root /etc/sudoers.d/aictl</code></p></div></div>`;
@@ -195,8 +196,48 @@ export function ModelsPage({ S, ui }) {
     <${GetModels} S=${S} inv=${inv} ui=${ui} />
     <${Panel} id="m-tasks" span=${12} title="Downloads" icon="hourglass" acts=${(S.tasks || []).some(t => t.status !== "running") && html`<button class="btn sm ghost" onClick=${() => ui.act("task-clear", "task-clear", {})}>Clear finished</button>`}>
       <div class="padded"><${TaskList} tasks=${S.tasks} ui=${ui} kinds=${["download"]} /></div><//>
+    <${PlannerPanel} S=${S} />
     <${Files} inv=${inv} ui=${ui} reload=${reload} />
   </div>`;
+}
+
+const ROLE_TEXT = { viewer: "can look, can't change anything", operator: "everyday control: modes, models, services, jobs, chat", admin: "everything" };
+export function AccessPanel({ S, ui }) {
+  const isAdmin = S.me?.role === "admin";
+  const [A, reload] = useJSON(isAdmin ? "tokens" : "status", [isAdmin], 0);
+  const [name, setName] = useState(""), [role, setRole] = useState("viewer"), [made, setMade] = useState(null);
+  if (!isAdmin) return html`<${Panel} id="s-access" span=${6} title="Access" icon="shield">
+    <div class="padded"><p class="pnote nopad">You are signed in as <b>${S.me?.who}</b> with the <b>${S.me?.role}</b> role: ${ROLE_TEXT[S.me?.role] || ""}.</p></div><//>`;
+  if (!A || !A.tokens) return null;
+  const create = async () => {
+    const d = await api("token-create", { name: name.trim(), role });
+    if (d.ok) { setMade({ name: name.trim(), token: d.token }); setName(""); reload(); } else ui.toast(d.error, true);
+  };
+  const revoke = (t) => ui.act("tok:" + t.id, "token-revoke", { id: t.id }, { title: `Revoke the token "${t.name}"?`,
+    text: "Anything using it stops working at once. This can't be undone.", yes: "Revoke", danger: true }).then(reload);
+  const users = Object.entries(A.users || {});
+  return html`<${Panel} id="s-access" span=${6} title="Access" icon="shield">
+    <p class="pnote">You (the machine owner) are always an admin. Other people use their own Tailscale account; scripts use tokens.</p>
+    <div class="side-sub pad">People</div>
+    <div class="rows">
+      <div><div class="nm"><b>This machine and your Tailscale account</b><small>admin · ${ROLE_TEXT.admin}</small></div></div>
+      ${users.map(([login, r]) => html`<div key=${login}><div class="nm"><b class="mono">${login}</b><small>${r} · ${ROLE_TEXT[r] || "unknown role"}</small></div></div>`)}
+      <div><small class="muted">To add a person, share this machine with them in Tailscale, then add <code>"their@login" = "viewer"</code> under <code>[access] users</code> in the config file and restart Hikma.</small></div>
+    </div>
+    <div class="side-sub pad">API tokens</div>
+    <div class="rows">${A.tokens.map(t => html`<div key=${t.id}><span class="led ok"></span><div class="nm"><b>${t.name}</b><small>${t.role} · made ${ago(t.created)} · ${t.last_used ? "used " + ago(t.last_used) : "never used"}</small></div>
+        <button class="btn sm ghost danger" disabled=${ui.busy.has("tok:" + t.id)} onClick=${() => revoke(t)}>Revoke</button></div>`)}
+      ${!A.tokens.length && html`<div><small class="muted">No tokens yet. Make one for Home Assistant, Prometheus or a script.</small></div>`}</div>
+    ${made ? html`<div class="padded"><div class="tokenbox"><b>Copy the token for "${made.name}" now: it won't be shown again.</b>
+        <div class="copyline"><code>${made.token}</code><button class="btn sm" onClick=${() => { navigator.clipboard?.writeText(made.token); ui.toast("Token copied"); }}><${I} n="copy" />Copy</button></div>
+        <small class="muted">Use it as <code>Authorization: Bearer …</code></small>
+        <button class="btn sm ghost" onClick=${() => setMade(null)}>Done</button></div></div>`
+      : html`<form class="padded tokenform" onSubmit=${e => { e.preventDefault(); create(); }}>
+        <label class="field"><span>Name</span><input class="inp" value=${name} onInput=${e => setName(e.currentTarget.value)} placeholder="e.g. home assistant" maxlength="60" /></label>
+        <label class="field"><span>Role</span><select class="sel" value=${role} onChange=${e => setRole(e.currentTarget.value)}>
+          ${["viewer", "operator", "admin"].map(r => html`<option value=${r}>${r}</option>`)}</select></label>
+        <button class="btn" disabled=${!name.trim()}><${I} n="plus" />Make token</button></form>`}
+  <//>`;
 }
 
 export function SystemPage({ S, ui }) {
@@ -235,7 +276,7 @@ export function SystemPage({ S, ui }) {
         </div><//>
     </div><div class="col">
       <${Panel} id="s-ver" span=${6} title="Software" icon="cpu">
-        ${row("Operating system", sys.os)}${row("Kernel", sys.kernel)}${row("llama.cpp", sys.llama)}${row("ComfyUI", sys.comfyui)}${row("Open WebUI image", sys.openwebui)}${row("Docker", sys.docker)}
+        <${VersionRow} />${row("Operating system", sys.os)}${row("Kernel", sys.kernel)}${row("llama.cpp", sys.llama)}${row("ComfyUI", sys.comfyui)}${row("Open WebUI image", sys.openwebui)}${row("Docker", sys.docker)}
         ${row("Root helper", sys.helper ? "installed" : "not installed")}<//>
       <${Panel} id="s-clean" span=${6} title="Free up space" icon="eraser">
         <div class="rows">
@@ -247,7 +288,7 @@ export function SystemPage({ S, ui }) {
             <div class="end"><button class="btn sm" disabled=${ui.busy.has("clean:" + k) || (root && !sys.helper)} onClick=${() => clean(k, "Clean up " + t.toLowerCase(), txt)}>Clean</button></div></div>`)}
         </div><//>
     </div></div>
-    <div class="duo"><div class="col"><${SessionsPanel} /></div><div class="col"><${AlertRulesPanel} ui=${ui} /></div></div>
+    <div class="duo"><div class="col"><${SessionsPanel} /><${AccessPanel} S=${S} ui=${ui} /></div><div class="col"><${AlertRulesPanel} ui=${ui} /><${SetupPanel} /></div></div>
     <${Services} S=${S} ui=${ui} span=${12} />
     ${typed && html`<${TypeConfirm} c=${typed} onDone=${typed.res} />`}
   </div>`;

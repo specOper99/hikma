@@ -1,0 +1,29 @@
+# Example system unit: llama.cpp in router mode. Copy to /etc/systemd/system/llama.service
+[Unit]
+Description=llama.cpp chat server (router mode)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=llama
+Group=llama
+SupplementaryGroups=render video
+Environment=HOME=/var/lib/llama XDG_CACHE_HOME=/var/cache/llama
+WorkingDirectory=/var/lib/llama
+# wait for the GPU driver at boot
+ExecStartPre=/bin/sh -c 'for i in $(seq 15); do [ -e /dev/dri/renderD128 ] && exit 0; sleep 1; done; echo "GPU not available"; exit 1'
+ExecStart=/opt/llama.cpp/current/llama-server --host 127.0.0.1 --port 1234 --models-preset /etc/llama/llama.ini --models-max 1
+Restart=on-failure
+RestartSec=10
+CacheDirectory=llama
+LimitMEMLOCK=infinity
+# if memory runs out, stop this before the desktop or SSH
+OOMScoreAdjust=800
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/llama
+
+[Install]
+WantedBy=multi-user.target

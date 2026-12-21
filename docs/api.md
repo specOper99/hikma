@@ -1,0 +1,95 @@
+# API reference
+
+Generated from the code by `scripts/make-api-docs.py`; don't edit by hand.
+
+Send a token (System → Access) as `Authorization: Bearer hk_...`. Requests from a browser page or without a
+token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
+`{"ok": true, "message": "..."}` or `{"ok": false, "error": "..."}`.
+
+## Read
+
+| Route | Role | What it returns |
+|---|---|---|
+| `/api/status` | viewer | everything as JSON (services, models, ComfyUI, alerts, activity, ...) |
+| `/api/history?range=3600` | viewer | GPU memory, load, temperatures, power; range 900-21600 s (at most 360 points) |
+| `/api/logs?name=<service>&n=100` | operator | recent log lines |
+| `/api/output?f=<path>` | viewer | a file from ~/Pictures/AI |
+| `/api/fit` | viewer | for each chat model: estimated memory need and whether loading it now leaves enough free |
+| `/api/inventory` | viewer | chat model presets, every model file and who uses it, ComfyUI model folders, disk space |
+| `/api/hf/search?q=<text>&kind=gguf\|all` | viewer | search Hugging Face |
+| `/api/hf/files?repo=<owner/name>` | viewer | model files in a Hugging Face repository (split GGUFs grouped) |
+| `/api/system` | viewer | versions, update state, background tasks, cleanup sizes |
+| `/api/tasks` | viewer | background tasks (downloads, updates) with progress |
+| `/api/planner` | viewer | memory each chat model needs at each context length, and whether it fits |
+| `/api/doctor` | viewer | setup check: what is installed, what is missing and how to fix it |
+| `/api/release` | viewer | this version and the newest one on GitHub (checked at most once a day) |
+| `/api/webhooks` | admin | webhooks for alerts (addresses masked) |
+| `/api/tokens` | admin | people, roles and API tokens (without the tokens themselves) |
+| `/api/backups` | admin | saved settings backups; download one with /api/backup?name=<name> |
+| `/api/processes` | viewer | processes by CPU and memory, with totals |
+| `/api/containers` | viewer | Docker containers with CPU and memory |
+| `/api/container-logs?name=<container>&n=200` | operator | container logs |
+| `/api/ports` | viewer | listening ports and who can reach them |
+| `/api/hardware` | viewer | CPU, memory, sensors, disks, network, recent boots |
+| `/api/sessions` | viewer | logins and the devices that used this dashboard |
+| `/api/log-search?unit=all&since=1h&level=warnings&q=<text>` | operator | search the system logs |
+| `/api/schedule` | viewer | scheduled actions |
+| `/api/alert-rules` | viewer | alert thresholds |
+| `/api/uptime?range=24h\|7d` | viewer | per-service availability, status strips and outages |
+| `/api/checks` | viewer | run health checks (services answer, network, memory, disk, safety nets) |
+| `/api/backup` | admin | download settings, schedule, phone-alert settings and llama.ini as JSON |
+| `/api/gallery?type=all\|image\|video\|3d&q=<text>&offset=0&limit=60` | viewer | output files with prompt, models, seed |
+| `/api/thumb?f=<file>` | viewer | small JPEG preview |
+| `/api/templates` | viewer | image/video templates with their editable fields |
+| `/api/stats?days=30` | viewer | tokens, requests, jobs and GPU energy per day; per-model totals; speed tests |
+
+## Change
+
+| Route | Role | Body |
+|---|---|---|
+| `/api/mode` | operator | `{"mode": "chat\|video\|on\|off"}` |
+| `/api/service` | operator | `{"name": "chat\|speech\|comfyui\|openwebui\|comfy-idle\|all", "action": "start\|stop\|restart"}` |
+| `/api/boot` | admin | `{"name": "comfyui\|comfy-idle\|openwebui", "on": true}` |
+| `/api/model` | operator | `{"model": "<id from status.models>", "action": "load\|unload", "force": "optional; load even if the memory check says it does not fit"}` |
+| `/api/comfy-free` | operator | none |
+| `/api/share` | admin | `{"name": "chat\|openwebui\|comfyui\|speech", "on": true}` |
+| `/api/ssh` | admin | `{"on": true}` |
+| `/api/power` | admin | `{"profile": "performance\|balanced\|power-saver"}` |
+| `/api/notify` | admin | `{"enabled": true, "kinds": {"job_done": true, "job_failed": true, "alert": true}, "min_job_seconds": 60}` |
+| `/api/notify-test` | operator | none |
+| `/api/comfy-cancel` | operator | `{"id": "<job id, or 'current' for the running job>"}` |
+| `/api/comfy-clear` | operator | none |
+| `/api/comfy-rerun` | operator | `{"id": "<finished job id>", "new_seed": true}` |
+| `/api/settings` | admin | `{"default_model": "qwen4"}` |
+| `/api/download` | admin | `{"repo": "owner/name", "files": ["path/in/repo.gguf"], "target": "chat \| comfy:<folder>", "folder": "<subfolder for chat models>", "preset": {"id": "newmodel", "ctx": 65536}}` |
+| `/api/task-cancel` | operator | `{"id": "<task id>"}` |
+| `/api/task-clear` | admin | none |
+| `/api/preset-add` | admin | `{"id": "newmodel", "model": "/var/lib/llama/models/x/x.gguf", "mmproj": null, "draft": null, "ctx": 65536}` |
+| `/api/preset-remove` | admin | `{"id": "<model id>", "delete_files": false}` |
+| `/api/chat-files-delete` | admin | `{"paths": ["/var/lib/llama/models/..."]}` |
+| `/api/comfy-model-delete` | admin | `{"paths": ["/home/.../ComfyUI/models/loras/x.safetensors"]}` |
+| `/api/updates-check` | admin | none |
+| `/api/updates-install` | admin | none |
+| `/api/reboot` | admin | `{"confirm": "restart"}` |
+| `/api/webhook-save` | admin | `{"id": "<omit for new>", "name": "Discord", "url": "https://...", "format": "json \| discord \| slack", "kinds": ["job_done", "job_failed", "alert"], "enabled": true}` |
+| `/api/webhook-test` | admin | `{"id": "<webhook id>"}` |
+| `/api/webhook-delete` | admin | `{"id": "<webhook id>"}` |
+| `/api/token-create` | admin | `{"name": "home assistant", "role": "viewer \| operator \| admin"}` |
+| `/api/token-revoke` | admin | `{"id": "<token id>"}` |
+| `/api/backup-now` | admin | none |
+| `/api/proc-signal` | admin | `{"pid": 1234, "name": "<comm>", "signal": "term \| kill"}` |
+| `/api/container` | admin | `{"name": "<container>", "action": "start \| stop \| restart"}` |
+| `/api/schedule-save` | admin | `{"item": {"id": "<omit for new>", "action": "mode", "body": {"mode": "video"}, "time": "01:00", "days": [0, 1, 2, 3, 4, 5, 6], "enabled": true, "when_idle": true}}` |
+| `/api/schedule-delete` | admin | `{"id": "<id>"}` |
+| `/api/schedule-run` | operator | `{"id": "<id>"}` |
+| `/api/mute` | operator | `{"hours": 2, "key": "<alert key, or omit for all phone alerts; hours 0 unmutes>"}` |
+| `/api/restore` | admin | `{"backup": "<contents of a backup file>", "parts": ["settings.json", "schedule.json"]}` |
+| `/api/chat-stream` | operator | `{"model": "qwen4", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 2048, "temperature": 0.7, "thinking": false, "_": "server-sent events, as the OpenAI API streams"}` |
+| `/api/speedtest` | operator | `{"model": "qwen4"}` |
+| `/api/output-delete` | admin | `{"files": ["video/x.mp4"], "_": "moves to the trash"}` |
+| `/api/template` | operator | `{"file": "<output file>", "or job": "<ComfyUI job id>", "or id": "<template id> + name/favorite/delete"}` |
+| `/api/create` | operator | `{"template": "<id>", "texts": {"6.text": "a cat"}, "numbers": {"3.steps": 8}, "seeds": {"3.seed": "random"}, "images": {"10.image": "<uploaded name>"}, "count": 1}` |
+| `/api/comfy-upload` | operator | `{"name": "photo.jpg", "data": "<base64>"}` |
+| `/api/energy-price` | admin | `{"price": 0.15}` |
+| `/api/alert-rules` | admin | `{"gpu_mem": 90, "gpu_temp": 90, "cpu_temp": 95, "disk": 90, "ram_free_gib": 8}` |
+| `/api/cleanup` | admin | `{"kind": "docker \| journal \| comfy-temp \| staging"}` |

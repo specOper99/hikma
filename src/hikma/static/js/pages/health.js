@@ -2,6 +2,7 @@
 import { html, useState } from "../preact.js";
 import { Panel, Seg, Stat, useJSON } from "../components.js";
 import { EV, I, clock, dur } from "../lib.js";
+import { WebhooksPanel } from "./setup.js";
 
 /* ---------------- health and activity pages ---------------- */
 export const UPC = { 1: "s-up", 0: "s-down", 2: "s-off" };
@@ -26,7 +27,7 @@ export function MutePanel({ ui }) {
     </div><//>`;
 }
 
-export function HealthPage({ ui }) {
+export function HealthPage({ S, ui }) {
   const [rng, setRng] = useState("24h");
   const [U] = useJSON("uptime?range=" + rng, [rng], 60000);
   const [C, rerun] = useJSON("checks", [], 0);
@@ -57,13 +58,19 @@ export function HealthPage({ ui }) {
         ${U.services.some(s => s.incidents.length) && html`<div class="side-sub pad">Outages</div><div class="rows">${U.services.flatMap(s => s.incidents.map(i => ({ ...i, label: s.label })))
           .sort((a, b) => b.start - a.start).slice(0, 12).map(i => html`<div key=${i.label + i.start}><span class="led bad"></span>
           <div class="nm"><b>${i.label}</b><small>${new Date(i.start * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${dur(i.end - i.start)}</small></div></div>`)}</div>`}
-        <p class="pnote">History started when this feature was added (Dec 22, 00:04), so earlier days show no data.</p>`}
+        ${U.first > U.start && html`<p class="pnote">Recording began ${new Date(U.first * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}, so earlier times show no data.</p>`}`}
     <//>
-    <div class="duo"><div class="col"><${MutePanel} ui=${ui} /></div><div class="col"><${BackupPanel} ui=${ui} /></div></div>
+    <div class="duo"><div class="col"><${MutePanel} ui=${ui} /><${WebhooksPanel} S=${S} ui=${ui} /></div><div class="col"><${BackupPanel} S=${S} ui=${ui} /></div></div>
   </div>`;
 }
 
-export function BackupPanel({ ui }) {
+export function BackupPanel(props) {
+  return props.S.me?.role === "admin" ? html`<${BackupBox} ...${props} />` : null;  // backups hold secrets
+}
+
+const PART_TEXT = { "settings.json": "Settings", "schedule.json": "Schedule", "notify.json": "Phone alerts", "webhooks.json": "Webhooks", "templates.json": "Create templates" };
+function BackupBox({ ui }) {
+  const [saved, reloadSaved] = useJSON("backups", [], 0);
   const [file, setFile] = useState(null), [parts, setParts] = useState(["settings.json", "schedule.json"]);
   const pick = async (e) => {
     const f = e.currentTarget.files[0]; if (!f) return;
@@ -75,13 +82,16 @@ export function BackupPanel({ ui }) {
     text: `From ${file.name} (made ${new Date(file.b.created * 1000).toLocaleString()}): ${parts.join(", ")}. The current files are kept as *.before-restore.`, yes: "Restore", danger: true }).then(() => setFile(null));
   const tog = (p) => setParts(x => x.includes(p) ? x.filter(y => y !== p) : [...x, p]);
   return html`<${Panel} id="hl-backup" span=${6} title="Backup" icon="download">
-    <p class="pnote">Settings, scheduled actions and phone-alert settings, plus a copy of the chat server's model list. The file contains your private alert topic, so keep it safe.</p>
+    <p class="pnote">Settings, schedule, alerts, webhooks and templates, plus a copy of the chat server's model list. Backups contain private addresses, so keep them safe.</p>
     <div class="padded">
-      <div class="days"><a class="btn sm" href="/api/backup" download><${I} n="download" />Download backup</a>
+      <div class="days"><button class="btn sm primary" disabled=${ui.busy.has("backup")} onClick=${() => ui.act("backup", "backup-now", {}).then(reloadSaved)}>Back up now</button><a class="btn sm" href="/api/backup" download><${I} n="download" />Download backup</a>
         <label class="btn sm"><${I} n="file-text" />Restore from file…<input type="file" accept="application/json,.json" class="hidden-file" onChange=${pick} /></label></div>
       ${file && html`<div class="restore"><b>${file.name}</b>
-        <div class="days">${["settings.json", "schedule.json", "notify.json"].filter(p => file.b.files?.[p]).map(p => html`<label class="chk" key=${p}><input type="checkbox" checked=${parts.includes(p)} onChange=${() => tog(p)} />${{ "settings.json": "Settings", "schedule.json": "Schedule", "notify.json": "Phone alerts" }[p]}</label>`)}</div>
+        <div class="days">${Object.keys(PART_TEXT).filter(p => file.b.files?.[p]).map(p => html`<label class="chk" key=${p}><input type="checkbox" checked=${parts.includes(p)} onChange=${() => tog(p)} />${PART_TEXT[p]}</label>`)}</div>
         <div class="jc-acts"><button class="btn sm ghost" onClick=${() => setFile(null)}>Cancel</button><button class="btn sm primary" disabled=${!parts.length} onClick=${restore}>Restore</button></div></div>`}
+      ${saved?.length > 0 && html`<div class="side-sub">Saved on the server</div><div class="rows flush">${saved.slice(0, 5).map(b => html`<div key=${b.name}><div class="nm"><b>${new Date(b.t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</b></div>
+        <a class="btn sm ghost" href=${"/api/backup?name=" + encodeURIComponent(b.name)} download><${I} n="download" />Download</a></div>`)}</div>`}
+      <small class="muted">To do this every week, add "Back up Hikma's settings" on the <a href="#schedule">Schedule</a> page.</small>
     </div><//>`;
 }
 

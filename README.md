@@ -8,7 +8,7 @@ with ComfyUI, Open WebUI for the family, and phone alerts, all managed from any 
 scholars of many backgrounds translated, tested and freely shared knowledge. Hikma tries to do the same in a
 small way: make running your own AI understandable and open to everyone.*
 
-> Status: early (0.1). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
+> Status: early (0.2). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
 > It should work on any machine with the same stack; please report what you find.
 
 ## What it does
@@ -19,13 +19,13 @@ small way: make running your own AI understandable and open to everyone.*
 | **Chat** | Talk to the loaded model from the dashboard, watch its speed, run repeatable speed tests. |
 | **Create** | Make images and videos from your own ComfyUI workflows: edit the prompt, size, steps or seed, upload a start image, queue several at once. Templates come from the workflow ComfyUI saves inside every result. |
 | **Gallery** | Everything ComfyUI made, with the prompt, model and seed of each file; "make more like this"; delete to the Trash. |
-| **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. |
+| **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. A **memory planner** shows what each model needs at every context length, with room kept free for video. |
 | **Health** | 30+ checks, from "does each service answer" to a **Strix Halo tuning checklist** (TTM limit, firmware VRAM, kernel, ROCm, MES firmware, GPU hangs, llama.cpp flags), plus per-service uptime history. |
 | **Stats** | Tokens per day and per model, images and videos made, chip energy and its cost. |
 | **Processes, Hardware, Logs, Activity** | Programs and containers, temperatures and disks, a searchable system log, and a full audit trail of who changed what. |
 | **Schedule** | Switch to Video mode at night, check for updates every morning, tidy up weekly; skipped automatically while a job runs. |
-| **System** | Updates, restart, clean-up, backups, alert thresholds, phone-alert muting. |
-| **Everywhere** | Phone push alerts (ntfy), notification bell, command palette (`/`), keyboard shortcuts (`?`), three looks, light and dark, works on a phone. |
+| **System** | Updates, restart, clean-up, alert thresholds, access roles and API tokens, and a setup check that says how to fix what's missing. |
+| **Everywhere** | Phone push alerts (ntfy) and webhooks (Discord, Slack, Home Assistant), notification bell, command palette (`/`), keyboard shortcuts (`?`), three looks, light and dark. On a phone it installs as an app with a bottom tab bar. |
 
 Also: a Prometheus endpoint at `/metrics`, a JSON API for everything (`/api/help`), and a `hikma` command
 that does what the dashboard does, so scripts and AI agents on the machine can use it too.
@@ -40,14 +40,16 @@ that does what the dashboard does, so scripts and AI agents on the machine can u
   - Open WebUI and ntfy in Docker (optional)
   - Tailscale for access from your other devices (optional, recommended)
 
-Every path, port and service name can be changed in the config file.
+Every path, port and service name can be changed in the config file, and anything you don't run can be turned off.
+**Starting from a bare machine?** [docs/setup.md](docs/setup.md) goes from BIOS to phone, with ready-to-copy service files.
 
 ## Install
 
 ```bash
-git clone <this repository> ~/hikma
+git clone https://github.com/specOper99/hikma.git ~/hikma
 cd ~/hikma
 scripts/install.sh            # `hikma` command, a starter config, and the dashboard as a user service
+hikma doctor                  # what is ready, what is missing, and how to fix it
 ```
 
 Open <http://127.0.0.1:8090>. To use it from your phone or laptop, share it on your tailnet:
@@ -80,7 +82,8 @@ Everything machine-specific lives in `~/.config/hikma/config.toml`. Start from
 Hikma controls a machine, so it is careful about who can reach it:
 
 - It listens on **127.0.0.1 only**. Remote access goes through `tailscale serve`, which adds the visitor's
-  identity; Hikma then accepts **only the machine owner's Tailscale login**. No passwords to leak.
+  identity; Hikma then accepts the machine owner, and people the owner has listed with a **role** (viewer, operator
+  or admin). No passwords to leak. Scripts use **API tokens** with a role, stored only as hashes and revocable.
 - Requests must name an allowed host (blocks DNS rebinding). Actions are POST-only, need a custom header and
   a same-origin request (blocks cross-site request forgery). Nothing changes state on GET.
 - The dashboard runs as your user. Root-only steps go through `hikma-root`, a short script with an allowlist
@@ -88,6 +91,17 @@ Hikma controls a machine, so it is careful about who can reach it:
 - A strict Content Security Policy: only Hikma's own scripts run in the page.
 
 See [SECURITY.md](SECURITY.md) for reporting a vulnerability.
+
+## Documentation
+
+| | |
+|---|---|
+| [Setup](docs/setup.md) | from a bare machine to a working server |
+| [User guide](docs/user-guide.md) | what each page is for, alerts, automation |
+| [Troubleshooting](docs/troubleshooting.md) | what you see, why, and what to do |
+| [Strix Halo settings](docs/strix-halo.md) | memory, kernel, firmware and llama.cpp, with sources |
+| [API reference](docs/api.md) | every route, its role and its body |
+| [Architecture](docs/architecture.md) | how the code is organised |
 
 ## Strix Halo notes
 

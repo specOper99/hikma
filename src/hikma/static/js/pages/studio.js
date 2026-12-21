@@ -290,7 +290,7 @@ export function StatsPage({ ui }) {
   const kwh = sum("kwh"), tok = sum("tokens_out");
   const fmtTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(Math.round(n));
   return html`<div class="grid page">
-    <div class="pagehead"><h1>Stats</h1><p class="muted">How much the server is used. Chat counts go back to ${D.first_day || "the first log entry"}; energy and per-kind job counts start Dec 22.</p></div>
+    <div class="pagehead"><h1>Stats</h1><p class="muted">How much the server is used. ${D.first_day ? `Counting since ${new Date(D.first_day + "T12:00").toLocaleDateString([], { dateStyle: "medium" })}.` : "Counting starts with the first request or job."}</p></div>
     <div class="filters bare" data-span="12"><${Seg} label="Range" value=${days} onChange=${setDays} options=${[[7, "7 days"], [30, "30 days"], [90, "90 days"]]} /></div>
     <div class="stats" data-span="12">
       <${Stat} k="Tokens written" v=${fmtTok(tok)} sub=${`${fmtTok(sum("tokens_in"))} read · ${sum("requests").toLocaleString()} requests`} />

@@ -1,0 +1,9 @@
+// Lets one user start, stop and restart the two chat units without a password, and nothing else.
+// Replace YOUR_USER, then copy to /etc/polkit-1/rules.d/50-hikma.rules
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.systemd1.manage-units" && subject.user === "YOUR_USER" &&
+        ["llama.service", "llama-speech.service"].indexOf(action.lookup("unit")) >= 0 &&
+        ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0) {
+        return polkit.Result.YES;
+    }
+});

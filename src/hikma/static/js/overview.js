@@ -1,7 +1,7 @@
 /* Hikma dashboard · overview.js */
 import { html, useState, useEffect, useRef, useMemo } from "./preact.js";
 import { Panel, Toggle, chip } from "./components.js";
-import { EV, GB, GiB, I, METRICS, MODES, ago, api, cap, clock, dur, fmtN, liveModel, mname, modeConfirm, now, rgb, svcState, upFor } from "./lib.js";
+import { EV, GB, GiB, I, METRICS, ago, api, cap, clock, dur, fmtN, hasService, liveModel, mname, modeConfirm, modesFor, now, rgb, svcState, upFor } from "./lib.js";
 
 /* ---------------- console (hero) ---------------- */
 export function Console({ S, ui, span }) {
@@ -31,7 +31,7 @@ export function Console({ S, ui, span }) {
     <div>
       <div class="lbl"><span>Mode</span></div>
       <div class="modes" role="group" aria-label="Mode">
-        ${MODES.map(([id, label, icon, desc]) => html`<button class="mode" aria-pressed=${String(S.mode === id)} disabled=${ui.busy.has("mode")}
+        ${modesFor(S).map(([id, label, icon, desc]) => html`<button class="mode" aria-pressed=${String(S.mode === id)} disabled=${ui.busy.has("mode")}
             aria-label=${`${label} mode: ${desc}`} onClick=${() => ui.act("mode", "mode", { mode: id }, modeConfirm(S, id))}>
           <span class="led"></span><b><${I} n=${icon} />${label}</b><small>${desc}</small></button>`)}
       </div>
@@ -230,8 +230,8 @@ export function VideoSide({ S, ui }) {
 }
 
 export function Now({ S, ui, span }) {
-  return html`<section class="panel now" id="p-now" data-span=${span} aria-label="Now running">
-    <${ChatSide} S=${S} ui=${ui} /><${VideoSide} S=${S} ui=${ui} />
+  return html`<section class=${"panel now" + (hasService(S, "comfyui") ? "" : " single")} id="p-now" data-span=${span} aria-label="Now running">
+    <${ChatSide} S=${S} ui=${ui} />${hasService(S, "comfyui") && html`<${VideoSide} S=${S} ui=${ui} />`}
   </section>`;
 }
 

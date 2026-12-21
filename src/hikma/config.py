@@ -61,6 +61,14 @@ DEFAULTS: dict[str, Any] = {
         "staging_dir": "~/.local/share/hikma/staging",
         "apt_log": "/var/log/hikma-apt.log",
     },
+    "access": {
+        "local": "admin",  # role for requests from this machine itself
+        "users": {},  # other Tailscale logins: {"friend@example.com" = "viewer" | "operator" | "admin"}
+    },
+    "updates": {
+        "check": True,  # look for a newer Hikma when the System page is opened (at most once a day)
+        "repository": "specOper99/hikma",
+    },
     "storage": {"extra": []},  # [{label = "...", path = "..."}] shown on the Storage panel
 }
 
@@ -68,7 +76,7 @@ DEFAULTS: dict[str, Any] = {
 def _merge(base: dict, over: dict) -> dict:
     out = dict(base)
     for k, v in over.items():
-        out[k] = _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) and k != "shares" else v
+        out[k] = _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) and k not in ("shares", "users") else v
     return out
 
 
@@ -196,6 +204,11 @@ ALL = [n for n in ("openwebui", "comfyui", "speech", "chat") if n in SERVICES]  
 
 TAILSCALE: bool = bool(_t["enabled"])
 SHARES: dict[str, tuple] = {k: tuple(v) for k, v in _t["shares"].items()} if TAILSCALE else {}
+
+UPDATE_CHECK: bool = bool(CFG["updates"]["check"])
+UPDATE_REPO: str = CFG["updates"]["repository"]
+ACCESS_LOCAL: str = CFG["access"]["local"]
+ACCESS_USERS: dict[str, str] = dict(CFG["access"]["users"])
 
 PROFILES = ["performance", "balanced", "power-saver"]
 LIVE_MODEL = ("loaded", "loading", "sleeping")

@@ -1,0 +1,17 @@
+# Example user unit. Copy to ~/.config/systemd/user/comfyui.service
+[Unit]
+Description=ComfyUI
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/AI/ComfyUI
+ExecStartPre=/bin/mkdir -p %h/AI/logs %h/Pictures/AI
+ExecStart=%h/AI/ComfyUI/.venv/bin/python main.py --listen 127.0.0.1 --port 8188 --disable-auto-launch --output-directory %h/Pictures/AI
+StandardOutput=append:%h/AI/logs/comfyui.log
+StandardError=append:%h/AI/logs/comfyui.log
+Restart=on-failure
+RestartSec=10
+OOMScoreAdjust=800
+
+[Install]
+WantedBy=default.target

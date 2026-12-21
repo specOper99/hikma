@@ -33,6 +33,8 @@
   hikma remove-model <id> [--delete-files]   take a chat model off the list (and delete its files)
   hikma tasks [cancel <id>]             downloads and updates running in the background
   hikma updates [check|install]         system package updates
+  hikma doctor                          is everything set up? shows what's missing and how to fix it
+  hikma backup                          save Hikma's settings in the data folder (newest 14 kept)
   hikma cleanup <docker|journal|comfy-temp|staging>
   hikma reboot                          restart the computer (refused while a job or update runs)
   hikma serve [--port 8090]             run the web dashboard (normally hikma-dashboard.service)
@@ -46,7 +48,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from . import admin, comfy, events, llm, modes, notify, server, services, settings, status, system, tailscale
+from . import admin, comfy, doctor, events, llm, modes, notify, server, services, settings, status, system, tailscale
 from .config import DASH_PORT, DASH_UNIT, SERVICES
 from .util import HikmaError, http, human_bytes
 
@@ -237,7 +239,7 @@ def main(argv):
         elif cmd == "default-model":
             if args:
                 print(settings.settings_set({"default_model": args[0]}, src))
-            print("Chat mode loads: " + llm.model_label(settings.settings()["default_model"]))
+            print("Chat mode loads: " + (llm.model_label(settings.default_model()) if settings.default_model() else "no models yet"))
         elif cmd == "inventory":
             inv = admin.inventory(fresh=True)
             print("Chat models:")
@@ -303,6 +305,21 @@ def main(argv):
                 print(dash_post("updates-install", {}) + " Follow it with: hikma tasks")
             else:
                 print(dash_post("updates-check", {}) + " Then: hikma tasks")
+        elif cmd == "doctor":
+            rep = doctor.report()
+            group = None
+            for i in rep["items"]:
+                if i["group"] != group:
+                    group = i["group"]
+                    print(f"\n{group}")
+                print(f"  {'✓' if i['ok'] else '–' if i['ok'] is None else '✗'} {i['name']}: {i['detail']}")
+                if i["fix"]:
+                    print(f"      → {i['fix']}")
+            t = rep["summary"]
+            print(f"\n{t['ok']} ready, {t['missing']} missing, {t['optional']} optional")
+            return 1 if t["missing"] else 0
+        elif cmd == "backup":
+            print(dash_post("backup-now", {}))
         elif cmd == "cleanup":
             print(dash_post("cleanup", {"kind": args[0] if args else ""}))
         elif cmd == "reboot":

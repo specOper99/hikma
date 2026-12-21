@@ -96,7 +96,7 @@ def status(full=True):
         s["chat_jobs"] = llm.chat_jobs(s["models"])
         s["chat_recent"] = llm.recent_chat()
         s["comfy_jobs"] = comfy.comfy_jobs()
-        s["settings"] = settings.settings()
+        s["settings"] = {**settings.settings(), "default_model": settings.default_model()}
         s["tasks"] = admin.tasks_public()
     return s
 

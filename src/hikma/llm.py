@@ -197,6 +197,52 @@ def model_need(model_id):
     return kv["need"]
 
 
+PLAN_CONTEXTS = (8192, 16384, 32768, 65536, 131072, 262144)
+
+
+def verdict(need: float, capacity: float) -> str:
+    return "fits" if need <= capacity * 0.9 else "tight" if need <= capacity else "too big"
+
+
+def plan_row(weights: float, kv_per_token: float, capacity: float, max_ctx: int | None = None) -> list[dict]:
+    """Memory one model needs at each context length, and whether that fits in `capacity` bytes."""
+    out = []
+    for ctx in PLAN_CONTEXTS:
+        if max_ctx and ctx > max_ctx:
+            break
+        need = weights + kv_per_token * ctx + MODEL_OVERHEAD
+        out.append({"ctx": ctx, "need": int(need), "kv": int(kv_per_token * ctx), "fit": verdict(need, capacity)})
+    return out
+
+
+def planner():
+    """For every chat model: memory at each context length, against what this machine can give it."""
+    m = system.machine()
+    gpu, ram = (m.get("gpu") or {}).get("mem_total") or 0, m["ram"]["total"]
+    capacity = min(gpu or ram, ram - MEM_RESERVE)
+    rows = []
+    for mid, kv in model_meta().items():
+        path = re.sub(r"-\d{5}-of-(\d{5})\.gguf$", r"-00001-of-\1.gguf", kv.get("model", ""))
+        cell = {"f16": 2, "bf16": 2, "f32": 4, "q8_0": 1.07, "q4_0": 0.57}.get(kv.get("cache-type-k", "f16"), 2)
+        try:
+            g = gguf_meta(path)
+            trained = g.get(f"{g['general.architecture']}.context_length")
+            row = plan_row(kv.get("size", 0), kv_cache_bytes(path, 1024, cell) / 1024, capacity, trained)
+        except Exception:  # an unreadable or unusual file: show the model without numbers
+            trained, row = None, []
+        rows.append(
+            {
+                "id": mid,
+                "name": kv.get("name") or mid,
+                "size": kv.get("size", 0),
+                "ctx": int(kv.get("ctx-size") or 0) or None,
+                "trained": trained,
+                "plan": row,
+            }
+        )
+    return {"capacity": capacity, "contexts": list(PLAN_CONTEXTS), "models": rows}
+
+
 def memory_plan(model, ms=None):
     """Whether loading `model` leaves enough memory free. Returns a dict with the numbers and a verdict."""
     ms = ms if ms is not None else (models() or [])

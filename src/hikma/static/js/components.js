@@ -26,11 +26,8 @@ export function Modal({ cls, onClose, children, label }) {
   }, []);
   return html`<dialog ref=${ref} class=${cls} aria-label=${label}>${children}</dialog>`;
 }
-export const Mark = () => html`<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
-  <rect x="3" y="4" width="26" height="24" rx="5" fill="var(--panel2)" stroke="var(--line2)" />
-  <rect x="7" y="9" width="18" height="4" rx="1.5" fill="var(--inset)" /><rect x="7" y="15" width="18" height="4" rx="1.5" fill="var(--inset)" />
-  <rect x="7" y="21" width="12" height="2.5" rx="1.2" fill="var(--line2)" />
-  <circle cx="22" cy="11" r="1.4" fill="var(--accent)" /><circle cx="22" cy="17" r="1.4" fill="var(--ok)" /><circle cx="23" cy="22.2" r="1.2" fill="var(--faint)" /></svg>`;
+export const Mark = () => html`<svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><g fill="var(--accent)"><rect x="14" y="14" width="36" height="36" />
+  <rect x="14" y="14" width="36" height="36" transform="rotate(45 32 32)" /></g><circle cx="32" cy="32" r="10" fill="var(--bg)" /><circle cx="32" cy="32" r="4.2" fill="var(--accent)" /></svg>`;
 
 export const chip = (icon, text, title) => text == null || text === "" ? null : html`<span class="chip" title=${title || ""}><${I} n=${icon} />${text}</span>`;
 

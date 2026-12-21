@@ -1,6 +1,23 @@
 """Every action the API and the command line can run, and the API reference served at /api/help."""
 
-from . import admin, comfy, health, llm, modes, notify, ops, services, settings, studio, system, tailscale
+from . import (
+    access,
+    admin,
+    comfy,
+    doctor,
+    health,
+    llm,
+    modes,
+    notify,
+    ops,
+    release,
+    services,
+    settings,
+    studio,
+    system,
+    tailscale,
+    webhooks,
+)
 
 ACTIONS = {
     "service": lambda b, src: services.service_action(b["name"], b["action"], src),
@@ -19,8 +36,10 @@ ACTIONS = {
     "settings": lambda b, src: settings.settings_set(b, src),
 }
 
-ACTIONS.update({**admin.ACTIONS, **ops.ACTIONS, **health.ACTIONS, **studio.ACTIONS})
-GET_ROUTES = {**admin.GET, **ops.GET, **health.GET, **studio.GET}
+ACTIONS.update({**admin.ACTIONS, **ops.ACTIONS, **health.ACTIONS, **studio.ACTIONS, **access.ACTIONS, **webhooks.ACTIONS})
+GET_ROUTES = {"/api/planner": lambda p: llm.planner()}
+for _m in (admin, ops, health, studio, access, webhooks, doctor, release):
+    GET_ROUTES.update(_m.GET)
 
 
 API_HELP = {
@@ -68,6 +87,25 @@ API_HELP = {
     "POST /api/updates-check": {},
     "POST /api/updates-install": {},
     "POST /api/reboot": {"confirm": "restart"},
+    "GET /api/planner": "memory each chat model needs at each context length, and whether it fits",
+    "GET /api/doctor": "setup check: what is installed, what is missing and how to fix it",
+    "GET /api/release": "this version and the newest one on GitHub (checked at most once a day)",
+    "GET /api/webhooks": "webhooks for alerts (addresses masked)",
+    "POST /api/webhook-save": {
+        "id": "<omit for new>",
+        "name": "Discord",
+        "url": "https://...",
+        "format": "json | discord | slack",
+        "kinds": ["job_done", "job_failed", "alert"],
+        "enabled": True,
+    },
+    "POST /api/webhook-test": {"id": "<webhook id>"},
+    "POST /api/webhook-delete": {"id": "<webhook id>"},
+    "GET /api/tokens": "people, roles and API tokens (without the tokens themselves)",
+    "POST /api/token-create": {"name": "home assistant", "role": "viewer | operator | admin"},
+    "POST /api/token-revoke": {"id": "<token id>"},
+    "GET /api/backups": "saved settings backups; download one with /api/backup?name=<name>",
+    "POST /api/backup-now": {},
     "GET /api/processes": "processes by CPU and memory, with totals",
     "GET /api/containers": "Docker containers with CPU and memory",
     "GET /api/container-logs?name=<container>&n=200": "container logs",

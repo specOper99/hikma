@@ -637,6 +637,7 @@ SCHED_ACTIONS = {
     "updates-check": {"label": "Check for updates", "keys": {}},
     "updates-install": {"label": "Install updates", "keys": {}},
     "cleanup": {"label": "Clean up", "keys": {"kind": ["docker", "journal", "comfy-temp", "staging"]}},
+    "backup-now": {"label": "Back up Hikma's settings", "keys": {}},
     "reboot": {"label": "Restart the computer", "keys": {}},
 }
 
@@ -746,7 +747,7 @@ def _busy():
 
 def _run_item(it, manual=False):
     src = f"schedule ({it['title']})" if not manual else "dashboard (run now)"
-    why = _busy() if it.get("when_idle", True) and it["action"] not in ("updates-check", "cleanup") else None
+    why = _busy() if it.get("when_idle", True) and it["action"] not in ("updates-check", "cleanup", "backup-now") else None
     if why:
         res = {"t": time.time(), "ok": False, "text": f"skipped: {why}"}
         events.log_event("action", f"Scheduled action skipped ({why}): {it['title']}", "schedule")
