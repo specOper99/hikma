@@ -34,6 +34,10 @@ that with its own readings from the minutes before:
 first and you switched it off yourself, look at the free memory in the last readings.
 
 To check a power problem: plug the supply straight into another wall socket without a power strip, make sure both ends
-of the cable are firmly in, and then try another supply of the same rating.
+of the cable are firmly in, and then try another supply of the same rating. If the supply is built in, ask the maker for a
+repair and send them the report.
+
+The BIOS may also know what switched the machine on. Before restarting again, run `sudo dmidecode -t 1 | grep Wake`:
+"AC Power Restored" points to the wall or the cable, "Power Switch" to someone pressing the button.
 
 Reporting a bug? Remove host names, logins and prompts from anything you paste.
