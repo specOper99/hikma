@@ -1,0 +1,15 @@
+# User service for the Hikma dashboard. scripts/install.sh fills in HIKMA_DIR.
+[Unit]
+Description=Hikma dashboard (local AI server control)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 @HIKMA_DIR@/bin/hikma serve
+Restart=on-failure
+RestartSec=3
+# No NoNewPrivileges= here: the optional root helper is reached through sudo, which needs it off.
+
+[Install]
+WantedBy=default.target

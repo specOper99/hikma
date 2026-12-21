@@ -1,0 +1,105 @@
+/* Hikma dashboard · palette.js */
+import { html, useState, useEffect, useMemo } from "./preact.js";
+import { Modal, Toggle } from "./components.js";
+import { ACCENTS, I, LOOKS, METRICS, PANELS, now } from "./lib.js";
+
+/* ---------------- command palette ---------------- */
+export function Palette({ actions, prefs, ui, onClose }) {
+  const [q, setQ] = useState(""), [sel, setSel] = useState(0);
+  const list = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return actions.filter(a => words.every(w => (a.title + " " + a.group + " " + (a.hint || "")).toLowerCase().includes(w)));
+  }, [q, actions]);
+  useEffect(() => setSel(0), [q]);
+  const run = (a) => { if (!a || a.disabled) return; onClose(); setTimeout(a.run, 0); };
+  const key = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setSel(s => Math.min(list.length - 1, s + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setSel(s => Math.max(0, s - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); run(list[sel]); }
+    else if (e.key === "p" && (e.ctrlKey || e.metaKey) && list[sel]) { e.preventDefault(); ui.togglePin(list[sel].id); }
+  };
+  useEffect(() => { document.getElementById("pal-" + sel)?.scrollIntoView({ block: "nearest" }); }, [sel]);
+  let last = null;
+  return html`<${Modal} cls="palette" onClose=${onClose} label="Command palette">
+    <div class="search"><${I} n="search" /><input autofocus placeholder="Type a command: video, load qwen, restart comfy…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} onKeyDown=${key}
+      role="combobox" aria-expanded="true" aria-controls="pal-list" aria-activedescendant=${"pal-" + sel} aria-label="Search actions" /><kbd>esc</kbd></div>
+    <ul id="pal-list" role="listbox">
+      ${list.length === 0 && html`<li class="grp">No matching actions</li>`}
+      ${list.map((a, i) => {
+        const g = a.group !== last ? html`<li class="grp" role="presentation">${a.group}</li>` : null;
+        last = a.group;
+        const pinned = prefs.pins.includes(a.id);
+        return html`${g}<li class="it" id=${"pal-" + i} role="option" aria-selected=${String(i === sel)} aria-disabled=${String(!!a.disabled)}
+            onMouseMove=${() => setSel(i)} onClick=${() => run(a)}>
+          <${I} n=${a.icon} /><span class="t">${a.title}${a.hint && html`<small>${a.hint}</small>`}</span>
+          ${a.on && html`<span class="led acc" title="current"></span>`}
+          <button class="btn sm icon ghost pinbtn ${pinned ? "on" : ""}" title=${pinned ? "Unpin from the top bar" : "Pin to the top bar"} aria-label=${(pinned ? "Unpin " : "Pin ") + a.title}
+            onClick=${(e) => { e.stopPropagation(); ui.togglePin(a.id); }}><${I} n=${pinned ? "pin-off" : "pin"} /></button></li>`;
+      })}
+    </ul>
+    <div class="foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>enter</kbd> run</span><span><kbd>ctrl</kbd> <kbd>p</kbd> pin</span><span>open with <kbd>/</kbd> or <kbd>ctrl</kbd> <kbd>k</kbd></span></div>
+  <//>`;
+}
+
+/* ---------------- customize sheet ---------------- */
+export function Sheet({ prefs, ui, actions, onClose }) {
+  const set = ui.setPref;
+  const move = (i, d) => { const p = [...prefs.panels]; const [x] = p.splice(i, 1); p.splice(i + d, 0, x); set({ panels: p }); };
+  const upd = (i, patch) => set({ panels: prefs.panels.map((p, j) => j === i ? { ...p, ...patch } : p) });
+  const notifOn = prefs.notify && "Notification" in window && Notification.permission === "granted";
+  return html`<${Modal} cls="sheet" onClose=${onClose} label="Customize dashboard">
+    <div class="dh"><b>Customize</b><button class="btn sm ghost" onClick=${async () => { if (await ui.ask({ title: "Reset the dashboard?", text: "Look, layout, charts and pins go back to the defaults on this device.", yes: "Reset" })) set({ ...DEFAULTS }); }}>Reset</button>
+      <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
+    <div class="scroll">
+      <h3>Look</h3>
+      <div class="looks">${Object.entries(LOOKS).map(([id, l]) => html`<button class="look" aria-pressed=${String(prefs.look === id)} onClick=${() => set({ look: id })}>
+        <div class="sw" style=${{ background: l.bg, border: "1px solid " + l.b }}><i style=${{ top: "10px", background: l.a }}></i><i style=${{ top: "22px", background: l.b, right: "45%" }}></i></div><b>${l.name}</b></button>`)}</div>
+      <div class="field"><span>Appearance</span><div class="seg" role="group" aria-label="Appearance">
+        ${[["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([v, t]) => html`<button aria-pressed=${String(prefs.scheme === v)} onClick=${() => set({ scheme: v })}>${t}</button>`)}</div></div>
+      <div class="field"><span>Accent colour</span></div>
+      <div class="swatches">
+        <button class="swatch auto" aria-pressed=${String(!prefs.accent)} title="The look's own accent" aria-label="Default accent" onClick=${() => set({ accent: null })}></button>
+        ${ACCENTS.map(c => html`<button class="swatch" style=${{ background: c }} aria-pressed=${String(prefs.accent === c)} aria-label=${"Accent " + c} onClick=${() => set({ accent: c })}></button>`)}
+      </div>
+      <div class="field"><span>Spacing</span><div class="seg" role="group" aria-label="Spacing">
+        ${[["comfortable", "Comfortable"], ["compact", "Compact"]].map(([v, t]) => html`<button aria-pressed=${String(prefs.density === v)} onClick=${() => set({ density: v })}>${t}</button>`)}</div></div>
+
+      <h3>Sections · order, visibility and width</h3>
+      <ul class="plist">${prefs.panels.map((p, i) => html`<li key=${p.id} class=${p.show ? "" : "off"}>
+        <button class="btn sm icon ghost" aria-label=${(p.show ? "Hide " : "Show ") + PANELS[p.id].title} title=${p.show ? "Hide" : "Show"} onClick=${() => upd(i, { show: !p.show })}><${I} n=${p.show ? "eye" : "eye-off"} /></button>
+        <span>${PANELS[p.id].title}</span>
+        <select class="sel" aria-label=${PANELS[p.id].title + " width"} value=${p.span} onChange=${(e) => upd(i, { span: Number(e.currentTarget.value) })}>
+          ${[[12, "Full"], [8, "2/3"], [6, "Half"], [4, "1/3"]].map(([v, t]) => html`<option value=${v} selected=${p.span === v}>${t}</option>`)}</select>
+        <button class="btn sm icon ghost" disabled=${i === 0} aria-label=${"Move " + PANELS[p.id].title + " up"} onClick=${() => move(i, -1)}><${I} n="arrow-up" /></button>
+        <button class="btn sm icon ghost" disabled=${i === prefs.panels.length - 1} aria-label=${"Move " + PANELS[p.id].title + " down"} onClick=${() => move(i, 1)}><${I} n="arrow-down" /></button>
+      </li>`)}</ul>
+
+      <h3>Charts</h3>
+      <div class="field"><span>Range</span><div class="seg" role="group" aria-label="Chart range">
+        ${[[900, "15 min"], [3600, "1 hour"], [21600, "6 hours"]].map(([v, t]) => html`<button aria-pressed=${String(prefs.range === v)} onClick=${() => set({ range: v })}>${t}</button>`)}</div></div>
+      <div class="checks">${METRICS.map(m => html`<label><input type="checkbox" checked=${prefs.metrics.includes(m.id)}
+        onChange=${(e) => set({ metrics: e.currentTarget.checked ? METRICS.map(x => x.id).filter(id => id === m.id || prefs.metrics.includes(id)) : prefs.metrics.filter(x => x !== m.id) })} />${m.label}</label>`)}</div>
+
+      <h3>Pinned actions</h3>
+      <ul class="plist">
+        ${prefs.pins.map((id, i) => { const a = actions.find(x => x.id === id); return html`<li key=${id}>
+          <${I} n=${a ? a.icon : "pin"} /><span>${a ? a.title : html`<span class="faint">${id} (not available now)</span>`}</span>
+          <button class="btn sm icon ghost" disabled=${i === 0} aria-label="Move left" onClick=${() => { const p = [...prefs.pins]; p.splice(i - 1, 0, p.splice(i, 1)[0]); set({ pins: p }); }}><${I} n="arrow-up" /></button>
+          <button class="btn sm icon ghost" aria-label=${"Unpin " + (a ? a.title : id)} onClick=${() => ui.togglePin(id)}><${I} n="x" /></button></li>`; })}
+        ${prefs.pins.length === 0 && html`<li><span class="muted">Nothing pinned.</span></li>`}
+      </ul>
+      <div class="field"><span><small>Open the command palette (<kbd>/</kbd>) and press the pin next to any action.</small></span>
+        <button class="btn sm" onClick=${() => { onClose(); setTimeout(() => ui.setPalette(true), 50); }}><${I} n="command" />Browse actions</button></div>
+
+      <h3>This browser</h3>
+      <div class="field"><span>Desktop notifications<small>When this page is open: finished videos and problems.</small></span>
+        <${Toggle} checked=${notifOn} label="Desktop notifications" onChange=${async (on) => {
+          if (!on) return set({ notify: false });
+          if (!("Notification" in window)) return ui.toast("This browser doesn't support notifications.", true);
+          const p = await Notification.requestPermission();
+          if (p !== "granted") ui.toast("Notifications are blocked for this site in your browser settings.", true);
+          set({ notify: p === "granted" });
+        }} /></div>
+    </div>
+  <//>`;
+}

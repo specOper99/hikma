@@ -1,0 +1,245 @@
+"""ComfyUI: job progress, the queue, finished jobs, freeing memory, and reading workflows."""
+
+import re
+import secrets
+import time
+import urllib.parse
+
+from . import events
+from .config import COMFY, COMFY_LOG, COMFY_UNIT, OUTPUT_TYPES, OUTPUTS
+from .util import HikmaError, http, run, tail_text
+
+
+def comfy_pid():
+    rc, out = run(["systemctl", "--user", "show", "-p", "MainPID", "--value", COMFY_UNIT])
+    return int(out) if rc == 0 and out.isdigit() and out != "0" else None
+
+
+_job = {"id": None, "start": None, "model": None}
+
+
+TQDM = re.compile(r"(\d+)/(\d+) \[(\d+(?::\d+){1,2})<(\d+(?::\d+){1,2})")
+
+
+def to_seconds(t):
+    s = 0
+    for part in t.split(":"):
+        s = s * 60 + int(part)
+    return s
+
+
+def comfy():
+    q = http(COMFY + "/queue", timeout=2)
+    if not isinstance(q, dict):
+        return {"up": False}
+    running = q.get("queue_running", [])
+    c = {
+        "up": True,
+        "running": len(running),
+        "pending": len(q.get("queue_pending", [])),
+        "job_id": running[0][1] if running and len(running[0]) > 1 else None,
+    }
+    if c["running"]:
+        log = tail_text(COMFY_LOG, 120_000)
+        loads = re.findall(r"Requested to load (\w+)", log)
+        bars = TQDM.findall(log.replace("\r", "\n")[-4000:])
+        c["model"] = loads[-1] if loads else None
+        if bars:
+            step, total, _elapsed, left = bars[-1]
+            c["progress"] = {"step": int(step), "total": int(total), "eta": to_seconds(left)}
+        if _job["id"] == c["job_id"] and _job["start"]:
+            c["elapsed"] = int(time.time() - _job["start"])
+    return c
+
+
+def comfy_free(source="hikma"):
+    q = comfy()
+    if q.get("up") and (q.get("running") or q.get("pending")):
+        raise HikmaError("ComfyUI is generating right now; free its memory after the job finishes")
+    r = http(COMFY + "/free", {"unload_models": True, "free_memory": True}, timeout=30)
+    if r is None:
+        raise HikmaError("ComfyUI is not running")
+    events.log_event("action", "Freed ComfyUI's memory", source)
+    return "ComfyUI: models unloaded"
+
+
+SEED_KEYS = ("seed", "noise_seed")
+
+
+def describe_graph(graph):
+    """Pull the useful facts out of a ComfyUI workflow: models, LoRAs, prompt, seed, steps, size, output."""
+    d = {
+        "models": [],
+        "loras": [],
+        "prompt": None,
+        "seed": None,
+        "steps": None,
+        "size": None,
+        "frames": None,
+        "output": None,
+        "kind": "image",
+    }
+    texts = []
+    try:
+        negs = _negative_nodes(graph or {})
+    except Exception:
+        negs = set()
+    for nid, node in (graph or {}).items():
+        ins, cls = node.get("inputs", {}), node.get("class_type", "")
+        for k in ("unet_name", "ckpt_name", "model_name"):
+            if isinstance(ins.get(k), str):
+                d["models"].append(re.sub(r"\.(safetensors|gguf|ckpt|pt)$", "", ins[k]))
+        if isinstance(ins.get("lora_name"), str):
+            d["loras"].append(re.sub(r"\.(safetensors)$", "", ins["lora_name"]))
+        for k in ("text", "prompt", "positive", "value"):
+            if k == "value" and "String" not in cls and "Text" not in cls:
+                continue
+            if (
+                isinstance(ins.get(k), str)
+                and len(ins[k].strip()) > 3
+                and str(nid) not in negs
+                and "system" not in ((node.get("_meta") or {}).get("title") or "").lower()
+            ):
+                texts.append(ins[k].strip())
+        for k in SEED_KEYS:
+            if isinstance(ins.get(k), (int, float)):
+                d["seed"] = int(ins[k])
+        if isinstance(ins.get("steps"), int):
+            d["steps"] = ins["steps"]
+        if isinstance(ins.get("width"), int) and isinstance(ins.get("height"), int):
+            d["size"] = f"{ins['width']}×{ins['height']}"
+        for k in ("length", "num_frames", "frames"):
+            if isinstance(ins.get(k), int):
+                d["frames"] = ins[k]
+        if isinstance(ins.get("filename_prefix"), str):
+            d["output"] = ins["filename_prefix"]
+        if "Video" in cls or cls in ("VHS_VideoCombine", "CreateVideo", "SaveAnimatedWEBP"):
+            d["kind"] = "video"
+        elif "3D" in cls or "Mesh" in cls or "GLB" in cls.upper():
+            d["kind"] = "3d"
+    if d["output"] and d["output"].startswith("video/"):
+        d["kind"] = "video"
+    d["prompt"] = max(texts, key=len)[:400] if texts else None
+    return d
+
+
+def comfy_jobs():
+    """Running and queued ComfyUI jobs with their details, plus the last finished ones."""
+    q = http(COMFY + "/queue", timeout=2)
+    if not isinstance(q, dict):
+        return None
+    jobs = []
+    for state in ("queue_running", "queue_pending"):
+        for it in sorted(q.get(state, []), key=lambda x: x[0]):
+            jobs.append(
+                {
+                    "id": it[1],
+                    "number": it[0],
+                    "state": "running" if state == "queue_running" else "queued",
+                    **describe_graph(it[2] if len(it) > 2 else {}),
+                }
+            )
+    hist = http(COMFY + "/history?max_items=8", timeout=3)
+    done = []
+    if isinstance(hist, dict):
+        for pid, h in hist.items():
+            st = h.get("status") or {}
+            stamps = {m[0]: m[1].get("timestamp") for m in st.get("messages", []) if isinstance(m, list) and len(m) > 1}
+            start, end = (
+                stamps.get("execution_start"),
+                stamps.get("execution_success") or stamps.get("execution_error") or stamps.get("execution_interrupted"),
+            )
+            files = [
+                f["subfolder"] + "/" + f["filename"] if f.get("subfolder") else f["filename"]
+                for o in (h.get("outputs") or {}).values()
+                for lst in o.values()
+                if isinstance(lst, list)
+                for f in lst
+                if isinstance(f, dict) and f.get("filename") and f.get("type") == "output"
+            ]
+            done.append(
+                {
+                    "id": pid,
+                    "number": (h.get("prompt") or [0])[0],
+                    "status": "interrupted" if "execution_interrupted" in stamps else st.get("status_str", "unknown"),
+                    "t": (end or 0) / 1000,
+                    "took": int((end - start) / 1000) if start and end else None,
+                    "files": files,
+                    **describe_graph((h.get("prompt") or [None, None, {}])[2]),
+                }
+            )
+    done.sort(key=lambda x: -x["number"])
+    return {"jobs": jobs, "done": done[:8]}
+
+
+def comfy_cancel(job_id, source="hikma"):
+    q = http(COMFY + "/queue", timeout=2)
+    if not isinstance(q, dict):
+        raise HikmaError("ComfyUI is not running")
+    running = [it[1] for it in q.get("queue_running", [])]
+    pending = [it[1] for it in q.get("queue_pending", [])]
+    if job_id in running or (job_id in ("current", "") and running):
+        target = job_id if job_id in running else running[0]
+        http(COMFY + "/interrupt", {"prompt_id": target}, timeout=10)
+        events.log_event("action", "Stopped the running ComfyUI job", source)
+        return "Stopping the running job (it ends after the current step)"
+    if job_id in pending:
+        http(COMFY + "/queue", {"delete": [job_id]}, timeout=10)
+        events.log_event("action", "Removed a queued ComfyUI job", source)
+        return "Removed the job from the queue"
+    raise HikmaError("that job is no longer running or queued")
+
+
+def comfy_clear(source="hikma"):
+    q = http(COMFY + "/queue", timeout=2)
+    if not isinstance(q, dict):
+        raise HikmaError("ComfyUI is not running")
+    n = len(q.get("queue_pending", []))
+    if not n:
+        return "Nothing is waiting in the queue"
+    http(COMFY + "/queue", {"clear": True}, timeout=10)
+    events.log_event("action", f"Cleared {n} queued ComfyUI job{'s' if n != 1 else ''}", source)
+    return f"Removed {n} queued job{'s' if n != 1 else ''}; the running job continues"
+
+
+def comfy_rerun(job_id, new_seed=True, source="hikma"):
+    h = http(f"{COMFY}/history/{urllib.parse.quote(job_id)}", timeout=5)
+    item = (h or {}).get(job_id) if isinstance(h, dict) else None
+    if not item or not item.get("prompt"):
+        raise HikmaError("that job is not in ComfyUI's history any more")
+    graph = item["prompt"][2]
+    if new_seed:
+        for node in graph.values():
+            for k in SEED_KEYS:
+                if isinstance(node.get("inputs", {}).get(k), (int, float)):
+                    node["inputs"][k] = secrets.randbelow(2**50)
+    r = http(COMFY + "/prompt", {"prompt": graph, "client_id": "hikma"}, timeout=10)
+    if not isinstance(r, dict) or not r.get("prompt_id"):
+        raise HikmaError(f"ComfyUI did not accept the job: {r}")
+    d = describe_graph(graph)
+    events.log_event("action", f"Queued the {d['kind']} job again" + (" with a new seed" if new_seed else ""), source)
+    return f"Queued again{' with a new seed' if new_seed else ''} (position {r.get('number', '?')})"
+
+
+def outputs(n=12):
+    files = []
+    if OUTPUTS.is_dir():
+        for p in OUTPUTS.rglob("*"):
+            t = OUTPUT_TYPES.get(p.suffix.lower())
+            if t and p.is_file():
+                st = p.stat()
+                files.append(
+                    {"path": str(p.relative_to(OUTPUTS)), "name": p.name, "type": t, "size": st.st_size, "mtime": int(st.st_mtime)}
+                )
+    return sorted(files, key=lambda f: -f["mtime"])[:n]
+
+
+def _negative_nodes(graph):
+    """Nodes whose output feeds a 'negative' input, directly or through one pass-through node."""
+    neg = {str(v[0]) for n in graph.values() for k, v in n.get("inputs", {}).items() if "negative" in k.lower() and isinstance(v, list)}
+    for nid in list(neg):
+        for k, v in graph.get(nid, {}).get("inputs", {}).items():
+            if isinstance(v, list) and k in ("conditioning", "conditioning_to", "cond"):
+                neg.add(str(v[0]))
+    pos = {str(v[0]) for n in graph.values() for k, v in n.get("inputs", {}).items() if "positive" in k.lower() and isinstance(v, list)}
+    return neg - pos  # an empty negative is often made by zeroing the positive prompt

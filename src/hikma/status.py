@@ -1,0 +1,307 @@
+"""The combined status, alerts, and the background sampler that records history and notices changes."""
+
+import collections
+import json
+import os
+import sys
+import threading
+import time
+
+from . import admin, comfy, events, health, llm, modes, notify, services, settings, studio, system, tailscale
+from .config import COMFY, DATA, SERVICES
+from .util import http, read
+
+
+def alerts(s):
+    a = []
+    r = settings.alert_rules()
+    g = s["machine"].get("gpu") or {}
+    if g.get("mem_total") and g["mem_used"] / g["mem_total"] > r["gpu_mem"] / 100:
+        a.append(
+            {
+                "level": "bad",
+                "key": "gpu-mem",
+                "text": f"GPU memory is {g['mem_used'] / g['mem_total']:.0%} full. Something may crash if more is loaded.",
+            }
+        )
+    live = [m["id"] for m in (s["models"] or []) if m["status"] in ("loaded", "loading")]
+    if s["comfy"].get("running") and live and g.get("mem_total") and g["mem_used"] / g["mem_total"] > 0.75:
+        a.append(
+            {
+                "level": "warn",
+                "key": "job-and-chat",
+                "text": f"A ComfyUI job is running while chat model {llm.model_label(live[0])} is loaded. "
+                "If memory runs short, one of them can crash. Video mode unloads the chat model.",
+                "action": "video",
+            }
+        )
+    for v in s["services"]:
+        if v["active"] == "failed":
+            a.append(
+                {
+                    "level": "bad",
+                    "key": "failed-" + v["name"],
+                    "text": f"{v['label']} has failed. Check its logs, then restart it.",
+                    "service": v["name"],
+                }
+            )
+        elif v["active"] == "active" and v.get("healthy") is False and v.get("since") and time.time() - v["since"] > 180:
+            a.append(
+                {"level": "warn", "key": "stuck-" + v["name"], "text": f"{v['label']} is running but not responding.", "service": v["name"]}
+            )
+    if g.get("temp") and g["temp"] >= r["gpu_temp"]:
+        a.append({"level": "warn", "key": "gpu-hot", "text": f"GPU is hot: {g['temp']:.0f}°C."})
+    ct = s["machine"]["cpu"].get("temp")
+    if ct and ct >= r["cpu_temp"]:
+        a.append({"level": "warn", "key": "cpu-hot", "text": f"CPU is hot: {ct:.0f}°C."})
+    ram = s["machine"]["ram"]
+    if ram["total"] and (ram["total"] - ram["used"]) / 2**30 < r["ram_free_gib"]:
+        a.append(
+            {
+                "level": "bad",
+                "key": "ram-low",
+                "text": f"Only {(ram['total'] - ram['used']) / 2**30:.1f} GiB of memory is free. "
+                "The computer can freeze if it runs out; unload a model or free ComfyUI memory.",
+            }
+        )
+    d = s["machine"]["disk"]
+    if d["total"] and d["used"] / d["total"] > r["disk"] / 100:
+        a.append({"level": "warn", "key": "disk", "text": f"Disk is {d['used'] / d['total']:.0%} full."})
+    return a
+
+
+def status(full=True):
+    svcs = [services.service_status(n) for n in SERVICES]
+    s = {
+        "host": tailscale.tailscale_info().get("dns"),
+        "time": time.time(),
+        "machine": system.machine(),
+        "services": svcs,
+        "models": llm.models(),
+        "comfy": comfy.comfy(),
+    }
+    if full:
+        comfy_pid = next((v.get("pid") for v in svcs if v["name"] == "comfyui"), None)
+        g = s["machine"].get("gpu") or {}
+        s["gpu_breakdown"] = system.gpu_breakdown(g.get("mem_used", 0), comfy_pid)
+        s["shares"] = tailscale.shares()
+        s["ssh"] = tailscale.ssh_state()
+        s["devices"] = tailscale.devices()
+        s["outputs"] = comfy.outputs()
+        s["storage"] = system._storage["items"]
+        s["events"] = events.events(40)
+        s["alerts"] = alerts(s)
+        s["notify"] = notify.notify_status()
+        s["mode"] = modes.current_mode(s)
+        s["chat_jobs"] = llm.chat_jobs(s["models"])
+        s["chat_recent"] = llm.recent_chat()
+        s["comfy_jobs"] = comfy.comfy_jobs()
+        s["settings"] = settings.settings()
+        s["tasks"] = admin.tasks_public()
+    return s
+
+
+HISTORY = collections.deque(maxlen=2160)  # 6 hours at 10 s
+
+
+RECENT = DATA / "recent-actions.json"  # shared by the CLI and the dashboard, to avoid double-logging
+
+
+def note_action(key):
+    try:
+        d = json.loads(read(RECENT, "{}") or "{}")
+    except Exception:
+        d = {}
+    now = time.time()
+    d = {k: v for k, v in d.items() if now - v < 300}
+    d[key] = now
+    DATA.mkdir(parents=True, exist_ok=True)
+    tmp = RECENT.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(d))
+    tmp.replace(RECENT)
+
+
+def recently_acted(key, window=45):
+    try:
+        return time.time() - json.loads(read(RECENT, "{}") or "{}").get(key, 0) < window
+    except Exception:
+        return False
+
+
+def detect_changes(prev, cur):
+    if not prev:
+        return
+    ps = {v["name"]: v for v in prev["services"]}
+    for v in cur["services"]:
+        before = ps.get(v["name"], {}).get("active")
+        after = v["active"]
+        if before == after or recently_acted(v["name"]):
+            continue
+        if after == "failed":
+            events.log_event("alert", f"{v['label']} failed", "detected")
+        elif after == "active" and before in ("inactive", "failed", "missing"):
+            events.log_event("service", f"{v['label']} started", "detected")
+        elif after == "inactive" and before == "active":
+            events.log_event("service", f"{v['label']} stopped", "detected")
+    pm = {m["id"]: m["status"] for m in (prev["models"] or [])}
+    for m in cur["models"] or []:
+        before, after = pm.get(m["id"]), m["status"]
+        if before is None or before == after or recently_acted("model:" + m["id"]):
+            continue
+        lbl = llm.model_label(m["id"])
+        text = {
+            "loaded": f"Chat model {lbl} loaded" if before != "sleeping" else f"Chat model {lbl} woke up",
+            "sleeping": f"Chat model {lbl} went to sleep (idle)",
+            "unloaded": f"Chat model {lbl} unloaded",
+        }.get(after)
+        if text:
+            events.log_event("model", text, "detected")
+    pc, cc = prev["comfy"], cur["comfy"]
+    if pc.get("job_id") and pc.get("job_id") != cc.get("job_id") and cc.get("up"):
+        took = int(time.time() - comfy._job["start"]) if comfy._job["start"] and comfy._job["id"] == pc["job_id"] else None
+        h = http(f"{COMFY}/history/{pc['job_id']}", timeout=5)
+        st = ((h or {}).get(pc["job_id"], {}).get("status", {}) or {}) if isinstance(h, dict) else {}
+        state = st.get("status_str")
+        stamps = {m[0]: m[1].get("timestamp") for m in st.get("messages", []) if isinstance(m, list) and len(m) > 1}
+        if stamps.get("execution_start"):  # ComfyUI's own timing beats ours (we may have started mid-job)
+            end = stamps.get("execution_success") or stamps.get("execution_error") or stamps.get("execution_interrupted")
+            if end:
+                took = int((end - stamps["execution_start"]) / 1000)
+        newest = comfy.outputs(1)
+        dur = (f" in {took // 60} min {took % 60} s" if took >= 60 else f" in {took} s") if took else ""
+        studio.job_finished(pc["job_id"], "error" if state == "error" else "success", took)
+        if state == "error":
+            events.log_event("job_failed", f"ComfyUI job failed{dur}", "detected", {"took": took})
+        else:
+            events.log_event(
+                "job_done",
+                f"ComfyUI job finished{dur}" + (f": {newest[0]['name']}" if newest and newest[0]["mtime"] > time.time() - 120 else ""),
+                "detected",
+                {"took": took},
+            )
+        comfy._job.update(id=None, start=None, model=None)
+    if cc.get("job_id") and cc.get("job_id") != pc.get("job_id"):
+        comfy._job.update(id=cc["job_id"], start=time.time(), model=cc.get("model"))
+        events.log_event("job", "ComfyUI job started" + (f" ({cc['model']})" if cc.get("model") else ""), "detected")
+
+
+HISTORY_FILE = DATA / "history.json"
+
+
+def load_history():
+    try:
+        cutoff = time.time() - 21600
+        HISTORY.extend(r for r in json.loads(HISTORY_FILE.read_text()) if r[0] > cutoff)
+    except Exception:
+        pass
+
+
+def save_history():
+    try:
+        tmp = HISTORY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(list(HISTORY)))
+        tmp.replace(HISTORY_FILE)
+    except Exception:
+        pass
+
+
+_alerted = {}  # alert key -> when it was last logged (and pushed)
+_since = {}  # alert key -> when it started, for ALERT_HOLD
+ALERT_HOLD = 30  # seconds an alert must last before it is logged and pushed  # alert key -> last time it was active
+
+
+def sampler():
+    prev = None
+    tick = 0
+    load_history()
+    while True:
+        try:
+            cur = status(full=False)
+            if prev is None and cur["comfy"].get("job_id"):
+                comfy._job.update(id=cur["comfy"]["job_id"], start=time.time())
+            detect_changes(prev, cur)
+            health.record(cur)
+            studio.tick(cur)
+            seen_now = set()
+            for al in alerts(cur):
+                key = al.get("key")
+                if not key:
+                    continue
+                seen_now.add(key)
+                first = _since.setdefault(key, time.time())
+                held = time.time() - first >= ALERT_HOLD or (al["level"] == "bad" and key.startswith(("failed-", "ram-low")))
+                if held and not key.startswith("failed-") and time.time() - _alerted.get(key, 0) > 1800:
+                    events.log_event("alert", al["text"], "detected", {"key": key})
+                    _alerted[key] = time.time()
+            for key in [k for k in _since if k not in seen_now]:
+                del _since[key]
+            prev = cur
+            if tick % 2 == 0:
+                m = cur["machine"]
+                g = m.get("gpu") or {}
+                HISTORY.append(
+                    [
+                        int(time.time()),
+                        round(g.get("mem_used", 0) / 2**30, 2),
+                        g.get("busy"),
+                        g.get("temp"),
+                        g.get("power"),
+                        round(m["ram"]["used"] / 2**30, 2),
+                        m["cpu"]["temp"],
+                    ]
+                )
+            if tick % 12 == 0:
+                save_history()
+                health.save()
+            if time.time() - system._storage["t"] > 1800:
+                threading.Thread(target=system.refresh_storage, daemon=True).start()
+                system._storage["t"] = time.time()
+        except Exception as e:
+            sys.stderr.write(f"sampler: {e}\n")
+        tick += 1
+        time.sleep(5)
+
+
+_status_lock = threading.Lock()
+
+
+_status_cache = {"t": 0, "v": None}
+
+
+def cached_status():
+    with _status_lock:
+        if time.time() - _status_cache["t"] > 2:
+            _status_cache["v"] = status()
+            _status_cache["t"] = time.time()
+        return _status_cache["v"]
+
+
+def with_gaps(rows, interval=10):
+    """Insert an empty row wherever samples stop for more than three intervals (computer or dashboard off)."""
+    out = []
+    for r in rows:
+        if out and r[0] - out[-1][0] > 3 * interval:
+            out.append([out[-1][0] + interval] + [None] * (len(r) - 1))
+        out.append(r)
+    return out
+
+
+def history(rng):
+    """Samples from the last `rng` seconds, averaged into at most 360 points."""
+    try:
+        rng = max(300, min(int(rng), 21600))
+    except ValueError:
+        rng = 3600
+    rows = with_gaps([r for r in list(HISTORY) if r[0] >= time.time() - rng])
+    step = max(1, -(-len(rows) // 360))
+    if step == 1:
+        return rows
+    out = []
+    for i in range(0, len(rows), step):
+        chunk = rows[i : i + step]
+        avg = [chunk[-1][0]]
+        for col in range(1, len(chunk[0])):
+            vals = [r[col] for r in chunk if r[col] is not None]
+            avg.append(round(sum(vals) / len(vals), 2) if vals else None)
+        out.append(avg)
+    return out

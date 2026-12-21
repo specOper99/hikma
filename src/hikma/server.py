@@ -1,0 +1,281 @@
+"""The web dashboard: a small HTTP server (stdlib only) with access control, static files and the API."""
+
+import json
+import re
+import sys
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import actions, events, health, llm, metrics, ops, services, status, studio, tailscale
+from .config import DASH_PORT, DATA, HERE, OUTPUTS
+from .util import HikmaError
+
+MANIFEST = {
+    "name": "Hikma",
+    "short_name": "Hikma",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#0f1115",
+    "theme_color": "#0f1115",
+    "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+}
+
+
+ICON = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='#0f1115'/>"
+    "<rect x='12' y='15' width='40' height='13' rx='3' fill='#10b981'/><rect x='12' y='36' width='40' height='13' rx='3' fill='#4b5563'/>"
+    "<circle cx='19' cy='21.5' r='2.5' fill='#0f1115'/><circle cx='19' cy='42.5' r='2.5' fill='#0f1115'/></svg>"
+)
+
+
+STATIC = HERE / "static"
+DOCS = HERE.parent.parent / "docs"  # repository checkout: src/hikma -> docs
+
+
+STATIC_TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
+
+
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+    "media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "hikma"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        if self.command == "POST":
+            sys.stderr.write("{} {}\n".format(self.headers.get("Tailscale-User-Login", "local"), fmt % args))
+
+    def headers_common(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+
+    def send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else (json.dumps(body) if ctype.endswith("json") else body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
+        self.send_header("Content-Length", str(len(data)))
+        self.headers_common()
+        if ctype == "text/html":
+            self.send_header("Content-Security-Policy", CSP)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def source(self):
+        ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or None
+        return f"dashboard ({tailscale.device_name(ip)})"
+
+    def allowed(self):
+        """Only this machine and its owner's Tailscale devices; blocks DNS rebinding and other sites."""
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost", tailscale.tailscale_info().get("dns")):
+            return False
+        login = self.headers.get("Tailscale-User-Login")
+        owner = tailscale.tailscale_info().get("owner")
+        if login is not None:
+            return owner is not None and login == owner
+        # No identity header: only direct local requests (a proxied request always carries X-Forwarded-For)
+        return self.headers.get("X-Forwarded-For") is None and self.client_address[0] == "127.0.0.1"
+
+    def same_origin(self):
+        """Browsers send Origin and Sec-Fetch-Site on POST; refuse anything that comes from another site.
+        (Command-line clients send neither and are already limited by allowed().)"""
+        site = self.headers.get("Sec-Fetch-Site")
+        if site and site not in ("same-origin", "none"):
+            return False
+        origin = self.headers.get("Origin")
+        if origin:
+            host = urllib.parse.urlsplit(origin).hostname
+            if host not in ("127.0.0.1", "localhost", tailscale.tailscale_info().get("dns")):
+                return False
+        return True
+
+    def send_file(self, path):
+        """Serve an output file with Range support so videos can be played and scrubbed."""
+        size = path.stat().st_size
+        ctype = {
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+            ".gif": "image/gif",
+            ".mp4": "video/mp4",
+            ".webm": "video/webm",
+            ".mov": "video/quicktime",
+            ".glb": "model/gltf-binary",
+            ".wav": "audio/wav",
+            ".mp3": "audio/mpeg",
+            ".flac": "audio/flac",
+        }.get(path.suffix.lower(), "application/octet-stream")
+        start, end = 0, size - 1
+        rng = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+        if rng and (rng.group(1) or rng.group(2)):
+            if rng.group(1):
+                start = int(rng.group(1))
+                end = int(rng.group(2)) if rng.group(2) else size - 1
+            else:
+                start = max(0, size - int(rng.group(2)))
+            end = min(end, size - 1)
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Cache-Control", "private, max-age=300")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if path.suffix.lower() == ".glb":
+            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                left -= len(chunk)
+
+    def send_static(self, name):
+        f = (STATIC / name).resolve()
+        if not f.is_relative_to(STATIC.resolve()) or not f.is_file() or f.suffix not in STATIC_TYPES:
+            return self.send(404, {"error": "not found"})
+        data = f.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", STATIC_TYPES[f.suffix] + ("; charset=utf-8" if f.suffix in (".js", ".css") else ""))
+        self.send_header("Content-Length", str(len(data)))
+        # our own code changes with every update; fonts and third-party libraries can be cached for a day
+        long = name.startswith(("vendor/", "fonts/"))
+        self.send_header("Cache-Control", "private, max-age=86400" if long else "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if not self.allowed():
+            if not tailscale.tailscale_info().get("dns"):
+                return self.send(503, {"error": "Tailscale is still starting; reload in a few seconds"})
+            return self.send(403, {"error": "forbidden: open this dashboard from this machine or one of your own Tailscale devices"})
+        parsed = urllib.parse.urlsplit(self.path)
+        path, params = parsed.path, dict(urllib.parse.parse_qsl(parsed.query))
+        ops.seen(self.source(), path)
+        try:
+            if path in ("/", "/index.html"):
+                return self.send(200, (STATIC / "index.html").read_bytes(), "text/html")
+            if path == "/manifest.webmanifest":
+                return self.send(200, json.dumps(MANIFEST).encode(), "application/manifest+json")
+            if path == "/icon.svg":
+                return self.send(200, ICON.encode(), "image/svg+xml")
+            if path == "/api/status":
+                return self.send(200, status.cached_status())
+            if path == "/api/history":
+                return self.send(
+                    200,
+                    {
+                        "fields": ["t", "gpu_mem_gib", "gpu_busy", "gpu_temp", "gpu_power", "ram_gib", "cpu_temp"],
+                        "data": status.history(params.get("range", 3600)),
+                    },
+                )
+            if path.startswith("/static/"):
+                return self.send_static(path.removeprefix("/static/"))
+            if path == "/api/logs":
+                return self.send(200, {"name": params.get("name"), "text": services.logs(params.get("name", ""), params.get("n", 150))})
+            if path == "/api/events":
+                return self.send(200, events.events(int(params.get("n", 100))))
+            if path == "/api/output":
+                f = (OUTPUTS / params.get("f", "")).resolve()
+                if not f.is_relative_to(OUTPUTS.resolve()) or not f.is_file():
+                    return self.send(404, {"error": "not found"})
+                return self.send_file(f)
+            if path == "/api/fit":
+                return self.send(200, llm.fit_report())
+            if path.startswith("/docs/") and path.endswith(".md"):
+                # the guides in the repository's docs/ folder, as plain text (source installs)
+                f = (DOCS / path.removeprefix("/docs/")).resolve()
+                if f.is_relative_to(DOCS.resolve()) and f.is_file():
+                    return self.send(200, f.read_text(), "text/plain")
+                return self.send(404, {"error": "not found"})
+            if path == "/metrics":
+                return self.send(200, metrics.render(status.cached_status()), "text/plain; version=0.0.4")
+            if path == "/api/help":
+                return self.send(200, actions.API_HELP)
+            if path in actions.GET_ROUTES:
+                return self.send(200, actions.GET_ROUTES[path](params))
+            if path == "/api/thumb":
+                return studio.thumb(self, params.get("f", ""))
+            if path == "/api/backup":
+                data = json.dumps(health.backup(), indent=1).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Disposition", f'attachment; filename="ai-server-backup-{time.strftime("%Y%m%d-%H%M")}.json"')
+                self.send_header("Content-Length", str(len(data)))
+                self.headers_common()
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            return self.send(404, {"error": "not found"})
+        except HikmaError as e:
+            return self.send(400, {"error": str(e)})
+
+    def do_POST(self):
+        if not self.allowed():
+            return self.send(403, {"error": "forbidden"})
+        # A custom header forces a CORS preflight, which this server never approves: other websites can't post here.
+        if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")):
+            return self.send(403, {"error": "missing header X-Hikma: 1"})
+        if not self.same_origin():
+            return self.send(403, {"error": "cross-site request refused"})
+        name = self.path.split("?")[0].removeprefix("/api/")
+        if name == "chat-stream":
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(min(n, 4_000_000)) or b"{}")
+            except ValueError:
+                return self.send(400, {"ok": False, "error": "bad request"})
+            return studio.stream_chat(self, body)
+        if name not in actions.ACTIONS:
+            return self.send(404, {"error": "unknown action"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            cap = {"restore": 2_000_000, "comfy-upload": 36_000_000, "create": 400_000}.get(name, 10000)
+            body = json.loads(self.rfile.read(min(n, cap)) or b"{}")
+            msg = actions.ACTIONS[name](body, self.source())
+            status._status_cache["t"] = 0
+            return self.send(200, {"ok": True, "message": msg})
+        except HikmaError as e:
+            events.log_event("error", str(e), self.source())
+            return self.send(400, {"ok": False, "error": str(e)})
+        except (KeyError, ValueError, TypeError) as e:
+            return self.send(400, {"ok": False, "error": f"bad request: {e}"})
+
+
+def serve(port=DASH_PORT):
+    # background work runs only inside the dashboard service, never in a CLI call
+    ops.start_scheduler()
+    studio.start()
+    tailscale.tailscale_info()
+    DATA.mkdir(parents=True, exist_ok=True)
+    events.trim_events()
+    threading.Thread(target=status.sampler, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+    print(f"Hikma dashboard on http://127.0.0.1:{port}", flush=True)
+    srv.serve_forever()

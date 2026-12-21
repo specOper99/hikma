@@ -1,0 +1,348 @@
+"""Uptime history, health checks, alert muting and settings backup for the AI server dashboard."""
+
+import json
+import os
+import shutil
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from . import events, notify, ops, status, tailscale, tuning
+from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL
+from .util import HikmaError, read, run
+
+UP_KEEP = 7 * 1440
+
+
+_up = {"v": None, "dirty": False, "lock": threading.Lock()}
+
+
+def _up_file():
+    return DATA / "uptime.json"
+
+
+def _up_load():
+    if _up["v"] is None:
+        try:
+            _up["v"] = json.loads(_up_file().read_text())
+        except Exception:
+            _up["v"] = {}
+    return _up["v"]
+
+
+def state_code(v):
+    if v["active"] == "failed" or (v["active"] == "active" and v.get("healthy") is False):
+        return 0
+    if v["active"] in ("active", "activating", "reloading"):
+        return 1
+    return 2
+
+
+def record(snapshot):
+    """Called by the sampler every few seconds; keeps the worst state seen in each minute."""
+    minute = int(time.time() // 60)
+    with _up["lock"]:
+        d = _up_load()
+        for v in snapshot.get("services", []):
+            row = d.setdefault(v["name"], {})
+            k = str(minute)
+            c = state_code(v)
+            old = row.get(k)
+            # worst wins: failed beats running, running beats turned off
+            row[k] = c if old is None else 0 if 0 in (old, c) else 1 if 1 in (old, c) else 2
+        _up["dirty"] = True
+
+
+def save():
+    with _up["lock"]:
+        if not _up["dirty"]:
+            return
+        cutoff = int(time.time() // 60) - UP_KEEP
+        d = _up_load()
+        for name in d:
+            d[name] = {k: v for k, v in d[name].items() if int(k) >= cutoff}
+        tmp = _up_file().with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, separators=(",", ":")))
+        tmp.replace(_up_file())
+        _up["dirty"] = False
+
+
+def uptime(rng="24h"):
+    mins = {"24h": 1440, "7d": UP_KEEP}.get(rng, 1440)
+    buckets = 48 if rng == "24h" else 56  # 30-minute or 3-hour strips
+    per = mins // buckets
+    now_m = int(time.time() // 60)
+    start = now_m - mins + 1
+    out = []
+    with _up["lock"]:
+        d = _up_load()
+        labels = {v["name"]: v["label"] for v in (status.cached_status().get("services") or [])}
+        for name in [s for s in SERVICES]:
+            row = d.get(name, {})
+            strip, counts, incidents, cur = [], {0: 0, 1: 0, 2: 0}, [], None
+            for b in range(buckets):
+                vals = [row.get(str(m)) for m in range(start + b * per, start + (b + 1) * per)]
+                known = [x for x in vals if x is not None]
+                strip.append(None if not known else 0 if 0 in known else 1 if 1 in known else 2)
+            for m in range(start, now_m + 1):
+                x = row.get(str(m))
+                if x is not None:
+                    counts[x] += 1
+                if x == 0 and cur is None:
+                    cur = [m, m]
+                elif x == 0:
+                    cur[1] = m
+                elif cur is not None:
+                    incidents.append(cur)
+                    cur = None
+            if cur:
+                incidents.append(cur)
+            on = counts[0] + counts[1]
+            out.append(
+                {
+                    "name": name,
+                    "label": labels.get(name, name),
+                    "strip": strip,
+                    "availability": round(counts[1] / on * 100, 2) if on else None,
+                    "minutes": {"up": counts[1], "down": counts[0], "off": counts[2], "nodata": mins - sum(counts.values())},
+                    "incidents": [{"start": a * 60, "end": (b + 1) * 60} for a, b in incidents[-10:]][::-1],
+                }
+            )
+    return {"range": rng, "start": start * 60, "bucket_minutes": per, "services": out}
+
+
+def _get(url, timeout=4):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "hikma"}), timeout=timeout) as r:
+            return r.status, r.read(4000)
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+    except Exception as e:
+        return None, str(e).encode()
+
+
+def checks():
+    s = status.cached_status()
+    svc = {v["name"]: v for v in s.get("services", [])}
+    res = []
+
+    def add(group, name, ok, detail, fix=None):
+        res.append({"group": group, "name": name, "ok": ok, "detail": detail, "fix": fix})
+
+    # services that answer
+    for key, url, label in [
+        ("chat", LLAMA + "/v1/models", "Chat API answers"),
+        ("speech", SPEECH_URL + "/health", "Speech-to-text answers"),
+        ("comfyui", COMFY + "/system_stats", "ComfyUI answers"),
+        ("openwebui", OPENWEBUI_URL + "/health", "Open WebUI answers"),
+        ("alerts", NTFY_URL + "/v1/health", "Phone alert server answers"),
+    ]:
+        v = svc.get(key, {})
+        if v.get("active") != "active":
+            add(
+                "Services",
+                label,
+                None,
+                f"{v.get('label', key)} is {v.get('active', 'unknown')}"
+                + (" (stopped on purpose?)" if v.get("active") == "inactive" else ""),
+                f"Start it on the System page, or: hikma start {key}",
+            )
+            continue
+        t0 = time.time()
+        code, body = _get(url)
+        ms = int((time.time() - t0) * 1000)
+        add(
+            "Services",
+            label,
+            code == 200,
+            f"HTTP {code} in {ms} ms" if code else f"no answer: {body.decode(errors='replace')[:120]}",
+            None if code == 200 else f"Check its logs, then restart it: hikma restart {key}",
+        )
+    _, out = run(["systemctl", "--failed", "--no-legend", "--plain"], timeout=10)
+    _, out2 = run(["systemctl", "--user", "--failed", "--no-legend", "--plain"], timeout=10)
+    failed = [line.split()[0] for line in (out + "\n" + out2).splitlines() if line.strip()]
+    add(
+        "Services",
+        "No failed background services",
+        not failed,
+        ", ".join(failed[:6]) if failed else "none failed",
+        "Look them up on the Logs page" if failed else None,
+    )
+    # network
+    ts = tailscale.tailscale_info()
+    _, tj = run(["tailscale", "status", "--json"], timeout=10)
+    try:
+        st = json.loads(tj).get("BackendState")
+    except Exception:
+        st = None
+    add(
+        "Network",
+        "Tailscale connected",
+        st == "Running",
+        f"{st or 'unknown'} · {ts.get('dns') or '?'}",
+        None if st == "Running" else "Run: tailscale up",
+    )
+    try:
+        t0 = time.time()
+        socket.getaddrinfo("huggingface.co", 443)
+        add("Network", "Internet name lookup (DNS)", True, f"{int((time.time() - t0) * 1000)} ms")
+    except Exception as e:
+        add("Network", "Internet name lookup (DNS)", False, str(e)[:100], "Check the Wi-Fi or router")
+    t0 = time.time()
+    code, _ = _get("https://huggingface.co/api/whoami-v2", timeout=8)
+    add(
+        "Network",
+        "Internet reachable",
+        code is not None,
+        f"HTTPS answered in {int((time.time() - t0) * 1000)} ms" if code else "no answer",
+        None if code else "Downloads and updates will fail until the connection is back",
+    )
+    _, ntp = run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=5)
+    add("Network", "Clock in sync", ntp.strip() == "yes", "synchronised" if ntp.strip() == "yes" else "not synchronised")
+    # resources
+    m = s["machine"]
+    free = (m["ram"]["total"] - m["ram"]["used"]) / 2**30
+    add(
+        "Resources",
+        "Enough free memory",
+        True if free >= 12 else None if free >= 6 else False,
+        f"{free:.1f} GiB free",
+        None if free >= 12 else "Unload the chat model or free ComfyUI memory",
+    )
+    du = shutil.disk_usage("/")
+    pct = (du.total - du.free) / du.total * 100
+    add(
+        "Resources",
+        "Disk has room",
+        True if pct < 85 else None if pct < 95 else False,
+        f"{du.free / 1e9:.0f} GB free ({pct:.0f}% used)",
+        None if pct < 85 else "Remove unused models on the Models page",
+    )
+    g = m.get("gpu") or {}
+    add(
+        "Resources",
+        "GPU found",
+        bool(g.get("mem_total")),
+        f"{g.get('mem_total', 0) / 2**30:.0f} GiB usable" if g.get("mem_total") else "no GPU data",
+    )
+    temp = max([x for x in (g.get("temp"), m["cpu"].get("temp")) if x] or [0])
+    add("Resources", "Temperatures normal", True if temp < 85 else None if temp < 95 else False, f"hottest {temp:.0f}°C")
+    # safety nets
+    _, guard = run(["systemctl", "is-active", "nohang"], timeout=5)
+    if guard.strip() != "active":
+        _rc, guard2 = run(["systemctl", "is-active", "earlyoom"], timeout=5)
+        guard = guard2 if guard2.strip() == "active" else guard
+    add(
+        "Safety",
+        "Memory guard running",
+        guard.strip() == "active",
+        guard.strip() or "not installed",
+        "Install a memory guard: see docs/strix-halo.md",
+    )
+    helper = os.path.exists(HELPER)
+    add(
+        "Safety",
+        "Root helper installed",
+        helper,
+        HELPER if helper else "missing",
+        None if helper else "sudo bash root/install.sh (from the Hikma folder)",
+    )
+    nc = notify.notify_config()
+    add("Safety", "Phone alerts on", bool(nc.get("enabled")), "on" if nc.get("enabled") else "off", "Turn them on in the Alerts panel")
+    boots = ops.boots()
+    prev = boots[1] if len(boots) > 1 else None
+    add(
+        "Safety",
+        "Last shutdown was clean",
+        None if not prev or prev["clean"] is None else prev["clean"],
+        "yes"
+        if prev and prev["clean"]
+        else f"stopped suddenly at {time.strftime('%H:%M %b %d', time.localtime(prev['last']))}"
+        if prev
+        else "no earlier run",
+        None if not prev or prev["clean"] else "See Logs → previous run",
+    )
+    reboot = os.path.exists("/var/run/reboot-required")
+    add(
+        "Safety",
+        "No restart pending",
+        not reboot,
+        "a restart is needed to finish updates" if reboot else "none needed",
+        "Restart on the System page when nothing is running" if reboot else None,
+    )
+    mute = notify.mute_state()
+    add(
+        "Safety",
+        "Alerts not muted",
+        None if mute["until"] else True,
+        f"muted until {time.strftime('%H:%M', time.localtime(mute['until']))}" if mute["until"] else "not muted",
+    )
+    res += tuning.checks()
+    return {
+        "t": time.time(),
+        "items": res,
+        "summary": {
+            "ok": sum(1 for r in res if r["ok"] is True),
+            "warn": sum(1 for r in res if r["ok"] is None),
+            "bad": sum(1 for r in res if r["ok"] is False),
+        },
+    }
+
+
+def backup():
+    files = {}
+    for name in ("settings.json", "schedule.json", "notify.json"):
+        p = DATA / name
+        if p.exists():
+            try:
+                files[name] = json.loads(p.read_text())
+            except Exception:
+                pass
+    return {
+        "kind": "hikma-backup",
+        "version": 1,
+        "created": time.time(),
+        "host": tailscale.tailscale_info().get("dns"),
+        "files": files,
+        "llama_ini": read(LLAMA_INI, ""),
+        "note": "Restore brings back settings, schedule and phone-alert settings. llama.ini is included for reference only.",
+    }
+
+
+def restore(body, source="hikma"):
+    b = body.get("backup") or {}
+    if b.get("kind") not in ("hikma-backup", "aictl-backup"):
+        raise HikmaError("that is not a dashboard backup file")
+    parts = [p for p in body.get("parts", ["settings.json", "schedule.json"]) if p in ("settings.json", "schedule.json", "notify.json")]
+    done = []
+    for p in parts:
+        if p in b.get("files", {}):
+            v = b["files"][p]
+            if not isinstance(v, (dict, list)):
+                raise HikmaError(f"{p} in the backup is damaged")
+            dest = DATA / p
+            if dest.exists():
+                shutil.copy2(dest, dest.with_suffix(".before-restore"))
+            dest.write_text(json.dumps(v, indent=1))
+            if p == "notify.json":
+                os.chmod(dest, 0o600)
+            done.append(p)
+    if not done:
+        raise HikmaError("nothing to restore")
+    events.log_event("action", "Restored from backup: " + ", ".join(done), source)
+    return "Restored " + ", ".join(done) + " (the previous files were kept as *.before-restore)"
+
+
+ACTIONS = {
+    "mute": lambda b, src: notify.mute_set(b, src),
+    "restore": lambda b, src: restore(b, src),
+}
+
+
+GET = {
+    "/api/uptime": lambda p: uptime(p.get("range", "24h")),
+    "/api/checks": lambda p: checks(),
+    "/api/mute": lambda p: notify.mute_state(),
+}

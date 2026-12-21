@@ -1,0 +1,77 @@
+"""The access rules: only this machine and the owner's Tailscale devices, and no cross-site actions."""
+
+import http.client
+import threading
+
+import pytest
+
+from hikma import server, status, tailscale
+
+TS = {"dns": "box.tail1234.ts.net", "owner": "owner@example.com"}
+
+
+@pytest.fixture(scope="module")
+def port():
+    mp = pytest.MonkeyPatch()
+    mp.setattr(tailscale, "tailscale_info", lambda refresh=False: TS)
+    mp.setattr(status, "cached_status", lambda: {"machine": {}, "services": [], "alerts": []})
+    srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1]
+    srv.shutdown()
+    mp.undo()
+
+
+def req(port, method, path, headers=None, body=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    h = {"Host": "127.0.0.1"} | (headers or {})
+    c.request(method, path, body=body, headers=h)
+    r = c.getresponse()
+    data = r.read()
+    return r.status, dict(r.getheaders()), data
+
+
+def test_page_loads_with_a_strict_csp(port):
+    code, headers, body = req(port, "GET", "/")
+    assert code == 200 and b"/static/js/app.js" in body
+    assert "script-src 'self'" in headers["Content-Security-Policy"]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Host": "evil.example"},  # DNS rebinding
+        {"X-Forwarded-For": "100.64.0.9"},  # proxied, no identity
+        {"Host": TS["dns"], "X-Forwarded-For": "100.64.0.9", "Tailscale-User-Login": "someone@else.com"},
+    ],
+)
+def test_strangers_are_refused(port, headers):
+    assert req(port, "GET", "/api/help", headers)[0] == 403
+
+
+def test_owner_over_tailscale_is_allowed(port):
+    h = {"Host": TS["dns"], "X-Forwarded-For": "100.64.0.9", "Tailscale-User-Login": TS["owner"]}
+    assert req(port, "GET", "/api/help", h)[0] == 200
+
+
+@pytest.mark.parametrize(
+    "path", ["/static/../server.py", "/static/%2e%2e/server.py", "/api/output?f=../../etc/passwd", "/docs/../src/hikma/server.py"]
+)
+def test_no_path_traversal(port, path):
+    assert req(port, "GET", path)[0] == 404
+
+
+# "nope" is not an action: a request that passes every check gets 404, a refused one gets 403 first
+def test_post_needs_the_custom_header(port):
+    assert req(port, "POST", "/api/nope", body="{}")[0] == 403
+    assert req(port, "POST", "/api/nope", {"X-Hikma": "1"}, "{}")[0] == 404
+
+
+@pytest.mark.parametrize("headers", [{"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"}])
+def test_cross_site_posts_are_refused(port, headers):
+    assert req(port, "POST", "/api/nope", {"X-Hikma": "1", **headers}, "{}")[0] == 403
+
+
+def test_same_site_post_passes_the_checks(port):
+    h = {"X-Hikma": "1", "Origin": "http://127.0.0.1:8090", "Sec-Fetch-Site": "same-origin"}
+    assert req(port, "POST", "/api/nope", h, "{}")[0] == 404

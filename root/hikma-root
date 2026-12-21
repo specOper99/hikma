@@ -1,0 +1,247 @@
+#!/usr/bin/python3 -I
+"""hikma-root: the only things the Hikma dashboard may do as root.
+
+Installed as /usr/local/sbin/hikma-root (root-owned) and allowed for one user through
+/etc/sudoers.d/hikma (see install.sh). Every argument is validated here; nothing from the caller is
+passed to a shell. Paths can be changed in /etc/hikma/root.toml, which only root can edit.
+
+  status                              helper version
+  install-model <staged file> <dir>   move a verified download from the staging folder into the chat model folder
+  remove-files <file>...              delete chat model files that no preset and no service uses
+  preset-add <id> <key=value>...      add a chat model preset to the presets file (keys: see KEYS)
+  preset-remove <id>                  remove a preset from the presets file
+  apt-update                          refresh package lists and print upgradable packages
+  apt-upgrade                         install updates (apt-get upgrade; never removes packages)
+  journal-vacuum                      shrink the system journal to 1 GB
+  reboot                              restart the computer
+"""
+import os, pwd, re, stat, subprocess, sys, time, tomllib
+from pathlib import Path
+
+VERSION = "2"
+
+
+def _settings():
+    """Defaults, overridden by /etc/hikma/root.toml (root-owned, so the dashboard user can't change it)."""
+    s = {"models_dir": "/var/lib/llama/models", "presets": "/etc/llama/llama.ini",
+         "speech_unit": "/etc/systemd/system/llama-speech.service", "apt_log": "/var/log/hikma-apt.log",
+         "staging_dir": ""}
+    f = Path("/etc/hikma/root.toml")
+    if f.exists() and f.stat().st_uid == 0 and not f.stat().st_mode & 0o022:
+        with open(f, "rb") as fh:
+            s.update({k: v for k, v in tomllib.load(fh).items() if k in s})
+    return s
+
+
+_S = _settings()
+# the dashboard user: the one sudo says called us (sudo sets SUDO_UID itself; the caller can't fake it)
+CALLER = pwd.getpwuid(int(os.environ.get("SUDO_UID", "0") or 0))
+USER = CALLER.pw_name
+STAGING = Path(_S["staging_dir"] or f"{CALLER.pw_dir}/.local/share/hikma/staging")
+MODELS = Path(_S["models_dir"])
+INI = Path(_S["presets"])
+SPEECH_UNIT = Path(_S["speech_unit"])
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,150}\.gguf$")
+DIR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,47}$")
+KEYS = {"model", "mmproj", "spec-draft-model", "ctx-size", "lora", "spec-type", "spec-draft-n-max", "spec-draft-ngl"}
+SPEC_TYPES = {"draft-simple", "draft-mtp", "draft-eagle3", "draft-dflash", "draft-dflash2", "draft-dspark", "draft-lilicorr"}
+APT_LOG = Path(_S["apt_log"])
+os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C.UTF-8")
+
+
+def die(msg, code=2):
+    print("error: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def in_models(p):
+    """A real path inside the chat model folder, or exit."""
+    rp = Path(os.path.realpath(p))
+    if not rp.is_relative_to(MODELS) or rp == MODELS:
+        die(f"{p} is not inside {MODELS}")
+    return rp
+
+
+def ini_sections(text):
+    """[(name, {key: value})] in file order (the [*] section included)."""
+    out, cur = [], None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            cur = (s[1:-1], {})
+            out.append(cur)
+        elif cur and "=" in s and not s.startswith((";", "#")):
+            k, v = (x.strip() for x in s.split("=", 1))
+            cur[1][k] = v
+    return out
+
+
+def used_paths():
+    used = set()
+    for _, kv in ini_sections(INI.read_text()):
+        for k in ("model", "mmproj", "spec-draft-model", "lora"):
+            if kv.get(k):
+                m = re.match(r"(.*)-\d{5}-of-(\d{5})\.gguf$", kv[k])
+                if m:  # every part of a split model
+                    used |= {os.path.realpath(f"{m.group(1)}-{i:05d}-of-{m.group(2)}.gguf") for i in range(1, int(m.group(2)) + 1)}
+                used.add(os.path.realpath(kv[k]))
+    if SPEECH_UNIT.exists():
+        used |= {os.path.realpath(x) for x in re.findall(r"(/\S+\.gguf)", SPEECH_UNIT.read_text())}
+    return used
+
+
+def write_ini(text):
+    backup = INI.with_name(f"llama.ini.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+    backup.write_text(INI.read_text())
+    tmp = INI.with_name(".llama.ini.tmp")
+    tmp.write_text(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, INI)
+    # keep the 10 newest backups
+    for old in sorted(INI.parent.glob("llama.ini.bak-*"))[:-10]:
+        old.unlink()
+    return backup
+
+
+def install_model(staged, subdir):
+    src = Path(staged)
+    if not src.is_absolute():
+        src = STAGING / src
+    if src.parent.parent != STAGING and src.parent != STAGING:
+        die("the file must be in the staging folder")
+    if not NAME_RE.match(src.name) or not DIR_RE.match(subdir):
+        die("bad file or folder name")
+    st = os.lstat(src)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != pwd.getpwnam(USER).pw_uid:
+        die("not a plain file owned by the dashboard user")
+    dest_dir = MODELS / subdir
+    dest_dir.mkdir(mode=0o755, exist_ok=True)
+    os.chown(dest_dir, 0, 0)
+    dest = dest_dir / src.name
+    if dest.exists():
+        die(f"{dest} already exists")
+    os.rename(src, dest)  # same disk: instant; rename never follows a symlink
+    st2 = os.lstat(dest)
+    if not stat.S_ISREG(st2.st_mode) or st2.st_nlink != 1 or st2.st_ino != st.st_ino:
+        os.unlink(dest)
+        die("the file changed while it was being installed; removed")
+    os.chown(dest, 0, 0)
+    os.chmod(dest, 0o644)
+    print(dest)
+
+
+def remove_files(paths):
+    used, todo = used_paths(), []
+    for p in paths:
+        rp = in_models(p)
+        if not rp.name.endswith(".gguf") or not stat.S_ISREG(os.lstat(rp).st_mode):
+            die(f"{p} is not a model file")
+        if str(rp) in used:
+            die(f"{rp.name} is still used by a chat model preset or the speech service; remove that first")
+        todo.append(rp)
+    for rp in todo:
+        rp.unlink()
+        print("removed", rp)
+        if rp.parent != MODELS and not any(rp.parent.iterdir()):
+            rp.parent.rmdir()
+
+
+def preset_add(pid, pairs):
+    if not ID_RE.match(pid) or pid == "*":
+        die("bad preset name (lowercase letters, digits, . _ -)")
+    kv = {}
+    for pair in pairs:
+        k, _, v = pair.partition("=")
+        if k not in KEYS:
+            die(f"key {k} is not allowed")
+        if k == "ctx-size":
+            if not v.isdigit() or not 1024 <= int(v) <= 1048576:
+                die("ctx-size must be 1024-1048576")
+        elif k == "spec-type":
+            if v not in SPEC_TYPES:
+                die("spec-type must be one of " + ", ".join(sorted(SPEC_TYPES)))
+        elif k == "spec-draft-n-max":
+            if not v.isdigit() or not 0 <= int(v) <= 16:
+                die("spec-draft-n-max must be 0-16")
+        elif k == "spec-draft-ngl":
+            if v != "all" and not (v.isdigit() and int(v) <= 999):
+                die("spec-draft-ngl must be all or a number")
+        else:
+            rp = in_models(v)
+            if not rp.is_file() or not rp.name.endswith(".gguf"):
+                die(f"{v} is not a model file")
+            v = str(rp)
+        kv[k] = v
+    if "model" not in kv:
+        die("model= is required")
+    text = INI.read_text()
+    if any(name == pid for name, _ in ini_sections(text)):
+        die(f"preset {pid} already exists")
+    block = f"\n[{pid}]\n" + "".join(f"{k} = {kv[k]}\n" for k in ("model", "mmproj", "lora", "ctx-size", "spec-type", "spec-draft-model", "spec-draft-ngl", "spec-draft-n-max") if k in kv)
+    print("backup:", write_ini(text.rstrip("\n") + "\n" + block))
+
+
+def preset_remove(pid):
+    if not ID_RE.match(pid):
+        die("bad preset name")
+    lines, out, skip, found = INI.read_text().splitlines(keepends=True), [], False, False
+    for line in lines:
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            skip = s[1:-1] == pid
+            found |= skip
+        if not skip:
+            out.append(line)
+    if not found:
+        die(f"no preset {pid}")
+    print("backup:", write_ini("".join(out).rstrip("\n") + "\n"))
+
+
+def apt(args, log):
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive", NEEDRESTART_MODE="l")
+    with open(log, "a") as f:
+        f.write(f"\n=== {time.strftime('%F %T')} apt-get {' '.join(args)} ===\n")
+        f.flush()
+        r = subprocess.run(["apt-get", *args], stdout=f, stderr=subprocess.STDOUT, env=env)
+    return r.returncode
+
+
+def main():
+    if os.geteuid() != 0:
+        die("run through sudo")
+    if CALLER.pw_uid == 0:
+        die("run through sudo from the dashboard user's account")
+    if len(sys.argv) < 2:
+        die(__doc__)
+    cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "status":
+        print("aictl-root", VERSION)
+    elif cmd == "install-model" and len(args) == 2:
+        install_model(*args)
+    elif cmd == "remove-files" and args:
+        remove_files(args)
+    elif cmd == "preset-add" and len(args) >= 2:
+        preset_add(args[0], args[1:])
+    elif cmd == "preset-remove" and len(args) == 1:
+        preset_remove(args[0])
+    elif cmd == "apt-update" and not args:
+        rc = apt(["update"], APT_LOG)
+        out = subprocess.run(["apt", "list", "--upgradable"], capture_output=True, text=True).stdout
+        print("\n".join(l for l in out.splitlines() if "/" in l))
+        sys.exit(rc)
+    elif cmd == "apt-upgrade" and not args:
+        rc = apt(["update"], APT_LOG) or apt(["-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"], APT_LOG)
+        print("done" if rc == 0 else f"apt-get failed ({rc}); see {APT_LOG}")
+        sys.exit(rc)
+    elif cmd == "journal-vacuum" and not args:
+        subprocess.run(["journalctl", "--vacuum-size=1G"], check=False)
+    elif cmd == "reboot" and not args:
+        subprocess.Popen(["systemctl", "reboot"])
+        print("rebooting")
+    else:
+        die(__doc__)
+
+
+if __name__ == "__main__":
+    main()

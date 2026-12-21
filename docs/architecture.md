@@ -1,0 +1,52 @@
+# How Hikma is built
+
+Hikma is one Python package with no dependencies outside the standard library, plus a browser front end with
+no build step. One process (`hikma serve`, a user service) serves the dashboard and the API, samples the
+machine every five seconds and runs scheduled actions. The `hikma` command line calls the same functions
+directly, or asks that process for long jobs such as downloads.
+
+## Python package (`src/hikma/`)
+
+Modules depend only on modules above them in this list, except where a function imports lazily to avoid a cycle.
+
+| Layer | Modules | Job |
+|---|---|---|
+| Base | `config`, `util` | Settings from the TOML file; running commands; HTTP to local services |
+| Records | `events`, `notify`, `settings` | Activity log; phone alerts and muting; settings changed from the dashboard |
+| Machine | `system`, `services`, `tailscale`, `tuning` | Readings from /proc and /sys; systemd units and containers; Tailscale; Strix Halo checks |
+| AI services | `llm`, `comfy` | llama.cpp router (models, memory check, live requests); ComfyUI (jobs, queue, workflows) |
+| Combined | `modes`, `status`, `metrics` | One-step modes; the status snapshot, alerts and the background sampler; Prometheus output |
+| Features | `admin`, `ops`, `health`, `studio` | Models and system jobs; processes, logs and schedule; health and uptime; chat, create, gallery, stats |
+| Entry points | `actions`, `server`, `cli` | The action table and API reference; the HTTP server; the command line |
+
+Conventions:
+
+- **State changes go through `actions.ACTIONS`.** Each action is `name -> function(body, source)` and returns
+  a short sentence for the user. The server, the scheduler and the CLI all use this table, so every change is
+  validated and logged the same way (`events.log_event`).
+- **Errors meant for people** are `util.HikmaError("plain sentence")`. The server turns them into
+  `{"ok": false, "error": ...}`; anything else is a bug.
+- **Reads are cheap or cached.** The dashboard polls `/api/status` every few seconds; slow readings
+  (disk sizes, Hugging Face, journal scans) are cached or run in background threads.
+- **Root only through `root/hikma-root`.** The dashboard never runs as root and never builds a shell command.
+
+## Front end (`src/hikma/static/`)
+
+- `index.html` loads two third-party scripts from `vendor/` (Preact + htm, uPlot) and then `js/app.js` as an
+  ES module. No bundler, no npm install: edit a file and reload.
+- `js/lib.js` (helpers, preferences, constants) → `js/components.js` (shared pieces) → `js/overview.js`
+  (Overview panels) and `js/pages/*.js` (one file per group of pages) → `js/app.js` (routing, header, sidebar).
+- Styles are in `css/app.css`, organised by area; colours and sizes are CSS custom properties, so the three
+  looks (instrument, paper, terminal) and light/dark are only token changes.
+- The page runs under a strict Content Security Policy: no inline scripts, no third-party hosts.
+
+## Data (`~/.local/share/hikma/`)
+
+| File | Contents |
+|---|---|
+| `events.jsonl` | activity log (newest 3,000 lines kept) |
+| `history.json` | 6 hours of readings for the charts |
+| `uptime.json` | per-minute service states for 7 days |
+| `usage.json` | tokens, jobs and energy per day |
+| `settings.json`, `schedule.json`, `notify.json` | what you change on the dashboard (`notify.json` holds the private alert topic) |
+| `templates.json`, `media-meta.json`, `thumbs/` | Create templates; Gallery metadata and previews |

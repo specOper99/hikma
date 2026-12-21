@@ -1,0 +1,119 @@
+# Hikma · حكمة
+
+**A calm control room for your home AI server.** Hikma is a web dashboard and command line for people who
+run local AI on an AMD Ryzen AI Max ("Strix Halo") mini PC: chat models with llama.cpp, images and video
+with ComfyUI, Open WebUI for the family, and phone alerts, all managed from any of your devices.
+
+*Hikma (حكمة) means wisdom. The name honours Bayt al-Hikma, the House of Wisdom in Abbasid Baghdad, where
+scholars of many backgrounds translated, tested and freely shared knowledge. Hikma tries to do the same in a
+small way: make running your own AI understandable and open to everyone.*
+
+> Status: early (0.1). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
+> It should work on any machine with the same stack; please report what you find.
+
+## What it does
+
+| | |
+|---|---|
+| **Overview** | GPU memory by owner, live readings, one-click modes (Chat, Video, All on, All off), and what chat and ComfyUI are doing right now, side by side. |
+| **Chat** | Talk to the loaded model from the dashboard, watch its speed, run repeatable speed tests. |
+| **Create** | Make images and videos from your own ComfyUI workflows: edit the prompt, size, steps or seed, upload a start image, queue several at once. Templates come from the workflow ComfyUI saves inside every result. |
+| **Gallery** | Everything ComfyUI made, with the prompt, model and seed of each file; "make more like this"; delete to the Trash. |
+| **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. |
+| **Health** | 30+ checks, from "does each service answer" to a **Strix Halo tuning checklist** (TTM limit, firmware VRAM, kernel, ROCm, MES firmware, GPU hangs, llama.cpp flags), plus per-service uptime history. |
+| **Stats** | Tokens per day and per model, images and videos made, chip energy and its cost. |
+| **Processes, Hardware, Logs, Activity** | Programs and containers, temperatures and disks, a searchable system log, and a full audit trail of who changed what. |
+| **Schedule** | Switch to Video mode at night, check for updates every morning, tidy up weekly; skipped automatically while a job runs. |
+| **System** | Updates, restart, clean-up, backups, alert thresholds, phone-alert muting. |
+| **Everywhere** | Phone push alerts (ntfy), notification bell, command palette (`/`), keyboard shortcuts (`?`), three looks, light and dark, works on a phone. |
+
+Also: a Prometheus endpoint at `/metrics`, a JSON API for everything (`/api/help`), and a `hikma` command
+that does what the dashboard does, so scripts and AI agents on the machine can use it too.
+
+## Requirements
+
+- Linux with systemd (developed on Ubuntu 26.04; any recent distribution should do)
+- Python 3.11 or newer. **No Python packages to install**: Hikma uses only the standard library.
+- The services you want it to manage. Hikma expects, by default:
+  - llama.cpp `llama-server` in router mode as a systemd service, with a presets file
+  - ComfyUI as a user service (optional)
+  - Open WebUI and ntfy in Docker (optional)
+  - Tailscale for access from your other devices (optional, recommended)
+
+Every path, port and service name can be changed in the config file.
+
+## Install
+
+```bash
+git clone <this repository> ~/hikma
+cd ~/hikma
+scripts/install.sh            # `hikma` command, a starter config, and the dashboard as a user service
+```
+
+Open <http://127.0.0.1:8090>. To use it from your phone or laptop, share it on your tailnet:
+
+```bash
+hikma share dashboard on      # https://<your-machine>.<tailnet>.ts.net:8090, only for your Tailscale account
+```
+
+**Optional, once:** model management, system updates and restarts need root. Instead of running the dashboard
+as root, Hikma uses a small, audited helper that can do only those jobs and checks every path it is given:
+
+```bash
+sudo bash root/install.sh     # undo: sudo rm /usr/local/sbin/hikma-root /etc/sudoers.d/hikma
+```
+
+Running from the checkout without installing: `bin/hikma serve`.
+
+## Configure
+
+Everything machine-specific lives in `~/.config/hikma/config.toml`. Start from
+[`hikma.example.toml`](hikma.example.toml); every key is optional. Highlights:
+
+- `[dashboard] outputs_dir`: where ComfyUI saves results (the Gallery and Create pages read it)
+- `[chat] presets`: llama.cpp's router presets file (models are added and removed here)
+- `[tailscale] shares`: which services are shared on your tailnet and on which ports
+- set `enabled = false` for any service you don't run
+
+## Security model
+
+Hikma controls a machine, so it is careful about who can reach it:
+
+- It listens on **127.0.0.1 only**. Remote access goes through `tailscale serve`, which adds the visitor's
+  identity; Hikma then accepts **only the machine owner's Tailscale login**. No passwords to leak.
+- Requests must name an allowed host (blocks DNS rebinding). Actions are POST-only, need a custom header and
+  a same-origin request (blocks cross-site request forgery). Nothing changes state on GET.
+- The dashboard runs as your user. Root-only steps go through `hikma-root`, a short script with an allowlist
+  of commands, strict path checks and no shell. It is the only thing in `sudoers`.
+- A strict Content Security Policy: only Hikma's own scripts run in the page.
+
+See [SECURITY.md](SECURITY.md) for reporting a vulnerability.
+
+## Strix Halo notes
+
+[`docs/strix-halo.md`](docs/strix-halo.md) collects the settings that matter on Ryzen AI Max machines
+(memory split, kernel and firmware versions, llama.cpp backends and flags, power, memory pressure), each with
+its source. The Health page checks them for you.
+
+## Develop
+
+```bash
+python3 -m pytest             # tests (standard library + pytest only)
+ruff check src tests && ruff format --check src tests
+bin/hikma serve               # run from the checkout
+```
+
+The front end is Preact + htm with **no build step**: edit `src/hikma/static/js/*.js` and reload.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md) first.
+
+## Thanks
+
+Built on the work of [llama.cpp](https://github.com/ggml-org/llama.cpp), [ComfyUI](https://github.com/comfyanonymous/ComfyUI),
+[Open WebUI](https://github.com/open-webui/open-webui), [ntfy](https://ntfy.sh), [Tailscale](https://tailscale.com),
+[Preact](https://preactjs.com) and [htm](https://github.com/developit/htm), [uPlot](https://github.com/leeoniya/uPlot),
+[Lucide](https://lucide.dev) icons and the [Fontsource](https://fontsource.org) fonts (licenses in
+`src/hikma/static/vendor/`), and on the Strix Halo community's measurements cited in the docs.
+
+## License
+
+[MIT](LICENSE)

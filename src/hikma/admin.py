@@ -1,0 +1,728 @@
+"""Remote administration for the AI server: model inventory, Hugging Face downloads, removal,
+system updates, reboot and cleanup. Long work runs as background tasks the dashboard can watch.
+
+Root-only steps go through /usr/local/sbin/aictl-root (see root/aictl-root), via `sudo -n`."""
+
+import hashlib
+import http.client
+import json
+import os
+import re
+import shutil
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+from . import comfy, events, llm, services, system
+from .config import APT_LOG, CHAT_MODELS, COMFY_DIR, COMFY_MODELS, DATA, HELPER, LLAMA_DIR, SPEECH_UNIT, STAGING
+from .util import HikmaError, run
+
+HF = "https://huggingface.co"
+
+
+MODEL_EXT = (".gguf", ".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".onnx", ".sft")
+
+
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,150}$")
+
+
+def gb(n):
+    return f"{(n or 0) / 1e9:.1f} GB"
+
+
+_helper = {"t": 0, "ok": False}
+
+
+def helper_ok():
+    if time.time() - _helper["t"] > 60:
+        ok = os.path.exists(HELPER) and run(["sudo", "-n", HELPER, "status"], timeout=10)[0] == 0
+        _helper.update(t=time.time(), ok=ok)
+    return _helper["ok"]
+
+
+def root(*args, timeout=120):
+    if not os.path.exists(HELPER):
+        raise HikmaError("the root helper is not installed yet: run  sudo bash root/install.sh  once from the Hikma folder")
+    rc, out = run(["sudo", "-n", HELPER, *args], timeout=timeout)
+    if rc != 0:
+        raise HikmaError((out.splitlines() or ["root helper failed"])[-1].removeprefix("error: "))
+    return out
+
+
+TASKS = {}
+
+
+_tlock = threading.Lock()
+
+
+def task(kind, title, fn, *args):
+    """Run fn(t, *args) in a thread; t.update(...) / t.log(...) report progress."""
+    tid = uuid.uuid4().hex[:10]
+    t = {
+        "id": tid,
+        "kind": kind,
+        "title": title,
+        "status": "running",
+        "started": time.time(),
+        "ended": None,
+        "progress": None,
+        "detail": "",
+        "log": [],
+    }
+
+    class T:
+        def update(self, **kw):
+            with _tlock:
+                t.update(kw)
+
+        def log(self, line):
+            with _tlock:
+                t["log"] = (t["log"] + [line])[-200:]
+
+        cancelled = False
+
+    handle = T()
+    t["_h"] = handle
+    with _tlock:
+        TASKS[tid] = t
+
+    def runner():
+        try:
+            msg = fn(handle, *args)
+            t.update(status="done", detail=msg or t["detail"], progress=100 if t["progress"] is not None else None)
+            # long jobs count as jobs, so they reach the phone like finished videos do
+            events.log_event(
+                "job_done" if kind in ("download", "updates") else "action",
+                f"{title}: {msg or 'done'}",
+                t.get("source", "dashboard"),
+                {"took": int(time.time() - t["started"])},
+            )
+        except Exception as e:
+            t.update(status="cancelled" if handle.cancelled else "failed", detail=str(e))
+            if not handle.cancelled:
+                events.log_event(
+                    "job_failed" if kind in ("download", "updates") else "error", f"{title} failed: {e}", t.get("source", "dashboard")
+                )
+        t["ended"] = time.time()
+        if kind == "download":
+            save_downloads()
+
+    threading.Thread(target=runner, daemon=True).start()
+    return t
+
+
+def tasks_public():
+    with _tlock:
+        items = [{k: v for k, v in t.items() if k != "_h"} for t in TASKS.values()]
+    # newest first; finished tasks older than a day drop off
+    items = [t for t in items if not t["ended"] or time.time() - t["ended"] < 86400]
+    return sorted(items, key=lambda t: -t["started"])[:30]
+
+
+def task_cancel(tid, source="hikma"):
+    t = TASKS.get(tid)
+    if not t or t["status"] != "running":
+        raise HikmaError("that task is not running")
+    t["_h"].cancelled = True
+    return "Cancelling…"
+
+
+def task_clear(source="hikma"):
+    with _tlock:
+        for tid in [k for k, t in TASKS.items() if t["status"] != "running"]:
+            del TASKS[tid]
+    save_downloads()
+    return "Finished tasks cleared"
+
+
+_inv = {"t": 0, "v": None}
+
+
+def inventory(fresh=False):
+    if not fresh and time.time() - _inv["t"] < 20 and _inv["v"]:
+        return _inv["v"]
+    meta = llm.model_meta()
+    listed = {m["id"]: m for m in (llm.models() or [])}
+    used = {}
+    presets = []
+    for pid, kv in meta.items():
+        files = []
+        for key, role in (("model", "model"), ("mmproj", "vision"), ("spec-draft-model", "draft")):
+            if not kv.get(key):
+                continue
+            m = re.match(r"(.*)-\d{5}-of-(\d{5})\.gguf$", kv[key])
+            parts = [f"{m.group(1)}-{i:05d}-of-{m.group(2)}.gguf" for i in range(1, int(m.group(2)) + 1)] if m else [kv[key]]
+            for p in parts:
+                rp = os.path.realpath(p)
+                used.setdefault(rp, []).append(pid)
+                files.append({"path": rp, "role": role})
+        st = listed.get(pid)
+        presets.append(
+            {
+                "id": pid,
+                "name": kv.get("name") or pid,
+                "quant": kv.get("quant"),
+                "size": kv.get("size", 0),
+                "ctx": kv.get("ctx-size"),
+                "files": files,
+                "status": st["status"] if st else ("pending restart" if listed else "unknown"),
+            }
+        )
+    _rc, unit = run(["systemctl", "cat", SPEECH_UNIT])
+    for p in re.findall(r"(/\S+\.gguf)", unit or ""):
+        used.setdefault(os.path.realpath(p), []).append("speech")
+    files = []
+    if CHAT_MODELS.is_dir():
+        for p in sorted(CHAT_MODELS.rglob("*.gguf")):
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            rp = os.path.realpath(p)
+            files.append(
+                {
+                    "path": rp,
+                    "rel": str(p.relative_to(CHAT_MODELS)),
+                    "size": st.st_size,
+                    "mtime": int(st.st_mtime),
+                    "used_by": used.get(rp, []),
+                }
+            )
+    comfy_dirs = []
+    if COMFY_MODELS.is_dir():
+        for folder in sorted(x for x in COMFY_MODELS.iterdir() if x.is_dir()):
+            items = []
+            for p in folder.rglob("*"):
+                if p.suffix.lower() in MODEL_EXT and (p.is_file() or p.is_symlink()):
+                    try:
+                        st = p.stat()
+                    except OSError:
+                        continue
+                    if st.st_size < 1_000_000:
+                        continue
+                    items.append(
+                        {
+                            "path": str(p),
+                            "rel": str(p.relative_to(COMFY_MODELS)),
+                            "size": st.st_size,
+                            "mtime": int(st.st_mtime),
+                            "link": p.is_symlink(),
+                        }
+                    )
+            if items:
+                comfy_dirs.append(
+                    {"folder": folder.name, "size": sum(i["size"] for i in items), "files": sorted(items, key=lambda i: -i["size"])}
+                )
+    du = shutil.disk_usage("/")
+    v = {
+        "presets": presets,
+        "chat_files": files,
+        "comfy": comfy_dirs,
+        "comfy_folders": sorted(x.name for x in COMFY_MODELS.iterdir() if x.is_dir()),
+        "disk": {"total": du.total, "free": du.free},
+        "helper": helper_ok(),
+        "router_presets": sorted(listed),
+    }
+    _inv.update(t=time.time(), v=v)
+    return v
+
+
+def chat_files_delete(paths, source="hikma"):
+    paths = [str(p) for p in paths]
+    root("remove-files", *paths)
+    _inv["t"] = 0
+    events.log_event("action", f"Deleted chat model file{'s' if len(paths) > 1 else ''}: " + ", ".join(Path(p).name for p in paths), source)
+    return f"Deleted {len(paths)} file{'s' if len(paths) > 1 else ''}"
+
+
+def preset_remove(pid, delete_files=False, source="hikma"):
+    ms = {m["id"]: m for m in (llm.models() or [])}
+    if pid in ms and ms[pid]["status"] in ("loaded", "loading"):
+        raise HikmaError(f"{llm.model_label(pid)} is loaded; unload it first")
+    inv = inventory(fresh=True)
+    pr = next((p for p in inv["presets"] if p["id"] == pid), None)
+    if not pr:
+        raise HikmaError(f"no chat model called {pid}")
+    label = llm.model_label(pid)
+    root("preset-remove", pid)
+    llm._model_meta.clear()
+    services._detail_cache.clear()
+    msg = f"Removed {label} from the chat server's list"
+    if delete_files:
+        others = {f["path"] for p in inv["presets"] if p["id"] != pid for f in p["files"]}
+        mine = [f["path"] for f in pr["files"] if f["path"] not in others]
+        if mine:
+            root("remove-files", *mine)
+            msg += f" and deleted {len(mine)} file{'s' if len(mine) > 1 else ''}"
+    _inv["t"] = 0
+    events.log_event("action", msg, source)
+    return msg + ". Restart the chat server to apply."
+
+
+PRESET_EXTRA = ("lora", "spec-type", "spec-draft-n-max", "spec-draft-ngl")
+
+
+def preset_add(pid, model, mmproj=None, draft=None, ctx=None, source="hikma", extra=None):
+    args = [pid, f"model={model}"]
+    for k, v in (extra or {}).items():  # checked again by the root helper
+        if k not in PRESET_EXTRA:
+            raise HikmaError(f"{k} is not an allowed setting")
+        args.append(f"{k}={v}")
+    if mmproj:
+        args.append(f"mmproj={mmproj}")
+    if draft:
+        args.append(f"spec-draft-model={draft}")
+    if ctx:
+        args.append(f"ctx-size={int(ctx)}")
+    root("preset-add", *args)
+    llm._model_meta.clear()
+    services._detail_cache.clear()
+    _inv["t"] = 0
+    events.log_event("action", f"Added chat model {pid} ({Path(model).name})", source)
+    return f"Added {pid}. Restart the chat server to use it."
+
+
+def comfy_delete(paths, source="hikma"):
+    done = []
+    for p in paths:
+        p = Path(p)
+        parent = Path(os.path.realpath(p.parent))
+        if not parent.is_relative_to(COMFY_MODELS.resolve()) or p.suffix.lower() not in MODEL_EXT:
+            raise HikmaError(f"{p} is not a ComfyUI model file")
+        if not (p.is_file() or p.is_symlink()):
+            raise HikmaError(f"{p.name} does not exist")
+    for p in map(Path, paths):
+        p.unlink()  # a symlink is removed, not what it points to
+        done.append(p.name)
+    _inv["t"] = 0
+    events.log_event("action", "Deleted ComfyUI model file" + ("s" if len(done) > 1 else "") + ": " + ", ".join(done), source)
+    return f"Deleted {len(done)} file{'s' if len(done) > 1 else ''}"
+
+
+def hf_headers():
+    h = {"User-Agent": "hikma"}
+    tok = Path.home() / ".cache/huggingface/token"
+    if tok.exists():
+        h["Authorization"] = "Bearer " + tok.read_text().strip()
+    return h
+
+
+def hf_get(url, timeout=20):
+    req = urllib.request.Request(url, headers=hf_headers())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise HikmaError(
+            f"Hugging Face answered {e.code}" + (" (this model needs a login or accepted terms)" if e.code in (401, 403) else "")
+        ) from None
+    except Exception as e:
+        raise HikmaError(f"could not reach Hugging Face: {e}") from None
+
+
+def hf_search(q, kind="gguf", limit=24):
+    q = (q or "").strip()[:100]
+    if not q:
+        return []
+    params = {"search": q, "sort": "downloads", "direction": "-1", "limit": str(limit), "full": "false"}
+    if kind == "gguf":
+        params["filter"] = "gguf"
+    res = hf_get(f"{HF}/api/models?" + urllib.parse.urlencode(params))
+    return [
+        {
+            "id": m["id"],
+            "downloads": m.get("downloads"),
+            "likes": m.get("likes"),
+            "updated": (m.get("lastModified") or "")[:10],
+            "tags": [
+                t
+                for t in (m.get("tags") or [])
+                if t in ("gguf", "text-generation", "image-text-to-text", "text-to-image", "text-to-video", "image-to-video", "diffusers")
+            ][:4],
+            "gated": bool(m.get("gated")),
+        }
+        for m in res
+    ]
+
+
+def hf_files(repo):
+    if not re.match(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$", repo or ""):
+        raise HikmaError("repository must look like owner/name")
+    tree = hf_get(f"{HF}/api/models/{repo}/tree/main?recursive=true", timeout=30)
+    files = [
+        {"path": f["path"], "size": f.get("size", 0), "sha256": (f.get("lfs") or {}).get("oid")}
+        for f in tree
+        if f.get("type") == "file" and f["path"].lower().endswith(MODEL_EXT)
+    ]
+    # group split GGUFs (name-00001-of-00003.gguf) into one choice
+    groups, seen = [], set()
+    for f in sorted(files, key=lambda x: x["path"]):
+        m = re.match(r"(.*)-(\d{5})-of-(\d{5})\.gguf$", f["path"])
+        key = m.group(1) if m else f["path"]
+        if key in seen:
+            continue
+        seen.add(key)
+        members = [x for x in files if re.match(re.escape(key) + r"-\d{5}-of-\d{5}\.gguf$", x["path"])] if m else [f]
+        name = Path(key).name
+        role = "vision" if name.lower().startswith("mmproj") else "draft" if re.match(r"^(mtp|dflash|draft)[-_]", name.lower()) else "model"
+        size = sum(x["size"] for x in members)
+        groups.append(
+            {
+                "key": key,
+                "name": name,
+                "files": members,
+                "size": size,
+                "parts": len(members),
+                "role": role,
+                "gguf": key.lower().endswith(".gguf") or bool(m),
+                "fit": fit(size) if role == "model" else None,
+            }
+        )
+    return {"repo": repo, "groups": groups}
+
+
+def fit(size: int, gpu_total: int | None = None) -> str:
+    """Rough fit of a model file in GPU memory: weights + ~10% + 6 GiB for context and buffers.
+    "fits", "tight" (works with a short context and nothing else loaded) or "too big"."""
+    total = gpu_total if gpu_total is not None else ((system.machine().get("gpu") or {}).get("mem_total") or 0)
+    if not total:
+        return "unknown"
+    need = size * 1.1 + 6 * 2**30
+    return "fits" if need <= total * 0.85 else "tight" if size * 1.05 + 2 * 2**30 <= total else "too big"
+
+
+DL_FILE = None  # set in load_downloads
+
+
+def load_downloads():
+    global DL_FILE
+    DL_FILE = DATA / "downloads.json"
+    try:
+        for t in json.loads(DL_FILE.read_text()):
+            if t["status"] == "running":
+                t["status"], t["detail"] = "failed", "stopped by a restart; start it again to resume"
+            t["_h"] = None
+            TASKS[t["id"]] = t
+    except Exception:
+        pass
+
+
+def save_downloads():
+    if DL_FILE is None:
+        return
+    with _tlock:
+        items = [{k: v for k, v in t.items() if k != "_h"} for t in TASKS.values() if t["kind"] == "download"]
+    try:
+        DL_FILE.write_text(json.dumps(items[-30:]))
+    except Exception:
+        pass
+
+
+def download_start(body, source="hikma"):
+    repo, files = body.get("repo"), body.get("files") or []
+    target = body.get("target")  # "chat" or "comfy:<folder>"
+    if not files or not isinstance(files, list):
+        raise HikmaError("choose at least one file")
+    info = {f["path"]: f for f in [x for g in hf_files(repo)["groups"] for x in g["files"]]}
+    chosen = []
+    for p in files:
+        if p not in info:
+            raise HikmaError(f"{p} is not a model file in {repo}")
+        if not SAFE_NAME.match(Path(p).name):
+            raise HikmaError(f"unusual file name: {p}")
+        chosen.append(info[p])
+    if target == "chat":
+        subdir = body.get("folder") or re.sub(r"[^A-Za-z0-9._-]", "-", repo.split("/")[1])[:60]
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", subdir):
+            raise HikmaError("bad folder name")
+        if not all(f["path"].lower().endswith(".gguf") for f in chosen):
+            raise HikmaError("the chat server only runs .gguf files")
+        if not helper_ok():
+            raise HikmaError("the root helper is not installed yet: run  sudo bash root/install.sh  once from the Hikma folder")
+        for f in chosen:
+            if (CHAT_MODELS / subdir / Path(f["path"]).name).exists():
+                raise HikmaError(f"{Path(f['path']).name} is already installed")
+    elif isinstance(target, str) and target.startswith("comfy:"):
+        folder = target.split(":", 1)[1]
+        if not (COMFY_MODELS / folder).is_dir() or "/" in folder or folder.startswith("."):
+            raise HikmaError("unknown ComfyUI folder")
+        subdir = folder
+    else:
+        raise HikmaError("target must be chat or comfy:<folder>")
+    need = sum(f["size"] for f in chosen)
+    free = shutil.disk_usage(STAGING.parent if STAGING.parent.exists() else Path.home()).free
+    if need + 20e9 > free:
+        raise HikmaError(f"not enough disk space: needs {gb(need)}, {gb(free)} free (keeping 20 GB spare)")
+    preset = body.get("preset") or None
+    if preset and not re.match(r"^[a-z0-9][a-z0-9._-]{0,47}$", preset.get("id", "")):
+        raise HikmaError("preset name: lowercase letters, digits, . _ -")
+    title = f"Download {repo.split('/')[1]}" + (f" · {Path(chosen[0]['path']).name}" if len(chosen) == 1 else f" · {len(chosen)} files")
+    t = task("download", title, _download, repo, chosen, target, subdir, preset)
+    t.update(repo=repo, target=target, size=need, source=source, files=[f["path"] for f in chosen])
+    events.log_event("action", f"Started downloading {', '.join(Path(f['path']).name for f in chosen)[:160]} from {repo}", source)
+    save_downloads()
+    return f"Download started ({gb(need)})"
+
+
+def _download(t, repo, files, target, subdir, preset):
+    job = STAGING / ("dl-" + hashlib.sha1((repo + "|" + "|".join(f["path"] for f in files)).encode()).hexdigest()[:12])
+    job.mkdir(parents=True, exist_ok=True)
+    total = sum(f["size"] for f in files)
+    done_before = 0
+    for _i, f in enumerate(files):
+        name = Path(f["path"]).name
+        part, final = job / (name + ".part"), job / name
+        h = hashlib.sha256()
+        have = 0
+        if final.exists() and final.stat().st_size == f["size"]:
+            have = f["size"]
+        else:
+            if part.exists():
+                with open(part, "rb") as fh:  # resume: hash what is already there
+                    while chunk := fh.read(8 << 20):
+                        h.update(chunk)
+                have = part.stat().st_size
+            url = f"{HF}/{repo}/resolve/main/{urllib.parse.quote(f['path'])}"
+            tries = 0
+            while have < f["size"]:  # resume after dropped connections instead of failing
+                tries += 1
+                try:
+                    req = urllib.request.Request(url, headers={**hf_headers(), **({"Range": f"bytes={have}-"} if have else {})})
+                    with urllib.request.urlopen(req, timeout=60) as r, open(part, "ab" if have else "wb") as out:
+                        if have and r.status != 206:  # server ignored the range: start over
+                            out.truncate(0)
+                            have = 0
+                            h = hashlib.sha256()
+                        t0, b0 = time.time(), have
+                        while True:
+                            if t.cancelled:
+                                raise HikmaError("cancelled; the partial file is kept, so starting again resumes")
+                            chunk = r.read(4 << 20)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            h.update(chunk)
+                            have += len(chunk)
+                            tries = 0
+                            el = time.time() - t0
+                            speed = (have - b0) / el if el > 1 else None
+                            left = (total - done_before - have) / speed if speed else None
+                            t.update(
+                                progress=round((done_before + have) / total * 100, 1),
+                                detail=f"{name}: {gb(have)} of {gb(f['size'])}"
+                                + (f" · {gb(speed)}/s" if speed else "")
+                                + (f" · about {int(left // 60)} min left" if left else ""),
+                                speed=speed,
+                                done_bytes=done_before + have,
+                            )
+                except HikmaError:
+                    raise
+                except (OSError, http.client.HTTPException) as e:
+                    if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404):
+                        raise HikmaError(f"{name}: the server refused the download ({e.code})") from None
+                    if tries >= 30:
+                        raise HikmaError(
+                            f"{name}: the connection kept failing ({e}); the partial file is kept, so starting again resumes"
+                        ) from None
+                    t.update(detail=f"{name}: connection dropped at {gb(have)}, retrying ({tries})…")
+                    time.sleep(min(60, 5 * tries))
+                    continue
+                if have < f["size"] and tries >= 30:
+                    raise HikmaError(
+                        f"{name} stopped early ({have} of {f['size']} bytes); the partial file is kept, so starting again resumes"
+                    )
+            if f.get("sha256"):
+                t.update(detail=f"Checking {name}…")
+                if h.hexdigest() != f["sha256"]:
+                    part.unlink(missing_ok=True)
+                    raise HikmaError(f"{name} failed its checksum and was deleted; start again")
+            elif have != f["size"]:
+                raise HikmaError(f"{name} is incomplete ({have} of {f['size']} bytes)")
+            part.rename(final)
+        done_before += f["size"]
+        t.log(f"{name}: downloaded and verified")
+    # install
+    installed = []
+    for f in files:
+        name = Path(f["path"]).name
+        if target == "chat":
+            t.update(detail=f"Installing {name}…")
+            installed.append(root("install-model", str(job / name), subdir, timeout=600).splitlines()[-1])
+        else:
+            dest = COMFY_MODELS / subdir / name
+            if dest.exists():
+                raise HikmaError(f"{dest} already exists")
+            os.replace(job / name, dest)
+            installed.append(str(dest))
+    try:
+        job.rmdir()
+    except OSError:
+        pass
+    _inv["t"] = 0
+    msg = f"installed {len(installed)} file{'s' if len(installed) > 1 else ''}"
+    if target == "chat" and preset:
+        main = next((p for p in installed if re.search(r"-00001-of-\d{5}\.gguf$", p)), None) or next(
+            (p for p in installed if not re.match(r"^(mmproj|mtp|dflash|draft)", Path(p).name.lower())), None
+        )
+        mm = next((p for p in installed if Path(p).name.lower().startswith("mmproj")), None)
+        dr = next((p for p in installed if re.match(r"^(mtp|dflash|draft)[-_]", Path(p).name.lower())), None)
+        if main:
+            preset_add(preset["id"], main, mm, dr, preset.get("ctx"), source="dashboard")
+            msg += f", added as chat model '{preset['id']}' (restart the chat server to use it)"
+    return msg
+
+
+_updates = {"checked": None, "items": [], "reboot": False}
+
+
+def system_info():
+    def ver(cmd):
+        rc, out = run(cmd, timeout=10)
+        return out.strip().splitlines()[0] if rc == 0 and out.strip() else None
+
+    rc, osr = run(["cat", "/etc/os-release"])
+    pretty = (re.search(r'PRETTY_NAME="([^"]+)"', osr or "") or [None, None])[1]
+    rc, img = run(["docker", "inspect", "-f", '{{index .Config.Labels "org.opencontainers.image.version"}}', "open-webui"], timeout=10)
+    _updates["reboot"] = os.path.exists("/var/run/reboot-required")
+    return {
+        "os": pretty,
+        "kernel": os.uname().release,
+        "llama": os.path.basename(os.path.realpath(LLAMA_DIR)),
+        "comfyui": ver(["git", "-C", str(COMFY_DIR), "describe", "--tags", "--always"]),
+        "openwebui": img.strip() if rc == 0 else None,
+        "docker": ver(["docker", "version", "--format", "{{.Server.Version}}"]),
+        "helper": helper_ok(),
+        "updates": _updates,
+        "tasks": tasks_public(),
+    }
+
+
+def updates_check(source="hikma"):
+    def work(t):
+        t.update(detail="Refreshing package lists…")
+        out = root("apt-update", timeout=600)
+        items = []
+        for line in out.splitlines():
+            m = re.match(r"(\S+)/\S+\s+(\S+)\s+\S+\s+\[upgradable from: (\S+)\]", line)
+            if m:
+                items.append({"name": m.group(1), "new": m.group(2), "old": m.group(3)})
+        _updates.update(checked=time.time(), items=items)
+        return f"{len(items)} update{'s' if len(items) != 1 else ''} available"
+
+    t = task("updates", "Check for system updates", work)
+    t["source"] = source
+    return "Checking for updates…"
+
+
+def updates_install(source="hikma"):
+    if any(x["kind"] == "updates" and x["status"] == "running" for x in TASKS.values()):
+        raise HikmaError("an update task is already running")
+
+    def work(t):
+        log = APT_LOG
+        start = log.stat().st_size if log.exists() else 0
+        th = threading.Thread(target=lambda: t.update(result=root("apt-upgrade", timeout=7200)), daemon=True)
+        th.start()
+        while th.is_alive():
+            time.sleep(2)
+            try:
+                with open(log, "rb") as f:
+                    f.seek(start)
+                    lines = f.read().decode(errors="replace").splitlines()
+                if lines:
+                    t.update(detail=lines[-1][:200], log=lines[-200:])
+            except OSError:
+                pass
+        th.join()
+        _updates.update(checked=None, items=[])
+        _updates["reboot"] = os.path.exists("/var/run/reboot-required")
+        return "updates installed" + ("; a restart is needed to finish" if _updates["reboot"] else "")
+
+    t = task("updates", "Install system updates", work)
+    t["source"] = source
+    events.log_event("action", "Started installing system updates", source)
+    return "Installing updates…"
+
+
+def reboot(body, source="hikma"):
+    if (body or {}).get("confirm") != "restart":
+        raise HikmaError('type "restart" to confirm')
+    c = comfy.comfy()
+    if c.get("running") and not body.get("force"):
+        raise HikmaError("a ComfyUI job is running; wait for it, or stop it first")
+    if any(t["status"] == "running" and t["kind"] in ("updates", "download") for t in TASKS.values()) and not body.get("force"):
+        raise HikmaError("an update or download is still running")
+    events.log_event("action", "Restarted the computer", source)
+    root("reboot")
+    return "Restarting now. The dashboard will be back in about a minute."
+
+
+def cleanup(kind, source="hikma"):
+    if kind == "docker":
+        _rc, out = run(["docker", "image", "prune", "-f"], timeout=300)
+        _rc2, out2 = run(["docker", "builder", "prune", "-f"], timeout=300)
+        got = re.findall(r"Total reclaimed space: (\S+)", out + "\n" + out2)
+        msg = "Docker cleaned up" + (f": freed {' + '.join(got)}" if got else "")
+    elif kind == "journal":
+        root("journal-vacuum", timeout=120)
+        msg = "System log trimmed to 1 GB"
+    elif kind == "comfy-temp":
+        tmp = COMFY_DIR / "temp"
+        n = 0
+        if tmp.is_dir():
+            for p in tmp.iterdir():
+                if p.is_file():
+                    n += p.stat().st_size
+                    p.unlink()
+        msg = f"ComfyUI temp folder emptied ({gb(n)})"
+    elif kind == "staging":
+        if any(t["kind"] == "download" and t["status"] == "running" for t in TASKS.values()):
+            raise HikmaError("a download is running")
+        n = sum(p.stat().st_size for p in STAGING.rglob("*") if p.is_file()) if STAGING.exists() else 0
+        if STAGING.exists():
+            shutil.rmtree(STAGING)
+        STAGING.mkdir(parents=True, exist_ok=True)
+        msg = f"Partial downloads removed ({gb(n)})"
+    else:
+        raise HikmaError("unknown cleanup")
+    events.log_event("action", msg, source)
+    return msg
+
+
+def cleanup_sizes():
+    def size(p):
+        return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file()) if Path(p).exists() else 0
+
+    _rc, out = run(["journalctl", "--disk-usage"], timeout=10)
+    j = re.search(r"take up ([\d.]+\s*\w+)", out or "")
+    return {"comfy-temp": size(COMFY_DIR / "temp"), "staging": size(STAGING), "journal": j.group(1) if j else None}
+
+
+ACTIONS = {
+    "download": lambda b, src: download_start(b, src),
+    "task-cancel": lambda b, src: task_cancel(str(b.get("id")), src),
+    "task-clear": lambda b, src: task_clear(src),
+    "chat-files-delete": lambda b, src: chat_files_delete(b.get("paths") or [], src),
+    "preset-remove": lambda b, src: preset_remove(str(b.get("id")), bool(b.get("delete_files")), src),
+    "preset-add": lambda b, src: preset_add(
+        str(b.get("id")), b["model"], b.get("mmproj"), b.get("draft"), b.get("ctx"), src, b.get("extra")
+    ),
+    "comfy-model-delete": lambda b, src: comfy_delete(b.get("paths") or [], src),
+    "updates-check": lambda b, src: updates_check(src),
+    "updates-install": lambda b, src: updates_install(src),
+    "reboot": lambda b, src: reboot(b, src),
+    "cleanup": lambda b, src: cleanup(str(b.get("kind")), src),
+}
+
+
+GET = {
+    "/api/inventory": lambda p: inventory(fresh=p.get("fresh") == "1"),
+    "/api/hf/search": lambda p: hf_search(p.get("q"), p.get("kind", "gguf")),
+    "/api/hf/files": lambda p: hf_files(p.get("repo")),
+    "/api/system": lambda p: {**system_info(), "cleanup": cleanup_sizes()},
+    "/api/tasks": lambda p: tasks_public(),
+}

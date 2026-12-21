@@ -1,0 +1,115 @@
+/* Hikma dashboard · components.js */
+import { html, useState, useEffect, useRef, useCallback } from "./preact.js";
+import { GB, I, ago, api } from "./lib.js";
+
+/* ---------------- small components ---------------- */
+export function Toggle({ checked, disabled, onChange, label }) {
+  return html`<label class="tog"><input type="checkbox" role="switch" aria-label=${label} checked=${!!checked} disabled=${disabled}
+    onChange=${(e) => { const v = e.currentTarget.checked; e.currentTarget.checked = !v; onChange(v); }} /><span></span></label>`;
+}
+export function Panel({ id, span, title, icon, acts, children }) {
+  return html`<section class="panel" id=${"p-" + id} data-span=${span} aria-labelledby=${"h-" + id}>
+    <div class="ph"><h2 id=${"h-" + id}><${I} n=${icon} />${title}</h2>${acts && html`<div class="acts">${acts}</div>`}</div>
+    ${children}
+  </section>`;
+}
+export function Modal({ cls, onClose, children, label }) {
+  const ref = useRef();
+  useEffect(() => {
+    const d = ref.current;
+    d.showModal();
+    const close = () => onClose && onClose();
+    d.addEventListener("close", close);
+    const click = (e) => { if (e.target === d) d.close(); };
+    d.addEventListener("click", click);
+    return () => { d.removeEventListener("close", close); d.removeEventListener("click", click); if (d.open) d.close(); };
+  }, []);
+  return html`<dialog ref=${ref} class=${cls} aria-label=${label}>${children}</dialog>`;
+}
+export const Mark = () => html`<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+  <rect x="3" y="4" width="26" height="24" rx="5" fill="var(--panel2)" stroke="var(--line2)" />
+  <rect x="7" y="9" width="18" height="4" rx="1.5" fill="var(--inset)" /><rect x="7" y="15" width="18" height="4" rx="1.5" fill="var(--inset)" />
+  <rect x="7" y="21" width="12" height="2.5" rx="1.2" fill="var(--line2)" />
+  <circle cx="22" cy="11" r="1.4" fill="var(--accent)" /><circle cx="22" cy="17" r="1.4" fill="var(--ok)" /><circle cx="23" cy="22.2" r="1.2" fill="var(--faint)" /></svg>`;
+
+export const chip = (icon, text, title) => text == null || text === "" ? null : html`<span class="chip" title=${title || ""}><${I} n=${icon} />${text}</span>`;
+
+/* ---------------- logs, media, confirm ---------------- */
+export const LOG_NAMES = [["chat", "Chat server"], ["speech", "Speech-to-text"], ["comfyui", "ComfyUI"], ["openwebui", "Open WebUI"], ["alerts", "Phone alerts (ntfy)"], ["comfy-idle", "ComfyUI idle unload"], ["dashboard", "This dashboard"]];
+export function Logs({ name, onClose }) {
+  const [n, setN] = useState(name), [text, setText] = useState("Loading…"), pre = useRef();
+  const load = useCallback(async () => {
+    setText("Loading…");
+    try { const d = await api(`logs?name=${encodeURIComponent(n)}&n=400`); setText((d.text || d.error || "(empty)").replace(/\x1b\[[0-9;]*m/g, "")); }
+    catch (e) { setText("Could not load logs: " + e.message); }
+  }, [n]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (pre.current) pre.current.scrollTop = pre.current.scrollHeight; }, [text]);
+  return html`<${Modal} cls="logs" onClose=${onClose} label="Logs">
+    <div class="dh"><b>Logs</b>
+      <select class="sel" id="logsel" aria-label="Service" onChange=${(e) => setN(e.currentTarget.value)}>${LOG_NAMES.map(([v, t]) => html`<option value=${v} selected=${v === n}>${t}</option>`)}</select>
+      <button class="btn sm" onClick=${load}><${I} n="rotate-cw" />Refresh</button>
+      <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
+    <pre ref=${pre}>${text}</pre>
+  <//>`;
+}
+export function Media({ o, onClose }) {
+  const src = "/api/output?f=" + encodeURIComponent(o.path);
+  return html`<${Modal} cls="media" onClose=${onClose} label=${o.name}>
+    <div class="dh"><b>${o.name}</b><span class="mono muted" style="font-size:12px">${GB(o.size)} · ${ago(o.mtime)}</span>
+      <a class="btn sm" href=${src} target="_blank" rel="noopener"><${I} n=${o.type === "3d" ? "download" : "maximize-2"} />${o.type === "3d" ? "Download" : "Full size"}</a>
+      <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
+    <div class="stage">${o.type === "image" ? html`<img src=${src} alt=${o.name} />` : o.type === "video" ? html`<video src=${src} controls autoplay playsinline></video>`
+      : html`<div style="color:#fff;padding:48px;text-align:center">3D model (.glb). Download it to open in Blender or a 3D viewer.</div>`}</div>
+  <//>`;
+}
+export function Confirm({ c, onDone }) {
+  const yes = useRef();
+  useEffect(() => { setTimeout(() => yes.current?.parentElement.querySelector(".cancel")?.focus(), 0); }, []);
+  return html`<${Modal} cls="confirm" onClose=${() => onDone(false)} label=${c.title}>
+    <div class="body"><h3>${c.title}</h3><p>${c.text}</p></div>
+    <div class="foot"><button class="btn cancel" onClick=${() => onDone(false)}>Cancel</button>
+      <button ref=${yes} class=${"btn " + (c.danger ? "danger solid" : "primary")} onClick=${() => onDone(true)}>${c.yes || "Confirm"}</button></div>
+  <//>`;
+}
+
+/* runs of two or more half-width panels flow in two columns; everything else sits on the grid */
+export function layout(list) {
+  const out = [];
+  for (let i = 0; i < list.length;) {
+    if (list[i].span === 6 && list[i + 1]?.span === 6) {
+      const run = [];
+      while (list[i]?.span === 6) run.push(list[i++]);
+      out.push({ duo: run, key: "duo-" + run[0].id });
+    } else out.push(list[i++]);
+  }
+  return out;
+}
+
+export function useJSON(path, deps, every) {
+  const [d, setD] = useState(null), [err, setErr] = useState(null);
+  const load = useCallback(async () => {
+    try { const r = await fetch("/api/" + path, { cache: "no-store" }); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); setD(j); setErr(null); }
+    catch (e) { setErr(e.message); }
+  }, [path]);
+  useEffect(() => { load(); if (!every) return; const t = setInterval(() => { if (!document.hidden) load(); }, every); return () => clearInterval(t); }, [load, every, ...(deps || [])]);
+  return [d, load, err];
+}
+
+export const bar = (pct, cls) => html`<span class=${"mini " + (cls || "")}><i style=${{ width: Math.max(0, Math.min(100, pct)) + "%" }}></i></span>`;
+
+export function TextModal({ title, load, onClose }) {
+  const [t, setT] = useState("Loading…"), ref = useRef();
+  useEffect(() => { load().then(x => { setT(x || "(empty)"); setTimeout(() => { if (ref.current) ref.current.scrollTop = 1e9; }, 0); }).catch(e => setT("Error: " + e.message)); }, []);
+  return html`<${Modal} cls="logs" onClose=${onClose} label=${title}>
+    <div class="ph"><h2><${I} n="file-text" />${title}</h2><div class="acts"><button class="btn sm icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div></div>
+    <pre class="code" ref=${ref}>${t}</pre><//>`;
+}
+
+export function Seg({ value, options, onChange, label }) {
+  return html`<div class="seg" role="group" aria-label=${label}>${options.map(([v, t]) => html`<button key=${v} aria-pressed=${String(value === v)} onClick=${() => onChange(v)}>${t}</button>`)}</div>`;
+}
+
+export function Stat({ k, v, sub }) {
+  return html`<div class="stat"><small>${k}</small><b class="num">${v}</b>${sub && html`<span class="muted sm">${sub}</span>`}</div>`;
+}
