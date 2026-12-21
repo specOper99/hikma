@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Black box: a reading is saved to disk every 3 seconds, so the moments before a sudden stop are never lost.
+- Sudden stops, on the Hardware page and as `hikma crashes`: the likely cause of each one, from the reset reason the
+  AMD kernel logs, the last readings and the last log lines, and what several stops have in common.
+
+### Changed
+- Text contrast meets WCAG AA (4.5:1) in every look, light and dark.
+- The phone alert after a sudden stop names the likely cause.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

@@ -20,6 +20,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/hf/files?repo=<owner/name>` | viewer | model files in a Hugging Face repository (split GGUFs grouped) |
 | `/api/system` | viewer | versions, update state, background tasks, cleanup sizes |
 | `/api/tasks` | viewer | background tasks (downloads, updates) with progress |
+| `/api/crashes` | operator | sudden stops: likely cause, last readings and last log lines of each |
 | `/api/planner` | viewer | memory each chat model needs at each context length, and whether it fits |
 | `/api/doctor` | viewer | setup check: what is installed, what is missing and how to fix it |
 | `/api/release` | viewer | this version and the newest one on GitHub (checked at most once a day) |

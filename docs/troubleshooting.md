@@ -15,6 +15,25 @@ Start with `hikma doctor` (is it set up?) and the Health page (does it work?). B
 | Gallery items have no preview | Install `ffmpeg`. |
 | No phone alerts | Press *Send test* in the Phone alerts panel; keep Tailscale on; allow the ntfy app to run in the background; check that alerts aren't muted. |
 | A webhook fails | Its last result is shown beside it. "HTTP 404" usually means the address was deleted in the other app. |
-| "Stopped suddenly" under Recent starts | The computer went down without shutting down: a crash, a freeze or a power cut. Look at Logs → *previous run*, and at GPU hangs in [strix-halo.md](strix-halo.md). |
+| "Stopped suddenly" under Recent starts | The computer went down without shutting down. *Sudden stops* on the Hardware page names the likely cause and shows the last readings; see [Sudden stops](#sudden-stops). |
+
+## Sudden stops
+
+AMD processors remember why they were last reset, and Linux 6.16 and newer logs it at the next start. Hikma combines
+that with its own readings from the minutes before:
+
+| Reset reason in the log | What it means |
+|---|---|
+| "software wrote 0x6 to reset control register" | a normal restart |
+| mentions *thermal* | the processor switched itself off to protect itself from heat |
+| *data fabric sync flood*, *uncorrected error* | a hardware error: test the memory, undo tuning, update the BIOS |
+| *watchdog* | the machine hung and was restarted automatically |
+| none | power was removed: a power cut, a loose plug, a failing power supply, or someone switched it off |
+
+"None" is also what a normal power-off leaves, so it only says something about runs that did not shut down. If it froze
+first and you switched it off yourself, look at the free memory in the last readings.
+
+To check a power problem: plug the supply straight into another wall socket without a power strip, make sure both ends
+of the cable are firmly in, and then try another supply of the same rating.
 
 Reporting a bug? Remove host names, logins and prompts from anything you paste.

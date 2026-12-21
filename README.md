@@ -22,6 +22,7 @@ small way: make running your own AI understandable and open to everyone.*
 | **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. A **memory planner** shows what each model needs at every context length, with room kept free for video. |
 | **Health** | 30+ checks, from "does each service answer" to a **Strix Halo tuning checklist** (TTM limit, firmware VRAM, kernel, ROCm, MES firmware, GPU hangs, llama.cpp flags), plus per-service uptime history. |
 | **Stats** | Tokens per day and per model, images and videos made, chip energy and its cost. |
+| **Sudden stops** | A black box saves readings every 3 seconds. After a crash, Hikma says what most likely happened (power, heat, memory, a hang) and shows the minutes before. |
 | **Processes, Hardware, Logs, Activity** | Programs and containers, temperatures and disks, a searchable system log, and a full audit trail of who changed what. |
 | **Schedule** | Switch to Video mode at night, check for updates every morning, tidy up weekly; skipped automatically while a job runs. |
 | **System** | Updates, restart, clean-up, alert thresholds, access roles and API tokens, and a setup check that says how to fix what's missing. |

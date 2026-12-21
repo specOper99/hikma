@@ -43,7 +43,7 @@ export function Console({ S, ui, span }) {
       </div>
     </div>
     <div>
-      <div class="lbl"><span>GPU memory</span><span class="mono faint hostlbl">${S.host || ""}</span></div>
+      <div class="lbl"><span>GPU memory</span></div>
       <div class="hero"><span class="big num">${GiB(used)}</span><span class="of">/ ${GiB(total)} GiB used</span>
         <span class="pct">${GiB(total - used)} GiB free</span></div>
       <div class="ladder" style=${{ "--cells": cells }} role="img" aria-label=${"GPU memory by owner: " + summary}>

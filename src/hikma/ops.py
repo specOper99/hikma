@@ -429,7 +429,7 @@ def boots():
     _rc, out = run(["journalctl", "--list-boots", "--no-pager", "-o", "json"], timeout=15)
     v = []
     try:
-        for b in json.loads(out)[-10:]:
+        for b in json.loads(out)[-15:]:
             bid = b.get("boot_id")
             v.append(
                 {
@@ -474,13 +474,12 @@ def check_last_shutdown():
         if rd(mark) == prev["id"]:
             return
         mark.write_text(prev["id"])
-        when = datetime.fromtimestamp(prev["last"]).strftime("%H:%M on %b %d")
-        events.log_event(
-            "alert",
-            f"The computer stopped without shutting down at {when} (crash, freeze or power loss). "
-            "The Logs page, 'previous run', shows what happened just before.",
-            "detected",
-        )
+        from .blackbox import crashes  # imported here: the black box itself imports this module
+
+        rep = next((r for r in crashes()["reports"] if r["id"] == prev["id"]), None)
+        when = datetime.fromtimestamp(rep["ended"] if rep else prev["last"]).strftime("%H:%M on %b %d")
+        why = f" {rep['verdict']['title']}." if rep else ""
+        events.log_event("alert", f"The computer stopped without shutting down at {when}.{why} See the Hardware page.", "detected")
 
     threading.Thread(target=work, daemon=True).start()
 

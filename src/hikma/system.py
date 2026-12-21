@@ -19,6 +19,15 @@ def gpu_dir():
 
 
 def machine():
+    m = quick()
+    m["uptime"] = float((read("/proc/uptime", "0") or "0").split()[0])
+    rc, out = run(["powerprofilesctl", "get"])
+    m["power_profile"] = out if rc == 0 else None
+    return m
+
+
+def quick():
+    """The readings that need no other program: cheap enough to take every few seconds."""
     m = {}
     g = gpu_dir()
     if g:
@@ -46,9 +55,6 @@ def machine():
     m["cpu"] = {"temp": cpu_temp, "load": os.getloadavg()[0], "cores": os.cpu_count()}
     m["ram"] = {"used": mem.get("MemTotal", 0) - mem.get("MemAvailable", 0), "total": mem.get("MemTotal", 0)}
     m["disk"] = {"used": du.used, "total": du.total}
-    m["uptime"] = float((read("/proc/uptime", "0") or "0").split()[0])
-    rc, out = run(["powerprofilesctl", "get"])
-    m["power_profile"] = out if rc == 0 else None
     return m
 
 

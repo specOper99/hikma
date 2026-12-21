@@ -2,6 +2,7 @@
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
 import { GB, GiB, I, MB, ago, api, cap, mname, now, rate, tstamp, uptime } from "../lib.js";
+import { CrashPanel } from "./crashes.js";
 
 /* ---------------- ops pages: processes, hardware, logs, schedule ---------------- */
 export function ProcessesPage({ S, ui }) {
@@ -87,8 +88,9 @@ export function HardwarePage({ S }) {
       <${Stat} k="Up for" v=${uptime(H.uptime)} sub=${"since " + tstamp(now() - H.uptime)} />
       <${Stat} k="CPU" v=${(H.cpu.mhz / 1000).toFixed(2) + " GHz"} sub=${`${H.cpu.cores} threads · peak ${(H.cpu.mhz_max / 1000).toFixed(2)} GHz`} />
       <${Stat} k="Memory free" v=${GiB(H.mem.available) + " GiB"} sub=${`of ${GiB(H.mem.total)} GiB`} />
-      <${Stat} k="GPU" v=${(g.power ?? power?.watts ?? "–") + " W"} sub=${`${g.busy ?? "–"}% busy · ${GiB(g.mem_used || 0)} GiB used`} />
+      <${Stat} k="GPU busy" v=${(g.busy ?? "–") + "%"} sub=${`${GiB(g.mem_used || 0)} GiB used · whole chip ${g.power ?? power?.watts ?? "–"} W`} />
     </div>
+    <${CrashPanel} S=${S} />
     <div class="duo"><div class="col">
       <${Panel} id="h-temp" span=${6} title="Temperatures" icon="thermometer">
         <div class="rows">${temps.map(t => { const max = t.crit || 100; const pct = t.temp / max * 100;

@@ -16,7 +16,7 @@ Modules depend only on modules above them in this list, except where a function 
 | Machine | `system`, `services`, `tailscale`, `tuning` | Readings from /proc and /sys; systemd units and containers; Tailscale; Strix Halo checks |
 | AI services | `llm`, `comfy` | llama.cpp router (models, memory check, live requests); ComfyUI (jobs, queue, workflows) |
 | Combined | `modes`, `status`, `metrics` | One-step modes; the status snapshot, alerts and the background sampler; Prometheus output |
-| Features | `admin`, `ops`, `health`, `studio`, `doctor`, `release` | Models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check |
+| Features | `blackbox`, `admin`, `ops`, `health`, `studio`, `doctor`, `release` | Readings before a sudden stop and crash reports; models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check |
 | Entry points | `actions`, `server`, `cli` | The action table and API reference; the HTTP server; the command line |
 
 Conventions:
@@ -54,6 +54,7 @@ Conventions:
 | `usage.json` | tokens, jobs and energy per day |
 | `settings.json`, `schedule.json`, `notify.json` | what you change on the dashboard (`notify.json` holds the private alert topic) |
 | `tokens.json`, `webhooks.json` | API token hashes; webhook addresses (private files) |
+| `blackbox/` | an hour of readings per run (last 6 runs), and a report for each sudden stop |
 | `backups/` | the newest 14 saved settings backups |
 | `downloads.json` | downloads, so interrupted ones resume after a restart |
 | `templates.json`, `media-meta.json`, `thumbs/` | Create templates; Gallery metadata and previews |

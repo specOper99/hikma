@@ -8,7 +8,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import access, actions, admin, events, health, llm, metrics, ops, services, status, studio, tailscale
+from . import access, actions, admin, blackbox, events, health, llm, metrics, ops, services, status, studio, tailscale
 from .config import DASH_PORT, DATA, HERE, OUTPUTS, TAILSCALE
 from .util import HikmaError
 
@@ -306,6 +306,7 @@ def serve(port=DASH_PORT):
     ops.start_scheduler()
     studio.start()
     admin.start()
+    blackbox.start()
     tailscale.tailscale_info()
     DATA.mkdir(parents=True, exist_ok=True)
     events.trim_events()

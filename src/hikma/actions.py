@@ -3,6 +3,7 @@
 from . import (
     access,
     admin,
+    blackbox,
     comfy,
     doctor,
     health,
@@ -38,7 +39,7 @@ ACTIONS = {
 
 ACTIONS.update({**admin.ACTIONS, **ops.ACTIONS, **health.ACTIONS, **studio.ACTIONS, **access.ACTIONS, **webhooks.ACTIONS})
 GET_ROUTES = {"/api/planner": lambda p: llm.planner()}
-for _m in (admin, ops, health, studio, access, webhooks, doctor, release):
+for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox):
     GET_ROUTES.update(_m.GET)
 
 
@@ -87,6 +88,7 @@ API_HELP = {
     "POST /api/updates-check": {},
     "POST /api/updates-install": {},
     "POST /api/reboot": {"confirm": "restart"},
+    "GET /api/crashes": "sudden stops: likely cause, last readings and last log lines of each",
     "GET /api/planner": "memory each chat model needs at each context length, and whether it fits",
     "GET /api/doctor": "setup check: what is installed, what is missing and how to fix it",
     "GET /api/release": "this version and the newest one on GitHub (checked at most once a day)",

@@ -34,6 +34,7 @@
   hikma tasks [cancel <id>]             downloads and updates running in the background
   hikma updates [check|install]         system package updates
   hikma doctor                          is everything set up? shows what's missing and how to fix it
+  hikma crashes                         sudden stops: when, the likely cause, and the last readings
   hikma backup                          save Hikma's settings in the data folder (newest 14 kept)
   hikma cleanup <docker|journal|comfy-temp|staging>
   hikma reboot                          restart the computer (refused while a job or update runs)
@@ -48,7 +49,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from . import admin, comfy, doctor, events, llm, modes, notify, server, services, settings, status, system, tailscale
+from . import admin, blackbox, comfy, doctor, events, llm, modes, notify, server, services, settings, status, system, tailscale
 from .config import DASH_PORT, DASH_UNIT, SERVICES
 from .util import HikmaError, http, human_bytes
 
@@ -318,6 +319,14 @@ def main(argv):
             t = rep["summary"]
             print(f"\n{t['ok']} ready, {t['missing']} missing, {t['optional']} optional")
             return 1 if t["missing"] else 0
+        elif cmd == "crashes":
+            c = blackbox.crashes()
+            for r in c["reports"]:
+                x = r["last"]
+                print(f"{datetime.fromtimestamp(r['ended']):%b %d %H:%M:%S}  {r['verdict']['title']}  (kernel {r['kernel']})")
+                if x:
+                    print(f"    last reading: GPU {x['gpu']}% {x['gpu_c']}°C {x['watts']} W, {x['free_gib']} GiB free")
+            print(c["pattern"] or ("No sudden stops." if not c["reports"] else ""))
         elif cmd == "backup":
             print(dash_post("backup-now", {}))
         elif cmd == "cleanup":

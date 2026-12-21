@@ -137,7 +137,7 @@ export function App() {
         ${a.action === "video" && html`<button class="btn sm" onClick=${() => act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"))}>Video mode</button>`}
         ${a.service && html`<button class="btn sm" onClick=${() => setLogs(a.service)}>Logs</button>`}</div>`)}</div>`}
       ${PAGE_VIEWS[view]
-        ? html`<${PAGE_VIEWS[view]} S=${S} ui=${ui} />` : html`<div class="grid">${layout(prefs.panels.filter(p => p.show)).map(block => {
+        ? html`<${PAGE_VIEWS[view]} S=${S} ui=${ui} />` : html`<h1 class="sr">Overview</h1><div class="grid">${layout(prefs.panels.filter(p => p.show)).map(block => {
         const one = (p) => { const C = panels[p.id]; return html`<${C} key=${p.id} S=${S} H=${H} ui=${ui} prefs=${prefs} span=${p.span} stamp=${stamp} />`; };
         return block.duo ? html`<div class="duo" key=${block.key}>${[0, 1].map(c => html`<div class="col">${block.duo.filter((_, i) => i % 2 === c).map(one)}</div>`)}</div>` : one(block);
       })}</div>`}

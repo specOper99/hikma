@@ -210,13 +210,17 @@ _since = {}  # alert key -> when it started, for ALERT_HOLD
 ALERT_HOLD = 30  # seconds an alert must last before it is logged and pushed  # alert key -> last time it was active
 
 
+LATEST = None  # the sampler's newest snapshot, for the black box
+
+
 def sampler():
+    global LATEST
     prev = None
     tick = 0
     load_history()
     while True:
         try:
-            cur = status(full=False)
+            cur = LATEST = status(full=False)
             if prev is None and cur["comfy"].get("job_id"):
                 comfy._job.update(id=cur["comfy"]["job_id"], start=time.time())
             detect_changes(prev, cur)
