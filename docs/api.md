@@ -61,7 +61,9 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/comfy-cancel` | operator | `{"id": "<job id, or 'current' for the running job>"}` |
 | `/api/comfy-clear` | operator | none |
 | `/api/comfy-rerun` | operator | `{"id": "<finished job id>", "new_seed": true}` |
-| `/api/settings` | admin | `{"default_model": "qwen4"}` |
+| `/api/settings` | admin | `{"default_model": "qwen4", "recovery": {"restore": true, "rerun": false, "_": "after a sudden stop: load the same model, start cut-off jobs"}, "ups_minutes": 3}` |
+| `/api/jobs-rerun` | operator | `{"ids": ["<optional: only these cut-off jobs>"], "_": "queue jobs a sudden stop cut off"}` |
+| `/api/jobs-dismiss` | operator | none |
 | `/api/download` | admin | `{"repo": "owner/name", "files": ["path/in/repo.gguf"], "target": "chat \| comfy:<folder>", "folder": "<subfolder for chat models>", "preset": {"id": "newmodel", "ctx": 65536}}` |
 | `/api/task-cancel` | operator | `{"id": "<task id>"}` |
 | `/api/task-clear` | admin | none |

@@ -14,11 +14,12 @@ passed to a shell. Paths can be changed in /etc/hikma/root.toml, which only root
   apt-upgrade                         install updates (apt-get upgrade; never removes packages)
   journal-vacuum                      shrink the system journal to 1 GB
   reboot                              restart the computer
+  poweroff                            shut the computer down (used when a UPS battery is almost empty)
 """
 import os, pwd, re, stat, subprocess, sys, time, tomllib
 from pathlib import Path
 
-VERSION = "2"
+VERSION = "3"
 
 
 def _settings():
@@ -239,6 +240,9 @@ def main():
     elif cmd == "reboot" and not args:
         subprocess.Popen(["systemctl", "reboot"])
         print("rebooting")
+    elif cmd == "poweroff" and not args:
+        subprocess.Popen(["systemctl", "poweroff"])
+        print("shutting down")
     else:
         die(__doc__)
 

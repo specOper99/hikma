@@ -16,7 +16,7 @@ Modules depend only on modules above them in this list, except where a function 
 | Machine | `system`, `services`, `tailscale`, `tuning` | Readings from /proc and /sys; systemd units and containers; Tailscale; Strix Halo checks |
 | AI services | `llm`, `comfy` | llama.cpp router (models, memory check, live requests); ComfyUI (jobs, queue, workflows) |
 | Combined | `modes`, `status`, `metrics` | One-step modes; the status snapshot, alerts and the background sampler; Prometheus output |
-| Features | `blackbox`, `admin`, `ops`, `health`, `studio`, `doctor`, `release` | Readings before a sudden stop and crash reports; models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check |
+| Features | `blackbox`, `recovery`, `ups`, `admin`, `ops`, `health`, `studio`, `doctor`, `release` | Readings before a sudden stop, crash reports and the power-cut test; what was running, and putting it back after a stop; battery backup; models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check |
 | Entry points | `actions`, `server`, `cli` | The action table and API reference; the HTTP server; the command line |
 
 Conventions:
@@ -40,6 +40,11 @@ Conventions:
 - `js/lib.js` (helpers, preferences, constants) → `js/components.js` (shared pieces) → `js/overview.js`
   (Overview panels) and `js/pages/*.js` (one file per group of pages) → `js/app.js` (routing, header, sidebar).
 - One class name belongs to one feature: `scripts/check-css.mjs` fails when a class is defined twice.
+- **Components are written in English.** `js/i18n.js` translates text and a few attributes as they reach the page,
+  from one file per language in `js/i18n/`. Keys are the English text; numbers are `{0}`, `{1}`…, names `{a}`, `{b}`….
+  Put `translate="no"` on anything that shows a name, a prompt or a log line. `scripts/check-i18n.mjs` checks the files.
+- **Layout uses start and end, never left and right** (`margin-inline-start`, `inset-inline-end`, `text-align: start`),
+  so right-to-left languages mirror without extra rules.
 - Styles are in `css/app.css`, organised by area; colours and sizes are CSS custom properties, so the three
   looks (instrument, paper, terminal) and light/dark are only token changes.
 - The page runs under a strict Content Security Policy: no inline scripts, no third-party hosts.
@@ -54,7 +59,7 @@ Conventions:
 | `usage.json` | tokens, jobs and energy per day |
 | `settings.json`, `schedule.json`, `notify.json` | what you change on the dashboard (`notify.json` holds the private alert topic) |
 | `tokens.json`, `webhooks.json` | API token hashes; webhook addresses (private files) |
-| `blackbox/` | an hour of readings per run (last 6 runs), and a report for each sudden stop |
+| `blackbox/` | an hour of readings per run (last 6 runs); a report for each sudden stop; `starts.json` (how long the network took at each start); `state.json` (the loaded model and the queued jobs, for recovery) |
 | `backups/` | the newest 14 saved settings backups |
 | `downloads.json` | downloads, so interrupted ones resume after a restart |
 | `templates.json`, `media-meta.json`, `thumbs/` | Create templates; Gallery metadata and previews |

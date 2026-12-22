@@ -5,7 +5,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
+- Arabic interface with a right-to-left layout. Customize → Language; "Automatic" follows the browser. Other
+  languages need one file (see CONTRIBUTING).
+- Power cuts are recognised by themselves: after a cut the router restarts too, so the network comes back much later
+  than after a normal start. A stop with that sign is reported as a power cut, not as a fault of the computer.
+- After a sudden stop the chat model that was loaded is loaded again, and jobs that were cut off can be run again
+  with one press (or automatically, if you turn that on). One phone alert says what happened and what was restored.
+  Hardware → Power cuts, and `hikma cut-off`.
+- Battery backup (UPS) through NUT or apcupsd: charge and time left on the dashboard, an alert when the power goes
+  out and when it is back, and a clean shutdown before the battery is empty. Not yet tried on a real UPS.
 - Black box: a reading is saved to disk every 3 seconds, so the moments before a sudden stop are never lost.
 - Sudden stops, on the Hardware page and as `hikma crashes`: the likely cause of each one, from the reset reason the
   AMD kernel logs, the last readings and the last log lines, and what several stops have in common.
@@ -13,6 +24,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 - Text contrast meets WCAG AA (4.5:1) in every look, light and dark.
 - The phone alert after a sudden stop names the likely cause.
+- The layout uses start/end instead of left/right throughout, so it mirrors for right-to-left languages.
+- The root helper is version 3 (adds `poweroff` for the UPS shutdown). Run `sudo bash root/install.sh` again.
+
+### Fixed
+- Downloads that were running when the service restarted were not saved, so they did not resume (since 0.2.0).
+- A model's vision file (mmproj) was only recognised when its name began with "mmproj", so some models were added
+  without it.
 
 ## [0.2.0] - 2026-12-22
 

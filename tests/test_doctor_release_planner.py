@@ -57,3 +57,12 @@ def test_saved_backups_are_private_rotated_and_safe_to_fetch(tmp_path, monkeypat
     assert f.stat().st_mode & 0o077 == 0
     assert json.loads(f.read_text())["files"]["settings.json"] == {"default_model": "small"}
     assert health.backup_file("../settings.json") is None
+
+
+def test_an_old_root_helper_and_a_missing_ups_are_optional_not_errors():
+    old = doctor.check_helper("/usr/local/sbin/x-root", True, "x-root 1")
+    assert old["ok"] is None and "version 1" in old["detail"] and old["fix"] == "sudo bash root/install.sh"
+    assert doctor.check_helper("/p", True, f"hikma-root {doctor.HELPER_VERSION}")["ok"] is True
+    assert doctor.check_helper("/p", False, "")["ok"] is None
+    assert doctor.check_ups(None)["ok"] is None
+    assert "82%" in doctor.check_ups({"name": "UPS", "status": "online", "charge": 82.0, "runtime": 600})["detail"]

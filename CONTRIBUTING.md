@@ -14,7 +14,7 @@ code are all welcome.
 git clone <your fork> && cd hikma
 python3 -m pytest                      # needs only pytest
 ruff check src tests scripts && ruff format --check src tests scripts
-node scripts/check-imports.mjs && node scripts/check-css.mjs
+node scripts/check-imports.mjs && node scripts/check-css.mjs && node scripts/check-i18n.mjs
 HIKMA_CONFIG=hikma.example.toml bin/hikma serve   # run from the checkout
 ```
 
@@ -33,6 +33,20 @@ front end has no build step. If something truly needs a library, raise it in an 
 - **New actions and routes** go in `API_HELP`, then run `python3 scripts/make-api-docs.py`. Tests fail if the API
   reference or the example config is out of date.
 - Update `CHANGELOG.md` under "Unreleased".
+
+## Translations
+
+The interface is written in English and translated in the browser (`src/hikma/static/js/i18n.js`). To add a language:
+
+1. Copy `src/hikma/static/js/i18n/ar.js` to `<code>.js` and translate the right-hand side of every line.
+2. Add the language to `LANGS` in `i18n.js` (its own name, and `rtl` or `ltr`).
+3. Run `node scripts/check-i18n.mjs`.
+
+To improve one: the key is the English text exactly as the page shows it. A number is written `{0}`, `{1}`… and a
+changing name `{a}`, `{b}`…, and the same placeholders must be in the translation. `python3 scripts/i18n-keys.py ar`
+lists phrases in the code that the Arabic file lacks; `hikmaUntranslated()` in the browser console lists what the pages
+you visited showed without a translation. When you add words to a page, add them to `ar.js` too if you can; untranslated
+phrases simply stay English.
 
 ## Commit messages
 

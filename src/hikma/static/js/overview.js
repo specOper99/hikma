@@ -1,7 +1,7 @@
 /* Hikma dashboard · overview.js */
 import { html, useState, useEffect, useRef, useMemo } from "./preact.js";
 import { Panel, Toggle, chip } from "./components.js";
-import { EV, GB, GiB, I, METRICS, ago, api, cap, clock, dur, fmtN, hasService, liveModel, mname, modeConfirm, modesFor, now, rgb, svcState, upFor } from "./lib.js";
+import { ago, api, cap, clock, dur, EV, fmtN, GB, GiB, hasService, I, liveModel, loc, METRICS, mname, modeConfirm, modesFor, now, rgb, svcState, upFor } from "./lib.js";
 
 /* ---------------- console (hero) ---------------- */
 export function Console({ S, ui, span }) {
@@ -205,7 +205,7 @@ export function VideoSide({ S, ui }) {
           <span class="grow"></span><span class="num big2">${p ? Math.round(p.step / p.total * 100) : 0}<small>%</small></span></div>
         <div class="track"><i style=${{ width: (p ? p.step / p.total * 100 : 2) + "%" }}></i></div>
         <div class="steps-line"><span>${p ? `step ${p.step}/${p.total}` : "loading models…"}${c.elapsed ? ` · ${dur(c.elapsed)} so far` : ""}</span><span>${p && p.eta != null ? `~${dur(p.eta)} left` : ""}</span></div>
-        ${run.prompt && html`<p class="prompt" title=${run.prompt}>${run.prompt}</p>`}
+        ${run.prompt && html`<p class="prompt" translate="no" dir="auto" title=${run.prompt}>${run.prompt}</p>`}
         <div class="chips">
           ${chip("dices", run.seed, "Seed")}${chip("layers", run.steps && `${run.steps} steps`)}${chip("maximize-2", run.size)}${chip("film", run.frames && `${run.frames} frames`)}
           ${run.loras.map(l => chip("wand-sparkles", l.length > 28 ? l.slice(0, 26) + "…" : l, "LoRA: " + l))}
@@ -299,7 +299,7 @@ export function Activity({ S, span }) {
   return html`<${Panel} id="activity" span=${span} title="Activity" icon="history" acts=${evs.length ? html`<span class="tag">${evs.length} recent</span>` : null}>
     ${evs.length ? html`<div class="feed">${evs.map(e => {
       const [cls, icon] = EV[e.kind] || ["", "info"];
-      return html`<div class="ev" key=${e.t + e.text}><time datetime=${new Date(e.t * 1000).toISOString()} title=${new Date(e.t * 1000).toLocaleString()}>${now() - e.t > 86400 ? ago(e.t) : clock(e.t)}</time>
+      return html`<div class="ev" key=${e.t + e.text}><time datetime=${new Date(e.t * 1000).toISOString()} title=${new Date(e.t * 1000).toLocaleString(loc())}>${now() - e.t > 86400 ? ago(e.t) : clock(e.t)}</time>
         <svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=8#" + icon} /></svg>
         <div>${e.text}<small>${e.source === "detected" ? "noticed by the dashboard" : e.source}</small></div></div>`;
     })}</div>` : html`<div class="empty">Nothing yet. Actions and jobs will show up here.</div>`}

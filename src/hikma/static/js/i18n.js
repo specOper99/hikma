@@ -1,0 +1,104 @@
+/* Hikma dashboard · i18n.js: other languages, without touching the components.
+
+   English is the source. A language is one file in ./i18n/ that maps English phrases to translations. Text and a few
+   attributes are replaced as they reach the page, so a page written in English needs no changes to be translated.
+
+   Keys are the English text, trimmed. Numbers are written {0}, {1}… in the order they appear ("{0} min ago").
+   Other changing parts, such as names, are written {a}, {b}… ("Unload {a}?").
+   Mark what must never be translated (names, prompts, log lines) with translate="no". */
+
+export const LANGS = { en: { name: "English", dir: "ltr" }, ar: { name: "العربية", dir: "rtl" } };
+const ATTRS = ["title", "placeholder", "aria-label", "alt"];
+const SKIP = 'script, style, pre, code, textarea, [translate="no"]';
+const NUM = /\d+(?:[.,:]\d+)*/g, NUM_SRC = "(\\d+(?:[.,:]\\d+)*)";
+
+let strings = null, patterns = [], current = "en", where;
+const cache = new Map(), doneText = new WeakMap(), doneAttr = new WeakMap(), missing = new Set();
+
+/* "auto" follows the browser; anything unknown falls back to English */
+export const pickLang = (pref, browser = navigator.languages || []) =>
+  LANGS[pref] ? pref : (browser.map(l => l.toLowerCase().split("-")[0]).find(l => LANGS[l]) || "en");
+export const lang = () => current;
+/* for dates: the chosen language with Western digits, or the browser's own format in English */
+export const locale = () => where;
+
+/* A key with a named part becomes a pattern. `fixed` is its longest run of plain text: a cheap first test, and the
+   more of it a pattern has, the earlier it is tried, so "Stop sharing {a}?" wins over "Stop {a}?". */
+function compile(key, out) {
+  const names = [];
+  const src = key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, (_, n) => { names.push(n); return /^\d+$/.test(n) ? NUM_SRC : "(.+?)"; });
+  const plain = key.split(/\{\w+\}/);
+  return { re: new RegExp("^" + src + "$", "s"), names, out, fixed: plain.reduce((a, b) => b.length > a.length ? b : a, ""), weight: plain.join("").length };
+}
+export function load(dict) {
+  strings = dict; cache.clear(); missing.clear();
+  patterns = Object.entries(dict).filter(([k]) => /\{[a-z]\w*\}/.test(k)).map(([k, v]) => compile(k, v)).sort((a, b) => b.weight - a.weight);
+}
+
+function lookup(core) {
+  if (strings[core] != null) return strings[core];
+  const nums = [];
+  const key = core.replace(NUM, (m) => `{${nums.push(m) - 1}}`);
+  if (nums.length && strings[key] != null) return strings[key].replace(/\{(\d+)\}/g, (_, i) => nums[i] ?? "");
+  for (const { re, names, out, fixed } of patterns) {
+    const m = core.includes(fixed) && re.exec(core);
+    if (m) return out.replace(/\{(\w+)\}/g, (_, n) => { const v = m[names.indexOf(n) + 1] ?? ""; return /^\d+$/.test(n) ? v : tr(v); });
+  }
+  if (missing.size < 3000 && core.length < 300) missing.add(key);
+  return null;
+}
+
+/* one string; leading and trailing spaces are kept, text without Latin letters is left alone */
+export function tr(s) {
+  if (!strings || typeof s !== "string") return s;
+  const core = s.trim();
+  if (!core || !/[A-Za-z]/.test(core)) return s;
+  let out = cache.get(core);
+  if (out === undefined) { if (cache.size > 6000) cache.clear(); cache.set(core, out = lookup(core)); }
+  return out == null ? s : s.replace(core, () => out);
+}
+
+function text(n) {
+  const v = n.data;
+  if (doneText.get(n) === v) return;
+  if (!n.parentElement || n.parentElement.closest(SKIP)) return;
+  const t = tr(v);
+  doneText.set(n, t);
+  if (t !== v) n.data = t;
+}
+function attr(el, name, v) {
+  const memo = doneAttr.get(el) || {};
+  if (memo[name] === v) return;
+  const t = tr(v);
+  memo[name] = t; doneAttr.set(el, memo);
+  if (t !== v) el.setAttribute(name, t);
+}
+function attrs(el) { for (const a of ATTRS) { const v = el.getAttribute(a); if (v) attr(el, a, v); } }
+function walk(root) {
+  if (root.nodeType === 3) return text(root);
+  if (root.nodeType !== 1 || root.closest(SKIP)) return;
+  attrs(root);
+  const w = document.createTreeWalker(root, 5, { acceptNode: (n) => n.nodeType === 1 && n.matches(SKIP) ? 2 : 1 });  // 5: elements and text; 2: skip the subtree
+  for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? text(n) : attrs(n);
+}
+
+/* Call once, before the first render. Components keep rendering English; the page shows the translation. */
+export async function initLang(pref) {
+  current = pickLang(pref);
+  const root = document.documentElement;
+  root.lang = current; root.dir = LANGS[current].dir;
+  if (current === "en") return current;
+  try { load((await import(`./i18n/${current}.js`)).default); }
+  catch (e) { console.error("Hikma: could not load the language file", e); root.lang = current = "en"; root.dir = "ltr"; return current; }
+  where = ((navigator.languages || []).find(l => l.toLowerCase().startsWith(current)) || current) + "-u-nu-latn";
+  walk(document.body);
+  new MutationObserver((list) => {
+    for (const m of list) {
+      if (m.type === "characterData") text(m.target);
+      else if (m.type === "attributes") { const v = m.target.getAttribute(m.attributeName); if (v && !m.target.closest(SKIP)) attr(m.target, m.attributeName, v); }
+      else for (const n of m.addedNodes) walk(n);
+    }
+  }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  window.hikmaUntranslated = () => [...missing].sort();  // for translators: what the pages showed that the file lacks
+  return current;
+}

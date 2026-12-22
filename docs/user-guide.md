@@ -48,6 +48,40 @@ uptime, muting, alerts to other apps, and backups.
 **Stats, Processes, Hardware, Logs, Activity.** Usage and energy per day; programs, containers and open ports;
 temperatures and disks; searchable logs; and who changed what.
 
+## Sudden stops and power cuts
+
+A black box saves a reading every 3 seconds. When the computer stops without shutting down, Hardware → *Sudden stops*
+(or `hikma crashes`) shows each stop with its likely cause and the minutes before it.
+
+Hikma can tell a power cut from a fault without extra hardware. After a power cut the router restarts as well, so the
+network returns much later than after a normal start. Hikma measures that at every start and compares it with your
+usual starts; it needs two normal starts before it can say.
+
+After a sudden stop, Hikma puts things back (Hardware → *Power cuts*):
+
+- **The chat model** that was loaded is loaded again. If nothing was loaded, the model that the chat server loads by
+  itself is unloaded, so the memory is as you left it. On by default.
+- **Jobs that were cut off** are listed in a banner with *Run again* (same settings and seed) and *Dismiss*; on the
+  command line `hikma cut-off`, `hikma cut-off run`, `hikma cut-off dismiss`. Turn on *Start cut-off jobs again without
+  asking* to have them start by themselves after a power cut. A job never starts by itself twice, so one that makes
+  the computer stop cannot loop.
+- **One alert** on your phone says what happened and what was restored.
+
+Nothing is restored when the computer has been running for more than 15 minutes before Hikma starts.
+
+### Battery backup (UPS)
+
+With a UPS connected by USB and [NUT](https://networkupstools.org/) or apcupsd set up (see [Setup](setup.md)), Hikma
+shows the charge and the time left, alerts you when the power goes out and when it returns, and shuts the computer down
+cleanly when the UPS reports a low battery or fewer minutes are left than you chose (3 by default; *Never* turns it
+off). Put the router on the UPS too, or you will not get the alert.
+
+## Language
+
+Customize (the sliders button) → *Language*: English, العربية, or Automatic, which follows the browser. Arabic turns the
+whole layout right-to-left. Names, prompts, chat messages and log lines stay as they are. Some server messages,
+such as older Activity entries, stay in English. The choice is kept per browser.
+
 ## Alerts
 
 - **Phone:** the *Phone alerts* panel on the Overview walks you through the ntfy app.

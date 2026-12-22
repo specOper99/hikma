@@ -101,6 +101,23 @@ sudo bash root/install.sh       # optional: model installs, updates, restarts
 Edit `~/.config/hikma/config.toml` if your paths, ports or service names differ, then
 `systemctl --user restart hikma`. Every key is explained in [the example config](../hikma.example.toml).
 
+### Battery backup (optional)
+
+A UPS with a USB cable lets Hikma shut the computer down cleanly in a power cut. Hikma reads it through
+[NUT](https://networkupstools.org/) (`upsc`) or apcupsd (`apcaccess`), whichever is installed. For NUT:
+
+```bash
+sudo apt install nut
+sudo nut-scanner -U             # prints the [name] and driver lines for your UPS
+```
+
+Put those lines in `/etc/nut/ups.conf`, set `MODE=standalone` in `/etc/nut/nut.conf`, restart the NUT services
+(`sudo systemctl restart nut-driver.target nut-server`) and check that `upsc -l` lists the UPS. `hikma doctor` then
+shows its charge. The shutdown goes through the root helper (`sudo bash root/install.sh`). Choose how many minutes of
+battery to keep under Hardware → *Power cuts*.
+
+This part has unit tests but has not been tried on a real UPS yet. Test it once: pull the plug and watch the dashboard.
+
 ## 6. Your other devices
 
 Install [Tailscale](https://tailscale.com/download) on the server and on your phone or laptop, then:

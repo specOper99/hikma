@@ -39,6 +39,8 @@ OPERATOR_ACTIONS = {
     "comfy-cancel",
     "comfy-clear",
     "comfy-rerun",
+    "jobs-rerun",
+    "jobs-dismiss",
     "create",
     "comfy-upload",
     "template",

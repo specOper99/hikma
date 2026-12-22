@@ -87,3 +87,58 @@ def test_readings_from_the_chart_history():
 def test_power_advice_asks_about_a_power_cut_before_blaming_the_supply():
     advice = bb.verdict([], True, None)["advice"]
     assert advice.index("lights or the router") < advice.index("UPS") < advice.index("power supply")
+
+
+def test_the_router_address_is_read_from_the_routing_table():
+    table = (
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "wlan0\t0000A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\n"
+        "wlan0\t00000000\t0100A8C0\t0003\t0\t0\t600\t00000000\n"
+    )
+    assert bb.gateway(table) == "192.168.0.1"
+    assert bb.gateway("Iface\tDestination\n") is None
+
+
+@pytest.mark.parametrize(
+    "entry,usual,want",
+    [
+        ({"net": 75}, [14, 16, 15], "cut"),  # the router was starting too
+        ({"net": None}, [14, 16, 15], "cut"),  # it never came back in time
+        ({"net": 17}, [14, 16, 15], "alone"),
+        ({"net": 30}, [14, 16, 15], None),  # in between: say nothing
+        ({"net": 75}, [14], None),  # too few normal starts to compare with
+        (None, [14, 16, 15], None),
+    ],
+)
+def test_a_late_network_points_to_a_power_cut(entry, usual, want):
+    assert bb.power_evidence(entry, usual) == want
+
+
+def test_evidence_changes_the_verdict_and_the_pattern():
+    cut, alone = bb.verdict([], True, None, "cut"), bb.verdict([], True, None, "alone")
+    assert cut["cause"] == "cut" and "UPS" in cut["advice"]
+    assert alone["cause"] == "power" and "power supply" in alone["advice"]
+    assert bb.verdict([], True, {"free_gib": 50, "ups": "battery"})["title"] == "Power cut: the UPS battery ran out"
+    assert bb.verdict(["hardware watchdog timer expired"], True, None, "cut")["cause"] == "freeze", "a logged reason wins"
+    p = bb.pattern([_rep("cut"), _rep("cut"), _rep()], 9)
+    assert "loss of power" in p and "After 2 of them the network was down too" in p
+
+
+def test_an_old_report_gets_a_fresh_verdict_and_the_network_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(bb, "DATA", tmp_path)
+    keep = bb._saved("b1")
+    keep.parent.mkdir(parents=True)
+    old = {"id": "b1", "reasons": [], "last": None, "samples": [{"t": 1}], "kernel": "7.3", "verdict": {"cause": "power", "advice": "old"}}
+    keep.write_text(json.dumps(old))
+    r = bb._report({"id": "b1"}, {"id": "b2"}, {"b2": {"net": 80, "t": 5}}, [15, 16])
+    assert r["verdict"]["cause"] == "cut" and r["verdict"]["advice"] != "old"
+    saved = json.loads(keep.read_text())
+    assert saved["net"] == {"net": 80, "t": 5} and "verdict" not in saved
+    r = bb._report({"id": "b1"}, {"id": "b2"}, {"b2": {"net": None, "pending": True}}, [15, 16])
+    assert r["net"]["net"] == 80, "what was measured is not replaced by a guess"
+
+
+def test_the_ups_state_is_recorded():
+    m = {"ram": {"total": GIB, "used": 0}}
+    assert bb.reading(m, {"ups": {"status": "battery"}}, "", 5)["ups"] == "battery"
+    assert "ups" not in bb.reading(m, {"ups": None}, "", 5)

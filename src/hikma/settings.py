@@ -30,9 +30,39 @@ def settings_set(body, source="hikma"):
             raise HikmaError(f"unknown model; choose one of: {', '.join(sorted(known))}")
         cur["default_model"] = body["default_model"]
         events.log_event("action", f"Chat mode now loads {llm.model_label(cur['default_model'])}", source)
+    if "recovery" in body:
+        rec = recovery()
+        for k in ("restore", "rerun"):
+            if k in body["recovery"]:
+                rec[k] = bool(body["recovery"][k])
+        cur["recovery"] = rec
+        events.log_event(
+            "action",
+            f"After a sudden stop: {'restore the chat model' if rec['restore'] else 'restore nothing'}, "
+            f"{'start cut-off jobs again' if rec['rerun'] else 'ask before running jobs again'}",
+            source,
+        )
+    if "ups_minutes" in body:
+        minutes = int(body["ups_minutes"])
+        if not 0 <= minutes <= 60:
+            raise HikmaError("ups_minutes must be 0 (never shut down) to 60")
+        cur["ups_minutes"] = minutes
+        events.log_event(
+            "action", f"On UPS battery: shut down when {minutes} min are left" if minutes else "On UPS battery: never shut down", source
+        )
     DATA.mkdir(parents=True, exist_ok=True)
     SETTINGS_FILE.write_text(json.dumps(cur, indent=1))
     return "Saved"
+
+
+def recovery() -> dict:
+    """After a sudden stop: load the same chat model again (restore), and start cut-off jobs again without asking (rerun)."""
+    return {"restore": True, "rerun": False, **(settings().get("recovery") or {})}
+
+
+def ups_minutes() -> int:
+    """On UPS battery, shut down when this many minutes of running time are left. 0: never."""
+    return int(settings().get("ups_minutes", 3))
 
 
 ALERT_DEFAULTS = {"gpu_mem": 90, "gpu_temp": 90, "cpu_temp": 95, "disk": 90, "ram_free_gib": 8}

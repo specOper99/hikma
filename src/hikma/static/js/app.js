@@ -1,6 +1,7 @@
 /* Hikma dashboard · app.js */
 import { html, render, useState, useEffect, useRef, useMemo, useCallback } from "./preact.js";
 import { buildActions } from "./actions.js";
+import { initLang } from "./i18n.js";
 import { Confirm, Logs, Mark, Media, Modal, layout } from "./components.js";
 import { I, PAGES, api, applyLook, cap, loadPrefs, modeConfirm, now, pagesFor, savePrefs } from "./lib.js";
 import { Activity, Alerts, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
@@ -9,6 +10,7 @@ import { ActivityPage, HealthPage } from "./pages/health.js";
 import { HardwarePage, LogsPage, ProcessesPage, SchedulePage } from "./pages/ops.js";
 import { ChatPage, CreatePage, GalleryPage, StatsPage, Viewer } from "./pages/studio.js";
 import { Palette, Sheet } from "./palette.js";
+import { CutOff } from "./pages/power.js";
 import { Bell, GO_KEYS, Shortcuts } from "./shell.js";
 
 export const PAGE_VIEWS = { models: ModelsPage, system: SystemPage, processes: ProcessesPage, hardware: HardwarePage, logs: LogsPage, schedule: SchedulePage,
@@ -136,6 +138,7 @@ export function App() {
         ${a.key && html`<button class="btn sm ghost" title="No phone alerts for this for 4 hours" onClick=${() => act("mute", "mute", { key: a.key, hours: 4 })}><${I} n="bell-off" />Mute 4 h</button>`}
         ${a.action === "video" && html`<button class="btn sm" onClick=${() => act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"))}>Video mode</button>`}
         ${a.service && html`<button class="btn sm" onClick=${() => setLogs(a.service)}>Logs</button>`}</div>`)}</div>`}
+      <${CutOff} S=${S} ui=${ui} />
       ${PAGE_VIEWS[view]
         ? html`<${PAGE_VIEWS[view]} S=${S} ui=${ui} />` : html`<h1 class="sr">Overview</h1><div class="grid">${layout(prefs.panels.filter(p => p.show)).map(block => {
         const one = (p) => { const C = panels[p.id]; return html`<${C} key=${p.id} S=${S} H=${H} ui=${ui} prefs=${prefs} span=${p.span} stamp=${stamp} />`; };
@@ -159,4 +162,5 @@ export function App() {
 }
 
 applyLook(loadPrefs());
+await initLang(loadPrefs().lang);
 render(html`<${App} />`, document.getElementById("app"));

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import statistics
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -40,7 +41,7 @@ def reading(m: dict, latest: dict | None, psi: str, now: float) -> dict:
     p = re.search(r"some avg10=([\d.]+)", psi or "")
     model = next((x.get("name") or x["id"] for x in s.get("models") or [] if x["status"] in ("loaded", "loading")), None)
     gib = lambda v: round(v / GIB, 1) if v is not None else None
-    return {
+    out = {
         "t": round(now, 1),
         "gpu": g.get("busy"),
         "gpu_c": g.get("temp"),
@@ -53,6 +54,9 @@ def reading(m: dict, latest: dict | None, psi: str, now: float) -> dict:
         "model": model,
         "job": bool((s.get("comfy") or {}).get("running")),
     }
+    if (s.get("ups") or {}).get("status"):
+        out["ups"] = s["ups"]["status"]
+    return out
 
 
 def trim(path: Path, keep: int = KEEP_LINES) -> None:
@@ -63,8 +67,16 @@ def trim(path: Path, keep: int = KEEP_LINES) -> None:
         tmp.replace(path)
 
 
+def boot_id() -> str:
+    return (read("/proc/sys/kernel/random/boot_id") or "unknown").replace("-", "")
+
+
+def uptime() -> float:
+    return float((read("/proc/uptime") or "0").split()[0])
+
+
 def _record() -> None:
-    boot = (read("/proc/sys/kernel/random/boot_id") or "unknown").replace("-", "")
+    boot = boot_id()
     folder().mkdir(parents=True, exist_ok=True)
     path = folder() / f"{boot}.jsonl"
     for old in sorted(folder().glob("*.jsonl"), key=lambda p: p.stat().st_mtime)[:-KEEP_RUNS]:
@@ -87,6 +99,71 @@ def _record() -> None:
 
 def start() -> None:
     threading.Thread(target=_record, daemon=True).start()
+    threading.Thread(target=_watch_network, args=(boot_id(),), daemon=True).start()
+
+
+# ---------- how long the network took to come back ----------
+# After a power cut the router has to start too, so the network returns much later than after a normal start.
+# After a fault in this machine alone, the router never went away.
+
+STARTS_KEEP = 40
+_net = {"watching": False}
+
+
+def starts() -> dict:
+    """For each recent start: seconds from power-on until the router answered (None: it never did)."""
+    try:
+        return json.loads((folder() / "starts.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def gateway(route_table: str) -> str | None:
+    """The router's address, from the kernel's routing table (/proc/net/route)."""
+    for line in route_table.splitlines()[1:]:
+        f = line.split()
+        if len(f) > 3 and f[1] == "00000000" and int(f[3], 16) & 2:
+            return ".".join(str(b) for b in reversed(bytes.fromhex(f[2])))
+    return None
+
+
+def _watch_network(boot: str) -> None:
+    if uptime() > 180 or boot in starts():
+        return  # the dashboard was restarted later: nothing to learn about the start itself
+    _net["watching"] = True
+    net = None
+    try:
+        while uptime() < 900:
+            gw = gateway(read("/proc/net/route") or "")
+            if gw and run(["ping", "-c", "1", "-W", "1", gw], timeout=5)[0] == 0:
+                net = round(uptime(), 1)
+                break
+            time.sleep(2)
+        known = {**starts(), boot: {"net": net, "t": round(time.time())}}
+        known = dict(sorted(known.items(), key=lambda kv: kv[1]["t"])[-STARTS_KEEP:])
+        folder().mkdir(parents=True, exist_ok=True)
+        tmp = folder() / "starts.tmp"
+        tmp.write_text(json.dumps(known))
+        tmp.replace(folder() / "starts.json")
+    finally:
+        _net["watching"] = False
+
+
+def wait_for_network(longest: float = 160) -> None:
+    """Give the router time to come back, so the report can say whether it had lost power too."""
+    end = time.time() + longest
+    while _net["watching"] and time.time() < end:
+        time.sleep(3)
+
+
+def power_evidence(entry: dict | None, usual: list[float]) -> str | None:
+    """ "cut": the network came back much later than usual, so the router lost power too. "alone": it was up as usual."""
+    if not entry or len(usual) < 2:
+        return None
+    base, net = statistics.median(usual), entry.get("net")
+    if net is None or net >= max(base * 2, base + 20):
+        return "cut"
+    return "alone" if net <= base + 10 else None
 
 
 # ---------- explaining ----------
@@ -102,7 +179,7 @@ def logs_reasons(release: str) -> bool:
     return bool(m) and (int(m.group(1)), int(m.group(2))) >= (6, 16)
 
 
-def verdict(reasons: list[str], can_tell: bool, last: dict | None) -> dict:
+def verdict(reasons: list[str], can_tell: bool, last: dict | None, evidence: str | None = None) -> dict:
     """The most likely cause, how sure that is, and what to do next."""
     text = " ".join(reasons).lower()
     if "thermal" in text:
@@ -140,6 +217,31 @@ def verdict(reasons: list[str], can_tell: bool, last: dict | None) -> dict:
             "sure": "possible",
             "advice": "Keep more memory free: the planner on the Models page shows what fits together.",
         }
+    if not reasons and can_tell and last and last.get("ups") in ("battery", "low"):
+        return {
+            "cause": "cut",
+            "title": "Power cut: the UPS battery ran out",
+            "sure": "likely",
+            "advice": "The power was out for longer than the battery lasts. Let Hikma shut the machine down before the "
+            "battery is empty (Hardware page), or use a larger UPS.",
+        }
+    if not reasons and can_tell and evidence == "cut":
+        return {
+            "cause": "cut",
+            "title": "Power cut: the network was down too",
+            "sure": "likely",
+            "advice": "After this stop the network took much longer than usual to come back, so the router lost power as "
+            "well. The machine is fine: put it and the router on a battery backup (UPS).",
+        }
+    if not reasons and can_tell and evidence == "alone":
+        return {
+            "cause": "power",
+            "title": "Lost power on its own",
+            "sure": "likely",
+            "advice": "The network was up as usual when it started again, so the router kept its power. Unless the router "
+            "is on a battery, the fault is at this machine: try another wall socket, check the cable, then suspect the "
+            "power supply.",
+        }
     if not reasons and can_tell:
         return {
             "cause": "power",
@@ -170,8 +272,11 @@ def pattern(reports: list[dict], starts: int) -> str | None:
         return None
     out = [f"{len(reports)} of the last {starts} runs stopped suddenly."]
     causes = {r["verdict"]["cause"] for r in reports}
-    if causes == {"power"}:
+    if causes <= {"power", "cut"}:
         out.append("None left a reset reason, so they all look like a loss of power rather than a software crash.")
+        cuts = sum(r["verdict"]["cause"] == "cut" for r in reports)
+        if cuts:
+            out.append(f"After {cuts} of them the network was down too, which points to power cuts and not to this machine.")
     kernels = {r["kernel"] for r in reports if r["kernel"]}
     if len(kernels) > 1:
         out.append(f"It happened on {len(kernels)} different kernels, so the kernel is unlikely to be the cause.")
@@ -220,13 +325,8 @@ def _saved(boot: str) -> Path:
 _cache: dict = {"t": 0.0, "v": None}
 
 
-def _report(b: dict, following: dict) -> dict:
-    """One stop. Finished reports are kept on disk: the logs and readings they are made from expire."""
-    keep = _saved(b["id"])
-    try:
-        return json.loads(keep.read_text())
-    except (OSError, ValueError):
-        pass
+def _facts(b: dict, following: dict) -> dict:
+    """What is known about one stop, gathered from the logs and the saved readings."""
     j = ["journalctl", "--no-pager", "-q"]
     _, after = run([*j, "-b", following["id"], "-k", "-o", "cat", "-g", "Previous system reset reason"], timeout=20)
     _, first = run([*j, "-b", b["id"], "-k", "-o", "cat", "-g", "^Linux version", "-n", "1"], timeout=20)
@@ -237,31 +337,54 @@ def _report(b: dict, following: dict) -> dict:
         list(status.HISTORY) or _history_file(), b["last"] - 600, following["first"] - 1, system.quick()["ram"]["total"]
     )
     last = samples[-1] if samples else None
-    reasons = reset_reasons(after or "")
-    out = {
+    return {
         "id": b["id"],
         "ended": max(b["last"], last["t"] if last else 0),
         "ran": b["last"] - b["first"],
         "off": following["first"] - max(b["last"], last["t"] if last else 0),
         "kernel": release(first),
-        "reasons": reasons,
+        "reasons": reset_reasons(after or ""),
+        "can_tell": logs_reasons(release(new) or ""),
         "last": last,
         "samples": samples,
         "log": [x[:240] for x in (tail or "").splitlines() if not NOISE.search(x)][-15:],
-        "verdict": verdict(reasons, logs_reasons(release(new) or ""), last),
     }
-    if samples:
+
+
+def _report(b: dict, following: dict, known: dict, usual: list[float]) -> dict:
+    """One stop. The facts are kept on disk, because the logs and readings they come from expire; the verdict is
+    worked out each time, so that new evidence and better advice reach old reports too."""
+    keep = _saved(b["id"])
+    try:
+        out, stored = json.loads(keep.read_text()), True
+    except (OSError, ValueError):
+        out, stored = _facts(b, following), False
+    entry = known.get(following["id"])
+    fresh = "net" not in out and entry is not None and not entry.get("pending")
+    if fresh:
+        out["net"] = entry
+    if (fresh and stored) or (not stored and out["samples"]):
         keep.parent.mkdir(parents=True, exist_ok=True)
-        keep.write_text(json.dumps(out))
+        keep.write_text(json.dumps({k: v for k, v in out.items() if k != "verdict"}))
+    can_tell = out.get("can_tell", (out.get("verdict") or {}).get("cause") != "unknown")
+    out["verdict"] = verdict(out["reasons"], can_tell, out["last"], power_evidence(out.get("net") or entry, usual))
     return out
 
 
-def crashes() -> dict:
-    if _cache["v"] is None or time.time() - _cache["t"] > 600:
+def crashes(fresh: bool = False) -> dict:
+    if fresh or _cache["v"] is None or time.time() - _cache["t"] > 600:
         bs = ops.boots()  # newest first
+        known = starts()
+        if _net["watching"] and uptime() > 150:
+            known[boot_id()] = {"net": None, "pending": True}  # still no network, minutes after the start
+        usual = [
+            known[b["id"]]["net"]
+            for i, b in enumerate(bs[:-1])
+            if bs[i + 1]["clean"] is True and (known.get(b["id"]) or {}).get("net") is not None
+        ]
         pairs = [(b, bs[i]) for i, b in enumerate(bs[1:]) if b["clean"] is False]
         with ThreadPoolExecutor(4) as ex:
-            reports = list(ex.map(lambda p: _report(*p), pairs))
+            reports = list(ex.map(lambda p: _report(*p, known, usual), pairs))
         _cache.update(
             t=time.time(), v={"reports": reports, "starts": max(0, len(bs) - 1), "pattern": pattern(reports, max(0, len(bs) - 1))}
         )

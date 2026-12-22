@@ -462,24 +462,13 @@ def _clean_end(boot_id):
 
 
 def check_last_shutdown():
-    """Once per start: if the previous run ended without a shutdown, say so (and push it to the phone)."""
+    """Once per start: if the previous run ended without a shutdown, restore what was running and say so."""
 
     def work():
         time.sleep(20)
-        bs = boots()
-        prev = bs[1] if len(bs) > 1 else None
-        if not prev or prev["clean"] is not False:
-            return
-        mark = DATA / "unclean-reported"
-        if rd(mark) == prev["id"]:
-            return
-        mark.write_text(prev["id"])
-        from .blackbox import crashes  # imported here: the black box itself imports this module
+        from . import recovery  # imported here: recovery and the black box import this module
 
-        rep = next((r for r in crashes()["reports"] if r["id"] == prev["id"]), None)
-        when = datetime.fromtimestamp(rep["ended"] if rep else prev["last"]).strftime("%H:%M on %b %d")
-        why = f" {rep['verdict']['title']}." if rep else ""
-        events.log_event("alert", f"The computer stopped without shutting down at {when}.{why} See the Hardware page.", "detected")
+        recovery.check_last_stop(boots())
 
     threading.Thread(target=work, daemon=True).start()
 

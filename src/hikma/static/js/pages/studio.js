@@ -1,7 +1,8 @@
 /* Hikma dashboard · pages/studio.js */
+import { tr } from "../i18n.js";
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, Panel, Seg, Stat, bar, useJSON } from "../components.js";
-import { GB, I, KIND_ICON, ago, api, cap, dur, go, lsGet, lsSet, mname, modeConfirm, now, takeGoto } from "../lib.js";
+import { ago, api, cap, dur, GB, go, I, KIND_ICON, loc, lsGet, lsSet, mname, modeConfirm, now, takeGoto } from "../lib.js";
 
 /* ---------------- studio pages: chat, create, gallery, stats ---------------- */
 /* message text: paragraphs and ``` code blocks, no HTML injection */
@@ -9,7 +10,7 @@ export function Rich({ text }) {
   const parts = String(text || "").split(/```/);
   return html`${parts.map((p, i) => i % 2
     ? html`<pre class="codeblk" key=${i}><code>${p.replace(/^[\w+-]*\n/, "")}</code></pre>`
-    : html`<div class="prose" key=${i}>${p}</div>`)}`;
+    : html`<div class="prose" translate="no" dir="auto" key=${i}>${p}</div>`)}`;
 }
 
 export function ChatPage({ S, ui }) {
@@ -68,7 +69,7 @@ export function ChatPage({ S, ui }) {
   };
   const speed = () => ui.act("speedtest", "speedtest", { model }).then(reloadT);
   const bubble = (m, i) => html`<div class=${"msg " + m.role} key=${i}>
-    ${m.think && html`<details class="think"><summary>Thinking (${m.think.length.toLocaleString()} characters)</summary><div class="prose">${m.think}</div></details>`}
+    ${m.think && html`<details class="think"><summary>Thinking (${m.think.length.toLocaleString(loc())} characters)</summary><div class="prose" translate="no" dir="auto">${m.think}</div></details>`}
     <${Rich} text=${m.content} />
     ${m.role === "assistant" && m.stats && html`<div class="mstats">${[mname(ms.find(x => x.id === m.model) || { id: m.model }), m.stats.tokens && `${m.stats.tokens} tokens`,
       m.stats.tps && `${m.stats.tps.toFixed(1)} tok/s`, m.stats.wait != null && `first word after ${m.stats.wait.toFixed(1)} s`].filter(Boolean).join(" · ")}
@@ -100,7 +101,7 @@ export function ChatPage({ S, ui }) {
             <small>Messages stay in this browser only. Enter sends, Shift+Enter adds a line.</small></div>` : null}
         ${msgs.map(bubble)}
         ${live && html`<div class="msg assistant live">
-          ${live.think && html`<details class="think" open=${!live.text}><summary>Thinking…</summary><div class="prose">${live.think}</div></details>`}
+          ${live.think && html`<details class="think" open=${!live.text}><summary>Thinking…</summary><div class="prose" translate="no" dir="auto">${live.think}</div></details>`}
           ${live.text ? html`<${Rich} text=${live.text} />` : !live.think && html`<div class="typing"><i></i><i></i><i></i></div>`}
           <div class="mstats">${live.n} tokens${live.tps ? ` · ${live.tps.toFixed(1)} tok/s` : ""}</div></div>`}
         <div ref=${endRef}></div>
@@ -174,7 +175,7 @@ export function CreatePage({ S, ui }) {
     ${t && html`<section class="panel" data-span="12">
       <div class="ph"><h2><${I} n=${KIND_ICON[t.kind] || "image"} />${t.name}</h2><div class="acts">
         <button class="btn sm icon ghost" title=${t.favorite ? "Unpin" : "Pin to the front"} aria-label="Favourite" onClick=${() => tplAct({ favorite: !t.favorite })}><${I} n=${t.favorite ? "pin-off" : "pin"} /></button>
-        <button class="btn sm icon ghost" title="Rename" aria-label="Rename template" onClick=${() => { const n = prompt("Template name", t.name); if (n) tplAct({ name: n }); }}><${I} n="pencil" /></button>
+        <button class="btn sm icon ghost" title="Rename" aria-label="Rename template" onClick=${() => { const n = prompt(tr("Template name"), t.name); if (n) tplAct({ name: n }); }}><${I} n="pencil" /></button>
         <button class="btn sm icon ghost danger" title="Delete template" aria-label="Delete template" onClick=${() => tplAct({ delete: true }, { title: "Delete this template?", text: t.name + ". Your images and videos are not touched.", yes: "Delete", danger: true })}><${I} n="trash-2" /></button></div></div>
       <p class="pnote">${[t.models.join(", "), t.loras.length ? "LoRA: " + t.loras.join(", ") : null, t.source ? "from " + t.source : null].filter(Boolean).join(" · ")}</p>
       <div class="createform">
@@ -232,7 +233,7 @@ export function Viewer({ it, ui, onClose, onChanged }) {
       <aside class="vside">
         <div class="vh"><b class="mono">${it.rel}</b><button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
         <div class="kvs">
-          ${[["Made", new Date(it.mtime * 1000).toLocaleString()], ["Size", `${GB(it.size)}${it.w ? ` · ${it.w}×${it.h}` : ""}${it.duration ? ` · ${it.duration.toFixed(1)} s` : ""}`],
+          ${[["Made", new Date(it.mtime * 1000).toLocaleString(loc())], ["Size", `${GB(it.size)}${it.w ? ` · ${it.w}×${it.h}` : ""}${it.duration ? ` · ${it.duration.toFixed(1)} s` : ""}`],
              ["Model", it.models.join(", ")], ["LoRA", it.loras.join(", ")], ["Seed", it.seed], ["Steps", it.steps]].filter(r => r[1] !== null && r[1] !== undefined && r[1] !== "")
             .map(([k, x]) => html`<div key=${k}><span>${k}</span><code>${x}</code></div>`)}</div>
         ${it.prompt && html`<div class="vprompt"><span>Prompt</span><p>${it.prompt}</p>
@@ -275,9 +276,9 @@ export function Bars({ rows, k, fmt, label }) {
   const max = Math.max(1, ...rows.map(r => r[k]));
   const total = rows.reduce((a, r) => a + r[k], 0);
   return html`<div class="bars-wrap"><div class="bars-h"><span>${label}</span><b class="num">${fmt(total)}</b></div>
-    <div class="bars" role="img" aria-label=${`${label} per day, ${fmt(total)} in total`}>${rows.map(r => html`<div class="bcol" key=${r.day} title=${`${new Date(r.day + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}: ${fmt(r[k])}`}>
+    <div class="bars" role="img" aria-label=${`${label} per day, ${fmt(total)} in total`}>${rows.map(r => html`<div class="bcol" key=${r.day} title=${`${new Date(r.day + "T12:00").toLocaleDateString(loc(), { weekday: "short", month: "short", day: "numeric" })}: ${fmt(r[k])}`}>
       <i style=${{ height: r[k] ? Math.max(3, r[k] / max * 100) + "%" : "0" }}></i></div>`)}</div>
-    <div class="ax"><span>${new Date(rows[0].day + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" })}</span><span>today</span></div></div>`;
+    <div class="ax"><span>${new Date(rows[0].day + "T12:00").toLocaleDateString(loc(), { month: "short", day: "numeric" })}</span><span>today</span></div></div>`;
 }
 
 export function StatsPage({ ui }) {
@@ -290,10 +291,10 @@ export function StatsPage({ ui }) {
   const kwh = sum("kwh"), tok = sum("tokens_out");
   const fmtTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(Math.round(n));
   return html`<div class="grid page">
-    <div class="pagehead"><h1>Stats</h1><p class="muted">How much the server is used. ${D.first_day ? `Counting since ${new Date(D.first_day + "T12:00").toLocaleDateString([], { dateStyle: "medium" })}.` : "Counting starts with the first request or job."}</p></div>
+    <div class="pagehead"><h1>Stats</h1><p class="muted">How much the server is used. ${D.first_day ? `Counting since ${new Date(D.first_day + "T12:00").toLocaleDateString(loc(), { dateStyle: "medium" })}.` : "Counting starts with the first request or job."}</p></div>
     <div class="filters bare" data-span="12"><${Seg} label="Range" value=${days} onChange=${setDays} options=${[[7, "7 days"], [30, "30 days"], [90, "90 days"]]} /></div>
     <div class="stats" data-span="12">
-      <${Stat} k="Tokens written" v=${fmtTok(tok)} sub=${`${fmtTok(sum("tokens_in"))} read · ${sum("requests").toLocaleString()} requests`} />
+      <${Stat} k="Tokens written" v=${fmtTok(tok)} sub=${`${fmtTok(sum("tokens_in"))} read · ${sum("requests").toLocaleString(loc())} requests`} />
       <${Stat} k="Images & videos" v=${sum("jobs")} sub=${`${Math.round(sum("job_minutes"))} min of GPU time${sum("failed") ? ` · ${sum("failed")} failed` : ""}`} />
       <${Stat} k="Chip energy" v=${kwh.toFixed(kwh < 10 ? 2 : 1) + " kWh"} sub=${D.energy_price ? `≈ ${(kwh * D.energy_price).toFixed(2)} at ${D.energy_price}/kWh` : "set a price below to see the cost"} />
       <${Stat} k="Busiest model" v=${D.models[0] ? D.models[0].name.split("-").slice(0, 2).join("-") : "–"} sub=${D.models[0] ? `${fmtTok(D.models[0].out)} tokens written` : ""} />
@@ -301,7 +302,7 @@ export function StatsPage({ ui }) {
     <section class="panel" data-span="12"><div class="ph"><h2><${I} n="activity" />Per day</h2></div>
       <div class="barsgrid">
         <${Bars} rows=${D.days} k="tokens_out" fmt=${fmtTok} label="Tokens written" />
-        <${Bars} rows=${D.days} k="requests" fmt=${n => Math.round(n).toLocaleString()} label="Chat requests" />
+        <${Bars} rows=${D.days} k="requests" fmt=${n => Math.round(n).toLocaleString(loc())} label="Chat requests" />
         <${Bars} rows=${D.days} k="jobs" fmt=${n => String(Math.round(n))} label="Images & videos made" />
         <${Bars} rows=${D.days} k="kwh" fmt=${n => n.toFixed(2) + " kWh"} label="Chip energy (CPU + GPU)" />
       </div></section>
@@ -309,7 +310,7 @@ export function StatsPage({ ui }) {
       <${Panel} id="st-models" span=${6} title="Chat models" icon="message-square">
         ${D.models.length ? html`<div class="table mstat"><div class="tr th"><span>Model</span><span>Requests</span><span>Written</span><span>Speed</span></div>
           ${D.models.map(m => html`<div class="tr" key=${m.model}><span class="nm"><b>${m.name}</b><small class="mono">${m.model} · ${fmtTok(m.in)} read</small></span>
-            <span class="num">${m.req.toLocaleString()}</span><span class="num">${fmtTok(m.out)}</span><span class="num">${m.tps ? m.tps + " tok/s" : "–"}</span></div>`)}</div>`
+            <span class="num">${m.req.toLocaleString(loc())}</span><span class="num">${fmtTok(m.out)}</span><span class="num">${m.tps ? m.tps + " tok/s" : "–"}</span></div>`)}</div>`
           : html`<div class="quiet mx">No chat requests in this range.</div>`}<//>
     </div><div class="col">
       <${Panel} id="st-kinds" span=${6} title="Images & videos" icon="film">

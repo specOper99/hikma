@@ -370,7 +370,7 @@ def hf_files(repo):
         seen.add(key)
         members = [x for x in files if re.match(re.escape(key) + r"-\d{5}-of-\d{5}\.gguf$", x["path"])] if m else [f]
         name = Path(key).name
-        role = "vision" if name.lower().startswith("mmproj") else "draft" if re.match(r"^(mtp|dflash|draft)[-_]", name.lower()) else "model"
+        role = file_role(name)
         size = sum(x["size"] for x in members)
         groups.append(
             {
@@ -395,6 +395,24 @@ def fit(size: int, gpu_total: int | None = None) -> str:
         return "unknown"
     need = size * 1.1 + 6 * 2**30
     return "fits" if need <= total * 0.85 else "tight" if size * 1.05 + 2 * 2**30 <= total else "too big"
+
+
+def file_role(name: str) -> str:
+    """What a model file is for: "vision" (an mmproj projector, wherever the word sits in the name), "draft" or "model"."""
+    low = Path(name).name.lower()
+    if re.search(r"(^|[-_.])mmproj([-_.]|$)", low):
+        return "vision"
+    return "draft" if re.match(r"^(mtp|dflash|draft)[-_]", low) else "model"
+
+
+def preset_files(installed: list[str]) -> tuple[str | None, str | None, str | None]:
+    """From the files of one download: the main model (the first part of a split one), the vision file and the draft."""
+    by_role = {"model": [], "vision": [], "draft": []}
+    for p in installed:
+        by_role[file_role(p)].append(p)
+    models = by_role["model"]
+    main = next((p for p in models if re.search(r"-00001-of-\d{5}\.gguf$", p)), None) or next(iter(models), None)
+    return main, next(iter(by_role["vision"]), None), next(iter(by_role["draft"]), None)
 
 
 DL_FILE = None  # set in load_downloads
@@ -423,29 +441,45 @@ def resume_body(t: dict) -> dict | None:
     return None
 
 
-def resume_interrupted(delay: float = 15) -> None:
+RESUME_WAITS = (30, 60, 120, 240, 300, 300, 300, 300)  # seconds between tries: about 27 minutes in all
+
+
+def resume_interrupted(delay: float = 15, waits: tuple = RESUME_WAITS) -> None:
     """Start downloads that were running when the dashboard stopped. Partial files are kept in the
-    staging folder, so each continues where it stopped and is checked against its checksum as usual."""
+    staging folder, so each continues where it stopped and is checked against its checksum as usual.
+
+    After a power cut the router is starting too, so the internet may be away for minutes: a download that
+    cannot reach Hugging Face stays marked and is tried again, also by the next start of the dashboard."""
 
     def work():
         time.sleep(delay)  # let the network and Tailscale come up after a reboot
-        for t in [x for x in list(TASKS.values()) if x.get("interrupted") and x["kind"] == "download"]:
-            t["interrupted"] = False
-            body = resume_body(t)
-            if not body:
-                continue
-            try:
-                download_start(body, "restart")
-                t["detail"] = "stopped by a restart; resumed as a new task"
-            except HikmaError as e:
-                t["detail"] = f"stopped by a restart; could not resume: {e}"
-        save_downloads()
+        for wait in (*waits, None):
+            offline = False
+            for t in [x for x in list(TASKS.values()) if x.get("interrupted") and x["kind"] == "download"]:
+                body = resume_body(t)
+                t["interrupted"] = False
+                if not body:
+                    continue
+                try:
+                    download_start(body, "restart")
+                    t["detail"] = "stopped by a restart; resumed as a new task"
+                except HikmaError as e:
+                    if str(e).startswith("could not reach") and wait is not None:
+                        t["interrupted"], offline = True, True
+                        t["detail"] = "stopped by a restart; waiting for the internet to come back"
+                    else:
+                        t["detail"] = f"stopped by a restart; could not resume: {e}"
+            save_downloads()
+            if not offline:
+                break
+            time.sleep(wait)
 
     threading.Thread(target=work, daemon=True).start()
 
 
 def start() -> None:
     """Background work of the dashboard service (never run by a CLI call)."""
+    load_downloads()  # without this nothing is saved either: DL_FILE is set here
     resume_interrupted()
 
 
@@ -533,7 +567,7 @@ def lock_job(job: Path):
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         f.close()
-        raise HikmaError("this download is already running in another Hikma process") from None
+        raise HikmaError("this download is already running") from None
     return f
 
 
@@ -632,11 +666,7 @@ def _download_locked(t, repo, files, target, subdir, preset, job):
     _inv["t"] = 0
     msg = f"installed {len(installed)} file{'s' if len(installed) > 1 else ''}"
     if target == "chat" and preset:
-        main = next((p for p in installed if re.search(r"-00001-of-\d{5}\.gguf$", p)), None) or next(
-            (p for p in installed if not re.match(r"^(mmproj|mtp|dflash|draft)", Path(p).name.lower())), None
-        )
-        mm = next((p for p in installed if Path(p).name.lower().startswith("mmproj")), None)
-        dr = next((p for p in installed if re.match(r"^(mtp|dflash|draft)[-_]", Path(p).name.lower())), None)
+        main, mm, dr = preset_files(installed)
         if main:
             preset_add(preset["id"], main, mm, dr, preset.get("ctx"), source="dashboard")
             msg += f", added as chat model '{preset['id']}' (restart the chat server to use it)"

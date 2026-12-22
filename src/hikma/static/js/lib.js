@@ -1,18 +1,20 @@
 /* Hikma dashboard · lib.js */
+import { locale } from "./i18n.js";
 import { html } from "./preact.js";
 
 /* ---------------- helpers ---------------- */
 export const GiB = (n) => (n / 2 ** 30).toFixed(1);
 export const GB = (n) => n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB";
 export const now = () => Date.now() / 1000;
+export const loc = () => locale();  // for toLocaleString: follows the chosen language
 export const ago = (ts) => {
   const s = now() - ts;
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(ts * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(ts * 1000).toLocaleDateString(loc(), { month: "short", day: "numeric" });
 };
-export const clock = (ts) => new Date(ts * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+export const clock = (ts) => new Date(ts * 1000).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit", hour12: false });
 export const dur = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`;
 export const upFor = (ts) => {
   if (!ts) return "";
@@ -66,7 +68,7 @@ export const LOOKS = {
 };
 export const ACCENTS = ["#f5a524", "#b4f461", "#38d0e8", "#ff6b5b", "#b197fc", "#5b9cff"];
 export const DEFAULTS = {
-  look: "instrument", scheme: "auto", accent: null, density: "comfortable",
+  look: "instrument", scheme: "auto", accent: null, density: "comfortable", lang: "auto",
   panels: Object.entries(PANELS).map(([id, p]) => ({ id, show: true, span: p.span })),
   range: 3600, metrics: METRICS.map(m => m.id), pins: ["mode:chat", "mode:video"], notify: false,
 };
@@ -126,7 +128,7 @@ export const EV = { action: ["acc", "sliders-horizontal"], mode: ["acc", "gauge"
 export const rate = (b) => b == null ? "–" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB/s" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB/s" : b >= 1e3 ? (b / 1e3).toFixed(0) + " kB/s" : Math.round(b) + " B/s";
 export const MB = (n) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + " GiB" : Math.round(n / 2 ** 20) + " MiB";
 export const uptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
-export const tstamp = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+export const tstamp = (t) => new Date(t * 1000).toLocaleString(loc(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
 export const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 export const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 export const KIND_ICON = { video: "film", image: "image", "3d": "box", audio: "music" };

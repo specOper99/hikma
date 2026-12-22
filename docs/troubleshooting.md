@@ -34,8 +34,12 @@ that with its own readings from the minutes before:
 first and you switched it off yourself, look at the free memory in the last readings.
 
 First ask whether the lights or the router went off too. If they did, it was a power cut and the machine is fine: put it
-and the router on a battery backup (UPS). Another sign of a power cut is that the usual Wi-Fi is missing for the first
-half minute after the start, because the router is starting too.
+and the router on a battery backup (UPS). Hikma looks for the same sign by itself: after a power cut the router is
+starting too, so the network returns much later than usual. Such a stop is titled "Power cut: the network was down too".
+It needs two normal starts to compare with, and it cannot tell when the router is on a battery of its own.
+
+Until there is a UPS, let Hikma put things back after a cut: see *Sudden stops and power cuts* in the
+[user guide](user-guide.md).
 
 If the server stays offline after a power cut, look at the saved Wi-Fi networks (`nmcli connection show`). While the
 router is still starting, the server may try another saved network and get stuck on its password. Turn off automatic

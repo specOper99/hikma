@@ -313,7 +313,9 @@ def model_action(model, action, source="hikma", force=False):
             status.note_action("model:" + m["id"])
     r = http(f"{LLAMA}/models/{action}", {"model": model}, timeout=30)
     if not (isinstance(r, dict) and r.get("success")):
-        raise HikmaError(f"{action} {model} failed: {r}")
+        err = r.get("error") if isinstance(r, dict) else None
+        why = err.get("message") if isinstance(err, dict) else err or r or "the chat server did not answer"
+        raise HikmaError(f"{action} {model} failed: {why}")
     events.log_event("action", f"{'Loaded' if action == 'load' else 'Unloaded'} chat model {model_label(model)}", source)
     return f"{model_label(model)}: {'loading (takes up to a minute)' if action == 'load' else 'unloaded'}"
 

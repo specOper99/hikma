@@ -91,3 +91,60 @@ def test_png_workflow_and_size_are_read(tmp_path):
     prompt, dims = studio._png_prompt(f)
     assert dims == (2, 3)
     assert json.loads(prompt)["3"]["inputs"]["text"].startswith("A red fox")
+
+
+def test_a_chat_message_is_passed_to_the_chat_server_and_its_answer_streamed_back(monkeypatch):
+    """Against a real local server: the request reaches it, and each streamed line reaches the browser."""
+    import http.server
+    import io
+    import threading
+
+    seen = {}
+
+    class ChatServer(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["path"] = self.path
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n')
+
+        def log_message(self, *args):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), ChatServer)
+    threading.Thread(target=srv.handle_request, daemon=True).start()
+    monkeypatch.setattr(studio, "LLAMA", f"http://127.0.0.1:{srv.server_port}")
+    monkeypatch.setattr(studio.llm, "models", lambda: [{"id": "m", "status": "loaded"}])
+
+    class Browser:
+        def __init__(self):
+            self.wfile, self.sent = io.BytesIO(), []
+
+        def send(self, code, obj):
+            self.sent.append((code, obj))
+
+        def send_response(self, code):
+            self.sent.append((code, None))
+
+        def send_header(self, *args):
+            pass
+
+        headers_common = end_headers = lambda self: None
+
+    b = Browser()
+    studio.stream_chat(b, {"model": "m", "messages": [{"role": "user", "content": "hello"}], "max_tokens": 5, "thinking": True})
+    srv.server_close()
+    assert b.sent == [(200, None)]
+    assert b.wfile.getvalue().endswith(b"data: [DONE]\n\n") and b'"content":"hi"' in b.wfile.getvalue()
+    assert seen["path"] == "/v1/chat/completions" and seen["body"]["stream"] is True
+    assert seen["body"]["max_tokens"] == 16 and seen["body"]["chat_template_kwargs"] == {"enable_thinking": True}
+    assert b.close_connection is True
+
+
+def test_a_chat_message_for_a_model_that_is_not_loaded_is_refused(monkeypatch):
+    monkeypatch.setattr(studio.llm, "models", lambda: [{"id": "m", "status": "unloaded"}])
+    monkeypatch.setattr(studio.llm, "model_label", lambda m: "Model M")
+    sent = []
+    studio.stream_chat(type("H", (), {"send": lambda self, code, obj: sent.append((code, obj))})(), {"model": "m", "messages": []})
+    assert sent[0][0] == 400 and "not loaded" in sent[0][1]["error"]

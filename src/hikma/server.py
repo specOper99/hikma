@@ -8,7 +8,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import access, actions, admin, blackbox, events, health, llm, metrics, ops, services, status, studio, tailscale
+from . import access, actions, admin, blackbox, events, health, llm, metrics, ops, recovery, services, status, studio, tailscale, ups
 from .config import DASH_PORT, DATA, HERE, OUTPUTS, TAILSCALE
 from .util import HikmaError
 
@@ -303,10 +303,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(port=DASH_PORT):
     # background work runs only inside the dashboard service, never in a CLI call
+    recovery.start()  # first: it sets aside what the previous run left, before anything overwrites it
     ops.start_scheduler()
     studio.start()
     admin.start()
     blackbox.start()
+    ups.start()
     tailscale.tailscale_info()
     DATA.mkdir(parents=True, exist_ok=True)
     events.trim_events()

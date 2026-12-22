@@ -4,7 +4,6 @@ new ComfyUI jobs from them (with image upload), and usage statistics (tokens, jo
 
 import base64
 import hashlib
-import http.client
 import json
 import random
 import re
@@ -15,6 +14,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime
+from http.client import HTTPConnection  # not `import http.client`: util.http below would hide it
 from pathlib import Path
 
 from . import comfy, events, llm, settings, status
@@ -75,7 +75,7 @@ def stream_chat(h, body):
         "timings_per_token": True,
     }
     u = urllib.parse.urlsplit(LLAMA)
-    conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=600)
+    conn = HTTPConnection(u.hostname, u.port or 80, timeout=600)
     try:
         conn.request("POST", "/v1/chat/completions", json.dumps(req), {"Content-Type": "application/json"})
         r = conn.getresponse()

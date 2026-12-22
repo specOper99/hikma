@@ -1,9 +1,9 @@
 /* Hikma dashboard · pages/crashes.js: sudden stops and what led to them */
 import { html, useState } from "../preact.js";
 import { Panel, useJSON } from "../components.js";
-import { I, dur } from "../lib.js";
+import { dur, I, loc } from "../lib.js";
 
-const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const when = (t) => new Date(t * 1000).toLocaleString(loc(), { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /* one measure over the minutes before the stop; the right edge is the last reading */
 function Spark({ label, unit, rows, k, max }) {

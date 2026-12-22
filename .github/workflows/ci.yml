@@ -37,6 +37,8 @@ jobs:
         run: node scripts/check-imports.mjs
       - name: Check that no two features share a CSS class
         run: node scripts/check-css.mjs
+      - name: Check the translations
+        run: node scripts/check-i18n.mjs
 
   shell:
     runs-on: ubuntu-latest

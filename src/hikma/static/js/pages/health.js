@@ -1,7 +1,7 @@
 /* Hikma dashboard · pages/health.js */
 import { html, useState } from "../preact.js";
 import { Panel, Seg, Stat, useJSON } from "../components.js";
-import { EV, I, clock, dur } from "../lib.js";
+import { clock, dur, EV, I, loc } from "../lib.js";
 import { WebhooksPanel } from "./setup.js";
 
 /* ---------------- health and activity pages ---------------- */
@@ -10,7 +10,7 @@ export const UPW = { 1: "running", 0: "failed or not answering", 2: "turned off"
 export function Strip({ s, start, per }) {
   return html`<div class="strip" role="img" aria-label=${`${s.label}: ${s.availability == null ? "no data" : s.availability + "% available while on"}`}>
     ${s.strip.map((c, i) => html`<i key=${i} class=${c == null ? "s-none" : UPC[c]}
-      title=${`${new Date((start + i * per * 60) * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}: ${c == null ? "no data (computer or dashboard off)" : UPW[c]}`}></i>`)}</div>`;
+      title=${`${new Date((start + i * per * 60) * 1000).toLocaleString(loc(), { weekday: "short", hour: "2-digit", minute: "2-digit" })}: ${c == null ? "no data (computer or dashboard off)" : UPW[c]}`}></i>`)}</div>`;
 }
 
 export function MutePanel({ ui }) {
@@ -57,8 +57,8 @@ export function HealthPage({ S, ui }) {
         <div class="ur axis"><div></div><div class="ax"><span>${rng === "24h" ? "24 h ago" : "7 days ago"}</span><span>now</span></div></div></div>
         ${U.services.some(s => s.incidents.length) && html`<div class="side-sub pad">Outages</div><div class="rows">${U.services.flatMap(s => s.incidents.map(i => ({ ...i, label: s.label })))
           .sort((a, b) => b.start - a.start).slice(0, 12).map(i => html`<div key=${i.label + i.start}><span class="led bad"></span>
-          <div class="nm"><b>${i.label}</b><small>${new Date(i.start * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${dur(i.end - i.start)}</small></div></div>`)}</div>`}
-        ${U.first > U.start && html`<p class="pnote">Recording began ${new Date(U.first * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}, so earlier times show no data.</p>`}`}
+          <div class="nm"><b>${i.label}</b><small>${new Date(i.start * 1000).toLocaleString(loc(), { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${dur(i.end - i.start)}</small></div></div>`)}</div>`}
+        ${U.first > U.start && html`<p class="pnote">Recording began ${new Date(U.first * 1000).toLocaleString(loc(), { dateStyle: "medium", timeStyle: "short" })}, so earlier times show no data.</p>`}`}
     <//>
     <div class="duo"><div class="col"><${MutePanel} ui=${ui} /><${WebhooksPanel} S=${S} ui=${ui} /></div><div class="col"><${BackupPanel} S=${S} ui=${ui} /></div></div>
   </div>`;
@@ -79,7 +79,7 @@ function BackupBox({ ui }) {
     e.currentTarget.value = "";
   };
   const restore = () => ui.act("restore", "restore", { backup: file.b, parts }, { title: "Restore these settings?",
-    text: `From ${file.name} (made ${new Date(file.b.created * 1000).toLocaleString()}): ${parts.join(", ")}. The current files are kept as *.before-restore.`, yes: "Restore", danger: true }).then(() => setFile(null));
+    text: `From ${file.name} (made ${new Date(file.b.created * 1000).toLocaleString(loc())}): ${parts.join(", ")}. The current files are kept as *.before-restore.`, yes: "Restore", danger: true }).then(() => setFile(null));
   const tog = (p) => setParts(x => x.includes(p) ? x.filter(y => y !== p) : [...x, p]);
   return html`<${Panel} id="hl-backup" span=${6} title="Backup" icon="download">
     <p class="pnote">Settings, schedule, alerts, webhooks and templates, plus a copy of the chat server's model list. Backups contain private addresses, so keep them safe.</p>
@@ -89,7 +89,7 @@ function BackupBox({ ui }) {
       ${file && html`<div class="restore"><b>${file.name}</b>
         <div class="days">${Object.keys(PART_TEXT).filter(p => file.b.files?.[p]).map(p => html`<label class="chk" key=${p}><input type="checkbox" checked=${parts.includes(p)} onChange=${() => tog(p)} />${PART_TEXT[p]}</label>`)}</div>
         <div class="jc-acts"><button class="btn sm ghost" onClick=${() => setFile(null)}>Cancel</button><button class="btn sm primary" disabled=${!parts.length} onClick=${restore}>Restore</button></div></div>`}
-      ${saved?.length > 0 && html`<div class="side-sub">Saved on the server</div><div class="rows flush">${saved.slice(0, 5).map(b => html`<div key=${b.name}><div class="nm"><b>${new Date(b.t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</b></div>
+      ${saved?.length > 0 && html`<div class="side-sub">Saved on the server</div><div class="rows flush">${saved.slice(0, 5).map(b => html`<div key=${b.name}><div class="nm"><b>${new Date(b.t * 1000).toLocaleString(loc(), { dateStyle: "medium", timeStyle: "short" })}</b></div>
         <a class="btn sm ghost" href=${"/api/backup?name=" + encodeURIComponent(b.name)} download><${I} n="download" />Download</a></div>`)}</div>`}
       <small class="muted">To do this every week, add "Back up Hikma's settings" on the <a href="#schedule">Schedule</a> page.</small>
     </div><//>`;
@@ -113,7 +113,7 @@ export function ActivityPage() {
   };
   let day = null;
   return html`<div class="grid page">
-    <div class="pagehead"><h1>Activity</h1><p class="muted">Who changed what, and what happened on its own. ${E.length.toLocaleString()} entries so far; the newest 3,000 are kept.</p></div>
+    <div class="pagehead"><h1>Activity</h1><p class="muted">Who changed what, and what happened on its own. ${E.length.toLocaleString(loc())} entries so far; the newest 3,000 are kept.</p></div>
     <section class="panel" data-span="12">
       <div class="filters">
         <label class="field"><span>Kind</span><select class="sel" value=${kind} onChange=${e => setKind(e.currentTarget.value)}><option value="all">Everything</option>
@@ -124,10 +124,10 @@ export function ActivityPage() {
         <button class="btn end-f" onClick=${csv} disabled=${!list.length}><${I} n="download" />Export CSV</button>
       </div>
       <div class="feed big">${list.slice(0, lim).map(e => {
-        const d = new Date(e.t * 1000).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+        const d = new Date(e.t * 1000).toLocaleDateString(loc(), { weekday: "long", month: "short", day: "numeric" });
         const head = d !== day ? (day = d, html`<div class="dayhead">${d}</div>`) : null;
         const [cls, icon] = EV[e.kind] || ["", "info"];
-        return html`${head}<div class="ev" key=${e.t + e.text}><time title=${new Date(e.t * 1000).toLocaleString()}>${clock(e.t)}</time>
+        return html`${head}<div class="ev" key=${e.t + e.text}><time title=${new Date(e.t * 1000).toLocaleString(loc())}>${clock(e.t)}</time>
           <svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=8#" + icon} /></svg>
           <div>${e.text}<small>${srcOf(e)} · ${KINDS[e.kind] || e.kind}</small></div></div>`;
       })}

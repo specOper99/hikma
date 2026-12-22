@@ -1,8 +1,9 @@
 /* Hikma dashboard · pages/ops.js */
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
-import { GB, GiB, I, MB, ago, api, cap, mname, now, rate, tstamp, uptime } from "../lib.js";
+import { ago, api, cap, GB, GiB, I, loc, MB, mname, now, rate, tstamp, uptime } from "../lib.js";
 import { CrashPanel } from "./crashes.js";
+import { PowerPanel } from "./power.js";
 
 /* ---------------- ops pages: processes, hardware, logs, schedule ---------------- */
 export function ProcessesPage({ S, ui }) {
@@ -26,7 +27,7 @@ export function ProcessesPage({ S, ui }) {
   return html`<div class="grid page">
     <div class="pagehead"><h1>Processes</h1><p class="muted">Programs, containers and network ports on this server.</p></div>
     ${P && html`<div class="stats" data-span="12">
-      <${Stat} k="Processes" v=${P.totals.count} sub=${`${P.totals.threads.toLocaleString()} threads`} />
+      <${Stat} k="Processes" v=${P.totals.count} sub=${`${P.totals.threads.toLocaleString(loc())} threads`} />
       <${Stat} k="CPU in use" v=${Math.round(P.totals.cpu / P.totals.cpus) + "%"} sub=${`of ${P.totals.cpus} threads`} />
       <${Stat} k="Load average" v=${P.totals.load[0].toFixed(2)} sub=${`5 min ${P.totals.load[1].toFixed(2)} · 15 min ${P.totals.load[2].toFixed(2)}`} />
       <${Stat} k="Containers" v=${C ? C.items.filter(c => c.state === "running").length + " running" : "…"} sub=${C ? `${C.items.length} in all` : ""} />
@@ -40,7 +41,7 @@ export function ProcessesPage({ S, ui }) {
       ${tab === "proc" && (!P ? html`<div class="quiet mx">Loading…</div>` : html`<div class="table proc">
         <div class="tr th"><span>Program</span><span>User</span><span>CPU</span><span>Memory</span><span>PID</span><span></span></div>
         ${list.slice(0, 60).map(p => html`<div class="tr" key=${p.pid}>
-          <span class="nm"><b>${p.label ? html`${p.label} <small class="mono">${p.name}</small>` : p.name}</b><small class="mono" title=${p.cmd}>${p.cmd}</small></span>
+          <span class="nm"><b>${p.label ? html`${p.label} <small class="mono">${p.name}</small>` : p.name}</b><small class="mono" translate="no" title=${p.cmd}>${p.cmd}</small></span>
           <span class="mono sm muted">${p.user}</span>
           <span class="num">${bar(Math.min(100, p.cpu / 4))}${p.cpu.toFixed(1)}%</span>
           <span class="num">${MB(p.rss)}</span>
@@ -77,7 +78,7 @@ export function ProcessesPage({ S, ui }) {
   </div>`;
 }
 
-export function HardwarePage({ S }) {
+export function HardwarePage({ S, ui }) {
   const [H] = useJSON("hardware", [], 4000);
   if (!H) return html`<div class="pagemsg">Loading…</div>`;
   const temps = H.sensors.filter(x => x.temp != null), power = H.sensors.find(x => x.watts != null);
@@ -91,6 +92,7 @@ export function HardwarePage({ S }) {
       <${Stat} k="GPU busy" v=${(g.busy ?? "–") + "%"} sub=${`${GiB(g.mem_used || 0)} GiB used · whole chip ${g.power ?? power?.watts ?? "–"} W`} />
     </div>
     <${CrashPanel} S=${S} />
+    <${PowerPanel} S=${S} ui=${ui} />
     <div class="duo"><div class="col">
       <${Panel} id="h-temp" span=${6} title="Temperatures" icon="thermometer">
         <div class="rows">${temps.map(t => { const max = t.crit || 100; const pct = t.temp / max * 100;
@@ -144,8 +146,8 @@ export function LogsPage() {
       </form>
       ${err ? html`<p class="pnote bad-t">${err}</p>` : !L ? html`<div class="quiet mx">Loading…</div>` : html`
         <div class="loglist" ref=${ref}>${L.items.length ? L.items.map((e, i) => html`<div class=${"ll " + LV[e.p]} key=${i}>
-          <time>${new Date(e.t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>
-          <span class="src" title=${e.src}>${e.src}</span><span class="msg">${e.msg}</span></div>`)
+          <time>${new Date(e.t * 1000).toLocaleString(loc(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>
+          <span class="src" translate="no" title=${e.src}>${e.src}</span><span class="msg" translate="no">${e.msg}</span></div>`)
           : html`<div class="quiet">Nothing found. Try a longer time range or a lower level.</div>`}</div>
         <p class="pnote">${L.items.length} entr${L.items.length === 1 ? "y" : "ies"}${L.truncated ? " (newest 400; narrow the search to see older ones)" : ""}</p>`}
     </section>

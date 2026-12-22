@@ -11,6 +11,7 @@ from . import (
     modes,
     notify,
     ops,
+    recovery,
     release,
     services,
     settings,
@@ -37,7 +38,9 @@ ACTIONS = {
     "settings": lambda b, src: settings.settings_set(b, src),
 }
 
-ACTIONS.update({**admin.ACTIONS, **ops.ACTIONS, **health.ACTIONS, **studio.ACTIONS, **access.ACTIONS, **webhooks.ACTIONS})
+ACTIONS.update(
+    {**admin.ACTIONS, **ops.ACTIONS, **health.ACTIONS, **studio.ACTIONS, **access.ACTIONS, **webhooks.ACTIONS, **recovery.ACTIONS}
+)
 GET_ROUTES = {"/api/planner": lambda p: llm.planner()}
 for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox):
     GET_ROUTES.update(_m.GET)
@@ -66,7 +69,13 @@ API_HELP = {
     "POST /api/comfy-cancel": {"id": "<job id, or 'current' for the running job>"},
     "POST /api/comfy-clear": {},
     "POST /api/comfy-rerun": {"id": "<finished job id>", "new_seed": True},
-    "POST /api/settings": {"default_model": "qwen4"},
+    "POST /api/settings": {
+        "default_model": "qwen4",
+        "recovery": {"restore": True, "rerun": False, "_": "after a sudden stop: load the same model, start cut-off jobs"},
+        "ups_minutes": 3,
+    },
+    "POST /api/jobs-rerun": {"ids": ["<optional: only these cut-off jobs>"], "_": "queue jobs a sudden stop cut off"},
+    "POST /api/jobs-dismiss": {},
     "GET /api/inventory": "chat model presets, every model file and who uses it, ComfyUI model folders, disk space",
     "GET /api/hf/search?q=<text>&kind=gguf|all": "search Hugging Face",
     "GET /api/hf/files?repo=<owner/name>": "model files in a Hugging Face repository (split GGUFs grouped)",

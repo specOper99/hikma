@@ -35,6 +35,7 @@
   hikma updates [check|install]         system package updates
   hikma doctor                          is everything set up? shows what's missing and how to fix it
   hikma crashes                         sudden stops: when, the likely cause, and the last readings
+  hikma cut-off [run|dismiss]           jobs a sudden stop cut off: list them, run them again, or forget them
   hikma backup                          save Hikma's settings in the data folder (newest 14 kept)
   hikma cleanup <docker|journal|comfy-temp|staging>
   hikma reboot                          restart the computer (refused while a job or update runs)
@@ -49,7 +50,24 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from . import admin, blackbox, comfy, doctor, events, llm, modes, notify, server, services, settings, status, system, tailscale
+from . import (
+    admin,
+    blackbox,
+    comfy,
+    doctor,
+    events,
+    llm,
+    modes,
+    notify,
+    recovery,
+    server,
+    services,
+    settings,
+    status,
+    system,
+    tailscale,
+    ups,
+)
 from .config import DASH_PORT, DASH_UNIT, SERVICES
 from .util import HikmaError, http, human_bytes
 
@@ -76,6 +94,8 @@ def print_status(s):
     print(f"AI server  {s['host'] or ''}   mode: {s.get('mode') or 'mixed'}")
     for a in s.get("alerts", []):
         print(f"  ! {a['text']}")
+    if s.get("ups"):
+        print(f"  UPS   {s['ups']['name']}: {s['ups']['status']}, {ups.left(s['ups'])}")
     if g:
         print(
             f"  GPU   {human_bytes(g['mem_used'])} / {human_bytes(g['mem_total'])}  busy {g['busy']}%  "
@@ -327,6 +347,14 @@ def main(argv):
                 if x:
                     print(f"    last reading: GPU {x['gpu']}% {x['gpu_c']}°C {x['watts']} W, {x['free_gib']} GiB free")
             print(c["pattern"] or ("No sudden stops." if not c["reports"] else ""))
+        elif cmd == "cut-off":
+            if args and args[0] in ("run", "dismiss"):
+                print(dash_post("jobs-rerun" if args[0] == "run" else "jobs-dismiss", {}))
+            else:
+                p = recovery.pending()
+                for j in (p or {}).get("jobs", []):
+                    print(f"  {j['kind']:6} {j['state']:8} {(j.get('prompt') or '')[:70]}")
+                print("Run them again: hikma cut-off run" if p else "No jobs were cut off.")
         elif cmd == "backup":
             print(dash_post("backup-now", {}))
         elif cmd == "cleanup":

@@ -11,7 +11,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import tailscale
+from . import tailscale, ups
 from .config import (
     CHAT_MODELS,
     COMFY_DIR,
@@ -43,6 +43,37 @@ def check_python(version: tuple[int, ...]) -> dict:
 def check_path(group: str, name: str, path: Path, fix: str, optional: bool = False) -> dict:
     exists = path.exists()
     return item(group, name, True if exists else None if optional else False, str(path) if exists else f"{path} not found", fix)
+
+
+HELPER_VERSION = 3  # what this version of Hikma can ask the root helper to do
+
+
+def check_helper(path: str, exists: bool, status: str) -> dict:
+    """The helper answers `status` with its name and version."""
+    if not exists:
+        return item(
+            "Hikma", "Root helper", None, "not installed (model installs, updates and restarts are off)", "sudo bash root/install.sh"
+        )
+    last = (status.split() or ["?"])[-1]
+    if last.isdigit() and int(last) < HELPER_VERSION:
+        return item(
+            "Hikma",
+            "Root helper",
+            None,
+            f"version {last} is installed; version {HELPER_VERSION} adds newer model settings and shutting down on UPS battery",
+            "sudo bash root/install.sh",
+        )
+    return item("Hikma", "Root helper", True, path)
+
+
+def check_ups(u: dict | None) -> dict:
+    return item(
+        "Power",
+        "UPS (battery backup)",
+        True if u else None,
+        f"{u['name']}: {u['status']}, {ups.left(u)}" if u else "none found (optional: readings, alerts and a shutdown before it is empty)",
+        f"Connect a UPS by USB and set up NUT or apcupsd. See {GUIDE}",
+    )
 
 
 def check_tool(name: str, why: str, package: str) -> dict:
@@ -107,15 +138,8 @@ def checks() -> list[dict]:
             "sudo loginctl enable-linger $USER",
         )
     )
-    out.append(
-        item(
-            "Hikma",
-            "Root helper",
-            True if os.path.exists(HELPER) else None,
-            HELPER if os.path.exists(HELPER) else "not installed (model installs, updates and restarts are off)",
-            "sudo bash root/install.sh",
-        )
-    )
+    exists = os.path.exists(HELPER)
+    out.append(check_helper(HELPER, exists, run(["sudo", "-n", HELPER, "status"], timeout=10)[1] if exists else ""))
 
     for name, s in SERVICES.items():
         if s["kind"] == "docker":
@@ -139,6 +163,7 @@ def checks() -> list[dict]:
         check_tool("ffprobe", "prompts and length of videos", "ffmpeg"),
         check_tool("gio", "moving deleted files to the Trash", "libglib2.0-bin"),
     ]
+    out.append(check_ups(ups.read_ups()))
     if TAILSCALE:
         dns = tailscale.tailscale_info().get("dns")
         out.append(

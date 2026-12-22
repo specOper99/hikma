@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 
-from . import admin, comfy, events, health, llm, modes, notify, services, settings, studio, system, tailscale
+from . import admin, comfy, events, health, llm, modes, notify, recovery, services, settings, studio, system, tailscale, ups
 from .config import COMFY, DATA, SERVICES
 from .util import http, read
 
@@ -67,6 +67,17 @@ def alerts(s):
     d = s["machine"]["disk"]
     if d["total"] and d["used"] / d["total"] > r["disk"] / 100:
         a.append({"level": "warn", "key": "disk", "text": f"Disk is {d['used'] / d['total']:.0%} full."})
+    u = s.get("ups")
+    if u and u["status"] != "online":
+        minutes = settings.ups_minutes()
+        a.append(
+            {
+                "level": "bad",
+                "key": "ups-battery",
+                "text": f"The power is out. Running on the UPS battery: {ups.left(u)}."
+                + (f" The computer shuts down when {minutes} min are left." if minutes else ""),
+            }
+        )
     return a
 
 
@@ -79,6 +90,7 @@ def status(full=True):
         "services": svcs,
         "models": llm.models(),
         "comfy": comfy.comfy(),
+        "ups": ups.current(),
     }
     if full:
         comfy_pid = next((v.get("pid") for v in svcs if v["name"] == "comfyui"), None)
@@ -96,7 +108,13 @@ def status(full=True):
         s["chat_jobs"] = llm.chat_jobs(s["models"])
         s["chat_recent"] = llm.recent_chat()
         s["comfy_jobs"] = comfy.comfy_jobs()
-        s["settings"] = {**settings.settings(), "default_model": settings.default_model()}
+        s["settings"] = {
+            **settings.settings(),
+            "default_model": settings.default_model(),
+            "recovery": settings.recovery(),
+            "ups_minutes": settings.ups_minutes(),
+        }
+        s["interrupted"] = recovery.pending()
         s["tasks"] = admin.tasks_public()
     return s
 
@@ -233,7 +251,7 @@ def sampler():
                     continue
                 seen_now.add(key)
                 first = _since.setdefault(key, time.time())
-                held = time.time() - first >= ALERT_HOLD or (al["level"] == "bad" and key.startswith(("failed-", "ram-low")))
+                held = time.time() - first >= ALERT_HOLD or (al["level"] == "bad" and key.startswith(("failed-", "ram-low", "ups-")))
                 if held and not key.startswith("failed-") and time.time() - _alerted.get(key, 0) > 1800:
                     events.log_event("alert", al["text"], "detected", {"key": key})
                     _alerted[key] = time.time()

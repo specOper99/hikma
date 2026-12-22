@@ -1,4 +1,5 @@
 /* Hikma dashboard · palette.js */
+import { LANGS } from "./i18n.js";
 import { html, useState, useEffect, useMemo } from "./preact.js";
 import { Modal, Toggle } from "./components.js";
 import { ACCENTS, I, LOOKS, METRICS, PANELS, now } from "./lib.js";
@@ -92,6 +93,9 @@ export function Sheet({ prefs, ui, actions, onClose }) {
         <button class="btn sm" onClick=${() => { onClose(); setTimeout(() => ui.setPalette(true), 50); }}><${I} n="command" />Browse actions</button></div>
 
       <h3>This browser</h3>
+      <div class="setting"><span>Language</span><div class="seg" role="group" aria-label="Language">
+        ${[["auto", "Automatic"], ...Object.entries(LANGS).map(([v, l]) => [v, l.name])].map(([v, t]) => html`<button translate=${v === "auto" ? null : "no"} aria-pressed=${String((prefs.lang || "auto") === v)}
+          onClick=${() => { set({ lang: v }); setTimeout(() => location.reload(), 60); }}>${t}</button>`)}</div></div>
       <div class="setting"><span>Desktop notifications<small>When this page is open: finished videos and problems.</small></span>
         <${Toggle} checked=${notifOn} label="Desktop notifications" onChange=${async (on) => {
           if (!on) return set({ notify: false });
