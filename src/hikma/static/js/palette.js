@@ -1,5 +1,5 @@
 /* Hikma dashboard · palette.js */
-import { LANGS } from "./i18n.js";
+import { LANGS, tr } from "./i18n.js";
 import { html, useState, useEffect, useMemo } from "./preact.js";
 import { Modal, Toggle } from "./components.js";
 import { ACCENTS, I, LOOKS, METRICS, PANELS, now } from "./lib.js";
@@ -9,7 +9,8 @@ export function Palette({ actions, prefs, ui, onClose }) {
   const [q, setQ] = useState(""), [sel, setSel] = useState(0);
   const list = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return actions.filter(a => words.every(w => (a.title + " " + a.group + " " + (a.hint || "")).toLowerCase().includes(w)));
+    const hay = (a) => [a.title, a.group, a.hint || ""].flatMap(x => [x, tr(x)]).join(" ").toLowerCase();  // English and the shown language
+    return actions.filter(a => words.every(w => hay(a).includes(w)));
   }, [q, actions]);
   useEffect(() => setSel(0), [q]);
   const run = (a) => { if (!a || a.disabled) return; onClose(); setTimeout(a.run, 0); };

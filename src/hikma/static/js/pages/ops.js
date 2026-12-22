@@ -149,7 +149,7 @@ export function LogsPage() {
           <time>${new Date(e.t * 1000).toLocaleString(loc(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>
           <span class="src" translate="no" title=${e.src}>${e.src}</span><span class="msg" translate="no">${e.msg}</span></div>`)
           : html`<div class="quiet">Nothing found. Try a longer time range or a lower level.</div>`}</div>
-        <p class="pnote">${L.items.length} entr${L.items.length === 1 ? "y" : "ies"}${L.truncated ? " (newest 400; narrow the search to see older ones)" : ""}</p>`}
+        <p class="pnote">${`${L.items.length} ${L.items.length === 1 ? "entry" : "entries"}`}${L.truncated ? " (newest 400; narrow the search to see older ones)" : ""}</p>`}
     </section>
   </div>`;
 }

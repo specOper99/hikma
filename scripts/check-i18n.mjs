@@ -13,7 +13,7 @@ const same = (got, want, what) => { if (got !== want) fail(`${what}: got ${JSON.
 // the lookup rules, on a made-up language
 load({
   "Stop": "S", "{0} min ago": "il y a {0} min", "up {0} h {1} min": "{1} min, {0} h", "Stop {a}?": "S {a} ?", "Stop sharing {a}?": "SS {a} ?",
-  "Chat": "C", "{a} logs": "journal: {a}", "{0} of {1} GiB": "{0} sur {1} GiB", "Load {a} ({0} GiB)?": "L {a} [{0}] ?",
+  "Images{a}": "Bilder{a}", "Chat": "C", "{a} logs": "journal: {a}", "{0} of {1} GiB": "{0} sur {1} GiB", "Load {a} ({0} GiB)?": "L {a} [{0}] ?",
 });
 same(tr("Stop"), "S", "a plain phrase");
 same(tr("  Stop\n"), "  S\n", "spaces around a phrase are kept");
@@ -24,6 +24,8 @@ same(tr("Stop ComfyUI?"), "S ComfyUI ?", "a name");
 same(tr("Stop sharing Chat?"), "SS C ?", "the most specific pattern wins, and the name is translated too");
 same(tr("Chat logs"), "journal: C", "a pattern that starts with a name");
 same(tr("Load Qwen4-35B (61.2 GiB)?"), "L Qwen4-35B [61.2] ?", "a name and a number together");
+same(tr("Images (12)"), "Bilder (12)", "a changing part after a word");
+same(tr("Images"), "Bilder", "a changing part may be empty");
 same(tr("Not in the file"), "Not in the file", "an unknown phrase stays English");
 same(tr("12:30"), "12:30", "text without letters is left alone");
 same(tr("مرحبا"), "مرحبا", "text already in another script is left alone");

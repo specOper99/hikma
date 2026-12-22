@@ -1,7 +1,7 @@
 /* Hikma dashboard · overview.js */
 import { html, useState, useEffect, useRef, useMemo } from "./preact.js";
 import { Panel, Toggle, chip } from "./components.js";
-import { ago, api, cap, clock, dur, EV, fmtN, GB, GiB, hasService, I, liveModel, loc, METRICS, mname, modeConfirm, modesFor, now, rgb, svcState, upFor } from "./lib.js";
+import { ago, api, cap, clock, dur, EV, fmtN, GB, GiB, hasService, I, liveModel, loc, METRICS, mname, modeConfirm, modesFor, now, rgb, svcState, upFor, uptime } from "./lib.js";
 
 /* ---------------- console (hero) ---------------- */
 export function Console({ S, ui, span }) {
@@ -56,7 +56,7 @@ export function Console({ S, ui, span }) {
       </div>
     </div>
     <div class="reads-wrap">
-      <div class="lbl"><span>Readouts</span><span class="mono faint">up ${m.uptime > 86400 ? Math.floor(m.uptime / 86400) + "d " : ""}${Math.floor(m.uptime % 86400 / 3600)}h ${Math.floor(m.uptime % 3600 / 60)}m</span></div>
+      <div class="lbl"><span>Readouts</span><span class="mono faint">${`up ${uptime(m.uptime)}`}</span></div>
       <div class="reads">
         ${reads.map(([label, v, unit, dec, pct, w, b]) => html`<div class="read"><small>${label}</small>
           <b class="num">${v == null ? "–" : Number(v).toFixed(dec)}<span>${unit}</span></b>

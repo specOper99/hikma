@@ -26,7 +26,7 @@ export const locale = () => where;
    more of it a pattern has, the earlier it is tried, so "Stop sharing {a}?" wins over "Stop {a}?". */
 function compile(key, out) {
   const names = [];
-  const src = key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, (_, n) => { names.push(n); return /^\d+$/.test(n) ? NUM_SRC : "(.+?)"; });
+  const src = key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, (_, n) => { names.push(n); return /^\d+$/.test(n) ? NUM_SRC : "(.*?)"; });  // a name may be empty: "Images{a}" also matches "Images"
   const plain = key.split(/\{\w+\}/);
   return { re: new RegExp("^" + src + "$", "s"), names, out, fixed: plain.reduce((a, b) => b.length > a.length ? b : a, ""), weight: plain.join("").length };
 }
