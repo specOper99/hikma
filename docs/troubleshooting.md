@@ -33,7 +33,15 @@ that with its own readings from the minutes before:
 "None" is also what a normal power-off leaves, so it only says something about runs that did not shut down. If it froze
 first and you switched it off yourself, look at the free memory in the last readings.
 
-To check a power problem: plug the supply straight into another wall socket without a power strip, make sure both ends
+First ask whether the lights or the router went off too. If they did, it was a power cut and the machine is fine: put it
+and the router on a battery backup (UPS). Another sign of a power cut is that the usual Wi-Fi is missing for the first
+half minute after the start, because the router is starting too.
+
+If the server stays offline after a power cut, look at the saved Wi-Fi networks (`nmcli connection show`). While the
+router is still starting, the server may try another saved network and get stuck on its password. Turn off automatic
+connection for networks you don't use: `nmcli connection modify "<name>" connection.autoconnect no`.
+
+If only this machine went off: plug the supply straight into another wall socket without a power strip, make sure both ends
 of the cable are firmly in, and then try another supply of the same rating. If the supply is built in, ask the maker for a
 repair and send them the report.
 

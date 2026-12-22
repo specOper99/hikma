@@ -82,3 +82,8 @@ def test_readings_from_the_chart_history():
     rows = [[t, 33, 96, 59, 100, 48, 58] for t in range(0, 100, 10)] + [[95, None, None, None, None, None, None]]
     got = bb.from_history(rows, 50, 80, 128 * GIB)
     assert [x["t"] for x in got] == [50, 60, 70, 80] and got[0]["free_gib"] == 80 and got[0]["watts"] == 100
+
+
+def test_power_advice_asks_about_a_power_cut_before_blaming_the_supply():
+    advice = bb.verdict([], True, None)["advice"]
+    assert advice.index("lights or the router") < advice.index("UPS") < advice.index("power supply")

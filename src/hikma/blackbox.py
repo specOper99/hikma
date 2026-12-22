@@ -145,9 +145,9 @@ def verdict(reasons: list[str], can_tell: bool, last: dict | None) -> dict:
             "cause": "power",
             "title": "Power was cut, or it was switched off by hand",
             "sure": "likely",
-            "advice": "The chip kept no reset reason, which is what a loss of power looks like. If nobody touched it: plug the power "
-            "supply straight into another wall socket, check that its cable is firmly in, then "
-            "try another power supply, or ask the maker for a repair if it is built in.",
+            "advice": "The chip kept no reset reason, which is what a loss of power looks like. Did the lights or the router go "
+            "off too? Then it was a power cut, and a battery backup (UPS) is the fix. If only this machine went off, try "
+            "another wall socket and check the cable, then suspect the power supply.",
         }
     if reasons:
         return {
