@@ -8,8 +8,20 @@ with ComfyUI, Open WebUI for the family, and phone alerts, all managed from any 
 scholars of many backgrounds translated, tested and freely shared knowledge. Hikma tries to do the same in a
 small way: make running your own AI understandable and open to everyone.*
 
-> Status: early (0.2). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
+> Status: early (0.3). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
 > It should work on any machine with the same stack; please report what you find.
+
+![The Overview page: modes, GPU memory by owner, live readings, and what chat and ComfyUI are doing](docs/screenshots/overview.png)
+
+| Arabic, right-to-left | Paper look, light | On a phone |
+|---|---|---|
+| ![The Overview page in Arabic](docs/screenshots/overview-ar.png) | ![The Overview page in the light Paper look](docs/screenshots/overview-light.png) | <img src="docs/screenshots/phone.png" alt="The Overview page on a phone" width="220"> |
+
+| Chat models | Sudden stops and power cuts | The same in Arabic |
+|---|---|---|
+| ![The Models page: installed chat models with size, context and status](docs/screenshots/models.png) | ![The Sudden stops panel with the readings before a stop, and the Power cuts settings](docs/screenshots/sudden-stops.png) | ![The Sudden stops panel in Arabic](docs/screenshots/sudden-stops-ar.png) |
+
+Host and model names in the pictures are examples.
 
 ## What it does
 

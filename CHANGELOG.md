@@ -17,6 +17,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   Hardware → Power cuts, and `hikma cut-off`.
 - Battery backup (UPS) through NUT or apcupsd: charge and time left on the dashboard, an alert when the power goes
   out and when it is back, and a clean shutdown before the battery is empty. Not yet tried on a real UPS.
+- The command palette also finds actions by their translated names.
+- README screenshots.
 - Black box: a reading is saved to disk every 3 seconds, so the moments before a sudden stop are never lost.
 - Sudden stops, on the Hardware page and as `hikma crashes`: the likely cause of each one, from the reset reason the
   AMD kernel logs, the last readings and the last log lines, and what several stops have in common.
@@ -28,7 +30,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - The root helper is version 3 (adds `poweroff` for the UPS shutdown). Run `sudo bash root/install.sh` again.
 
 ### Fixed
+- Sending a chat message from the dashboard failed on the server (since 0.2.0).
 - Downloads that were running when the service restarted were not saved, so they did not resume (since 0.2.0).
+  After a power cut they now wait for the internet to come back, for up to about half an hour.
 - A model's vision file (mmproj) was only recognised when its name began with "mmproj", so some models were added
   without it.
 
