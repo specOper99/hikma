@@ -1,3 +1,3 @@
 """Hikma: a dashboard and command line for running a local AI server on AMD Strix Halo."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

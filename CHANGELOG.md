@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
 ### Added
 - **Demo mode.** `hikma demo` serves the whole dashboard from an invented machine: it starts nothing, reads nothing and
   changes nothing, so anyone can try Hikma without the hardware. The README screenshots come from it.
