@@ -123,11 +123,9 @@ const SHOTS = [
   { name: "overview-light", hash: "overview", prefs: { lang: "en", scheme: "light", look: "paper" }, size: SIZES[0] },
   { name: "overview-ar", hash: "overview", prefs: { lang: "ar", scheme: "dark" }, size: SIZES[0] },
   { name: "models", hash: "models", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0] },
-  { name: "create", hash: "create", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0] },
+  { name: "create", hash: "create", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], press: "Upscale video" },
   { name: "power-cuts", hash: "hardware", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], clip: ["p-h-crash", "p-h-power"] },
-  { name: "power-cuts-ar", hash: "hardware", prefs: { lang: "ar", scheme: "dark" }, size: SIZES[0], clip: ["p-h-crash", "p-h-power"] },
   { name: "phone", hash: "overview", prefs: { lang: "en", scheme: "dark" }, size: SIZES[1] },
-  { name: "phone-ar", hash: "overview", prefs: { lang: "ar", scheme: "dark" }, size: SIZES[1] },
 ];
 
 async function takeShots(dir) {
@@ -135,7 +133,9 @@ async function takeShots(dir) {
   for (const s of SHOTS) {
     await open(s.prefs, s.size);
     await evaluate(`location.hash = "#${s.hash}"`);
-    await sleep(3500);
+    await sleep(2500);
+    if (s.press) await click(s.press);
+    await sleep(1500);
     let clip = null;
     if (s.clip) {
       clip = await evaluate(`(() => { const r = ${JSON.stringify(s.clip)}.map(i => document.getElementById(i)).filter(Boolean).map(e => e.getBoundingClientRect());

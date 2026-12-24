@@ -13,7 +13,7 @@ export function HelperNote({ ok }) {
   return html`<div class="setup-note"><${I} n="shield" /><div><b>One-time setup needed for root changes</b>
     <p>Adding, removing and installing chat models, system updates and restarts need a small root helper. Run this once on the server (in a terminal, or over Tailscale SSH):</p>
     <div class="copyline"><code>${cmd}</code><button class="btn sm" onClick=${() => navigator.clipboard?.writeText(cmd)}><${I} n="copy" />Copy</button></div>
-    <p class="muted sm">It installs <code>/usr/local/sbin/hikma-root</code>, which can only do the listed jobs and checks every path it is given. Undo: <code>sudo rm /usr/local/sbin/aictl-root /etc/sudoers.d/aictl</code></p></div></div>`;
+    <p class="muted sm">It installs <code>/usr/local/sbin/hikma-root</code>, which can only do the listed jobs and checks every path it is given. Undo: <code>sudo rm /usr/local/sbin/hikma-root /etc/sudoers.d/hikma</code></p></div></div>`;
 }
 
 export function TaskList({ tasks, ui, kinds }) {

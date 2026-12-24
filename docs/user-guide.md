@@ -25,6 +25,12 @@ start image and press **Make it**. Leave the seed empty for a new variation each
 
 **Gallery.** Everything ComfyUI saved, with its prompt, model and seed. Deleted files go to the server's Trash.
 
+**Memory check for Create.** GPU memory is ordinary system memory on these machines, so a job that needs more than
+is free can freeze the computer. While a ComfyUI job runs, Hikma notes the most memory ComfyUI held, and keeps that
+peak for the workflow. Before you queue another job of that workflow, Create compares the peak with what is free now.
+If it will not fit, it says by how much, offers Video mode (which unloads the chat model), and asks before queuing
+anyway. A workflow that has never run here is not checked.
+
 ## Manage
 
 **Models.**
@@ -32,6 +38,10 @@ start image and press **Make it**. Leave the seed empty for a new variation each
   this machine. Downloads continue after a dropped connection or a restart, and are checked before they are installed.
 - *What fits in memory*: what each model needs at each context length. Move the slider to keep memory free for video.
 - *Files on disk*: which model uses each file; the *Unused* filter finds what can go.
+- *Settings* (the sliders button on a model, or `hikma model-set`): its context length; a **thinking limit** for a
+  model that spends its whole answer thinking; a **LoRA**, a small add-on file from the chat model folder that changes
+  how the model answers; and **your own chat template**, for a model whose built-in template the chat server refuses.
+  Changes apply when the chat server restarts.
 - After adding or removing a model, press **Apply changes** to restart the chat server.
 
 **Schedule.** Switch modes at night, check for updates, back up settings. By default an action is skipped while a job
@@ -69,6 +79,13 @@ After a sudden stop, Hikma puts things back (Hardware → *Power cuts*):
 
 Nothing is restored when the computer has been running for more than 15 minutes before Hikma starts.
 
+### When the power goes
+
+Hardware → *Power cuts* shows the cuts of the last 30 days: how many, how long the power usually stayed off, at which
+hours of the day they fell, and on which days. `hikma crashes` prints the same in one line. When three or more cuts fell
+around the present hour, Create (for videos) and the download dialog say so before you start long work. With a UPS
+connected the warning is not shown.
+
 ### Battery backup (UPS)
 
 With a UPS connected by USB and [NUT](https://networkupstools.org/) or apcupsd set up (see [Setup](setup.md)), Hikma
@@ -78,8 +95,9 @@ off). Put the router on the UPS too, or you will not get the alert.
 
 ## Language
 
-Customize (the sliders button) → *Language*: English, العربية, or Automatic, which follows the browser. Arabic turns the
-whole layout right-to-left. Names, prompts, chat messages and log lines stay as they are. Some server messages,
+Customize (the sliders button) → *Language*: English, العربية, کوردی (Sorani), اردو, Français, Türkçe, or Automatic,
+which follows the browser. Arabic, Kurdish and Urdu turn the whole layout right-to-left. The translations other than
+Arabic were not checked by native speakers yet: corrections are welcome (see CONTRIBUTING). Names, prompts, chat messages and log lines stay as they are. Some server messages,
 such as older Activity entries, stay in English. The choice is kept per browser.
 
 ## Alerts

@@ -53,6 +53,26 @@ jobs:
       - name: Open every page in a real browser, against the demo
         run: node scripts/browser-test.mjs
 
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build
+      - run: python -m build
+      - name: Install the wheel somewhere clean and start the demo from it
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/clean/bin/hikma demo --port 8096 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8096/api/status >/dev/null && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:8096/api/status | grep -q '"demo": true'
+          curl -sf -o /dev/null http://127.0.0.1:8096/static/js/i18n/ar.js
+          test -f "$(/tmp/clean/bin/python -c 'import hikma, pathlib; print(pathlib.Path(hikma.__file__).parent / "root/hikma-root")')"
+
   shell:
     runs-on: ubuntu-latest
     steps:

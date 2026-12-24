@@ -35,7 +35,7 @@ version = { attr = "hikma.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-hikma = ["static/**/*"]
+hikma = ["static/**/*", "root/*", "example.toml"]
 
 [tool.ruff]
 line-length = 140

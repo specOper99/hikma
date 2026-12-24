@@ -94,9 +94,10 @@ export function Sheet({ prefs, ui, actions, onClose }) {
         <button class="btn sm" onClick=${() => { onClose(); setTimeout(() => ui.setPalette(true), 50); }}><${I} n="command" />Browse actions</button></div>
 
       <h3>This browser</h3>
-      <div class="setting"><span>Language</span><div class="seg" role="group" aria-label="Language">
-        ${[["auto", "Automatic"], ...Object.entries(LANGS).map(([v, l]) => [v, l.name])].map(([v, t]) => html`<button translate=${v === "auto" ? null : "no"} aria-pressed=${String((prefs.lang || "auto") === v)}
-          onClick=${() => { set({ lang: v }); setTimeout(() => location.reload(), 60); }}>${t}</button>`)}</div></div>
+      <div class="setting"><span>Language</span><select class="sel" aria-label="Language" value=${prefs.lang || "auto"}
+          onChange=${(e) => { set({ lang: e.currentTarget.value }); setTimeout(() => location.reload(), 60); }}>
+        <option value="auto">Automatic</option>
+        ${Object.entries(LANGS).map(([v, l]) => html`<option value=${v} translate="no" lang=${v}>${l.name}</option>`)}</select></div>
       <div class="setting"><span>Desktop notifications<small>When this page is open: finished videos and problems.</small></span>
         <${Toggle} checked=${notifOn} label="Desktop notifications" onChange=${async (on) => {
           if (!on) return set({ notify: false });

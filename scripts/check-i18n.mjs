@@ -31,7 +31,9 @@ same(tr("12:30"), "12:30", "text without letters is left alone");
 same(tr("مرحبا"), "مرحبا", "text already in another script is left alone");
 same(pickLang("ar"), "ar", "a chosen language");
 same(pickLang("auto", ["ar-IQ", "en"]), "ar", "the browser's language");
-same(pickLang("auto", ["fr-FR"]), "en", "an unknown language falls back to English");
+same(pickLang("auto", ["de-DE"]), "en", "an unknown language falls back to English");
+same(pickLang("auto", ["de-DE", "fr-FR"]), "fr", "the first language of the browser that Hikma has");
+same(pickLang("auto", ["ku"]), "ckb", "Kurdish without a script means Sorani");
 same(pickLang("xx", []), "en", "an unknown choice falls back to English");
 
 // every language file
@@ -48,6 +50,9 @@ for (const f of readdirSync(resolve(js, "i18n")).filter(f => f.endsWith(".js")))
     if (k !== k.trim()) fail(`${f}: "${k}" has spaces around it`);
   }
   console.log(`${f}: ${n} phrases`);
+}
+for (const code of Object.keys(LANGS)) {
+  if (code !== "en" && !readdirSync(resolve(js, "i18n")).includes(code + ".js")) fail(`LANGS lists "${code}" but static/js/i18n/${code}.js does not exist`);
 }
 console.log(bad ? `${bad} problem(s)` : "translations are consistent");
 process.exit(bad ? 1 : 0);

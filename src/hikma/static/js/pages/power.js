@@ -28,15 +28,15 @@ function CutCalendar() {
   const dayName = (d) => new Date(d + "T12:00:00").toLocaleDateString(loc(), { weekday: "short", day: "numeric", month: "short" });
   return html`<div class="pc">
     <div class="pc-stats"><${Stat} k=${`Cuts in ${C.days} days`} v=${C.total} sub=${`${C.last7} in the last 7 days`} />
-      ${C.off_median != null && html`<${Stat} k="Usually off for" v=${dur(Math.round(C.off_median))} sub=${`longest ${dur(Math.round(C.off_longest))}`} />`}</div>
+      ${C.off_median != null && html`<${Stat} k="Usually off for" v=${dur(Math.round(C.off_median))} sub=${`longest: ${dur(Math.round(C.off_longest))}`} />`}</div>
     <figure class="pc-fig"><figcaption>By hour of the day</figcaption>
       <div class="pc-bars" role="img" aria-label=${`Power cuts by hour of the day. Most: ${cuts(top)} at ${hour(C.hours.indexOf(top))}.`}>
-        ${C.hours.map((n, h) => html`<span key=${h} class=${h === nowH ? "now" : ""} title=${`${hour(h)} to ${hour((h + 1) % 24)}: ${n ? cuts(n) : "no cuts"}`}>
+        ${C.hours.map((n, h) => html`<span key=${h} class=${h === nowH ? "now" : ""} title=${`${n ? cuts(n) : "no cuts"} · ${hour(h)} to ${hour((h + 1) % 24)}`}>
           ${n > 0 && html`<b class="num">${n}</b>`}<i style=${{ height: (n / top * 100) + "%" }}></i></span>`)}</div>
       <div class="pc-axis" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></figure>
     <figure class="pc-fig"><figcaption>By day</figcaption>
       <div class="pc-days" role="img" aria-label=${`Power cuts per day in the last ${C.days} days`}>
-        ${C.by_day.map(d => html`<span key=${d.day} data-n=${Math.min(d.n, 4)} title=${`${dayName(d.day)}: ${d.n ? cuts(d.n) : "no cuts"}`}></span>`)}</div>
+        ${C.by_day.map(d => html`<span key=${d.day} data-n=${Math.min(d.n, 4)} title=${`${d.n ? cuts(d.n) : "no cuts"} · ${dayName(d.day)}`}></span>`)}</div>
       <div class="pc-axis" aria-hidden="true"><span>${dayName(C.by_day[0].day)}</span><span>${dayName(C.by_day[C.by_day.length - 1].day)}</span></div></figure>
     ${C.risk && html`<p class="pc-risk warn-t"><${I} n="triangle-alert" />${`The power went ${C.risk.n} times around this hour of the day (${hour(C.risk.from)} to ${hour(C.risk.to)}) in the last 30 days.`} Long jobs and big downloads are safer at another time.</p>`}
   </div>`;

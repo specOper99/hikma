@@ -16,8 +16,8 @@ Modules depend only on modules above them in this list, except where a function 
 | Machine | `system`, `services`, `tailscale`, `tuning` | Readings from /proc and /sys; systemd units and containers; Tailscale; Strix Halo checks |
 | AI services | `llm`, `comfy` | llama.cpp router (models, memory check, live requests); ComfyUI (jobs, queue, workflows) |
 | Combined | `modes`, `status`, `metrics` | One-step modes; the status snapshot, alerts and the background sampler; Prometheus output |
-| Features | `blackbox`, `recovery`, `ups`, `admin`, `ops`, `health`, `studio`, `doctor`, `release` | Readings before a sudden stop, crash reports and the power-cut test; what was running, and putting it back after a stop; battery backup; models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check |
-| Entry points | `actions`, `server`, `cli` | The action table and API reference; the HTTP server; the command line |
+| Features | `blackbox`, `recovery`, `ups`, `jobmem`, `admin`, `ops`, `health`, `studio`, `doctor`, `release` | Readings before a sudden stop, crash reports and the power-cut test; what was running, and putting it back after a stop; battery backup; models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check |
+| Entry points | `actions`, `server`, `cli`, `install`, `demo` | The action table and API reference; the HTTP server; the command line; first-time set-up; the dashboard on made-up data |
 
 Conventions:
 
@@ -32,6 +32,9 @@ Conventions:
 - **Reads are cheap or cached.** The dashboard polls `/api/status` every few seconds; slow readings
   (disk sizes, Hugging Face, journal scans) are cached or run in background threads.
 - **Root only through `root/hikma-root`.** The dashboard never runs as root and never builds a shell command.
+  The helper lives inside the package (`src/hikma/root/`; `root` at the top is a link to it) so that a pip install has it too.
+- **The demo answers every route.** `demo.py` serves the same pages from an invented machine, and the browser tests
+  run against it. A new GET route needs a demo answer (`tests/test_demo.py` fails otherwise), with invented names only.
 
 ## Front end (`src/hikma/static/`)
 

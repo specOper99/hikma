@@ -7,7 +7,10 @@
    Other changing parts, such as names, are written {a}, {b}… ("Unload {a}?").
    Mark what must never be translated (names, prompts, log lines) with translate="no". */
 
-export const LANGS = { en: { name: "English", dir: "ltr" }, ar: { name: "العربية", dir: "rtl" } };
+export const LANGS = {
+  en: { name: "English", dir: "ltr" }, ar: { name: "العربية", dir: "rtl" }, ckb: { name: "کوردی", dir: "rtl" }, fr: { name: "Français", dir: "ltr" },
+  tr: { name: "Türkçe", dir: "ltr" }, ur: { name: "اردو", dir: "rtl" },
+};
 const ATTRS = ["title", "placeholder", "aria-label", "alt"];
 const SKIP = 'script, style, pre, code, textarea, [translate="no"]';
 const NUM = /\d+(?:[.,:]\d+)*/g, NUM_SRC = "(\\d+(?:[.,:]\\d+)*)";
@@ -17,7 +20,7 @@ const cache = new Map(), doneText = new WeakMap(), doneAttr = new WeakMap(), mis
 
 /* "auto" follows the browser; anything unknown falls back to English */
 export const pickLang = (pref, browser = navigator.languages || []) =>
-  LANGS[pref] ? pref : (browser.map(l => l.toLowerCase().split("-")[0]).find(l => LANGS[l]) || "en");
+  LANGS[pref] ? pref : (browser.map(l => l.toLowerCase().split("-")[0]).map(l => l === "ku" ? "ckb" : l).find(l => LANGS[l]) || "en");  // "ku" alone: Sorani is the Kurdish we have
 export const lang = () => current;
 /* for dates: the chosen language with Western digits, or the browser's own format in English */
 export const locale = () => where;
@@ -90,7 +93,7 @@ export async function initLang(pref) {
   if (current === "en") return current;
   try { load((await import(`./i18n/${current}.js`)).default); }
   catch (e) { console.error("Hikma: could not load the language file", e); root.lang = current = "en"; root.dir = "ltr"; return current; }
-  where = ((navigator.languages || []).find(l => l.toLowerCase().startsWith(current)) || current) + "-u-nu-latn";
+  where = ((navigator.languages || []).find(l => l.toLowerCase().split("-")[0] === current) || current) + "-u-nu-latn";  // dates in the language, with Western digits
   walk(document.body);
   new MutationObserver((list) => {
     for (const m of list) {

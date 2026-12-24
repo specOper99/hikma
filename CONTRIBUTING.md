@@ -15,8 +15,13 @@ git clone <your fork> && cd hikma
 python3 -m pytest                      # needs only pytest
 ruff check src tests scripts && ruff format --check src tests scripts
 node scripts/check-imports.mjs && node scripts/check-css.mjs && node scripts/check-i18n.mjs
+node scripts/browser-test.mjs          # opens every page in Chrome or Chromium, against the demo
+bin/hikma demo                         # the dashboard on made-up data: http://127.0.0.1:8099
 HIKMA_CONFIG=hikma.example.toml bin/hikma serve   # run from the checkout
 ```
+
+You do not need the hardware to work on the interface: the demo has every page, and its buttons work on an invented
+machine. When you add a page or a route, give it a demo answer in `src/hikma/demo.py`.
 
 No other dependencies: please keep it that way. The backend uses only the Python standard library and the
 front end has no build step. If something truly needs a library, raise it in an issue first.
@@ -38,7 +43,7 @@ front end has no build step. If something truly needs a library, raise it in an 
 
 The interface is written in English and translated in the browser (`src/hikma/static/js/i18n.js`). To add a language:
 
-1. Copy `src/hikma/static/js/i18n/ar.js` to `<code>.js` and translate the right-hand side of every line.
+1. Copy `src/hikma/static/js/i18n/fr.js` (or any other language file) to `<code>.js` and translate the right-hand side of every line.
 2. Add the language to `LANGS` in `i18n.js` (its own name, and `rtl` or `ltr`).
 3. Run `node scripts/check-i18n.mjs`.
 

@@ -8,8 +8,15 @@ with ComfyUI, Open WebUI for the family, and phone alerts, all managed from any 
 scholars of many backgrounds translated, tested and freely shared knowledge. Hikma tries to do the same in a
 small way: make running your own AI understandable and open to everyone.*
 
-> Status: early (0.3). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
+> Status: early (0.4). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
 > It should work on any machine with the same stack; please report what you find.
+
+**Try it in a minute, on any computer, without the hardware:**
+
+```bash
+pipx install git+https://github.com/specOper99/hikma
+hikma demo                    # http://127.0.0.1:8099 with made-up data; nothing on your computer is read or changed
+```
 
 ![The Overview page: modes, GPU memory by owner, live readings, and what chat and ComfyUI are doing](docs/screenshots/overview.png)
 
@@ -17,11 +24,11 @@ small way: make running your own AI understandable and open to everyone.*
 |---|---|---|
 | ![The Overview page in Arabic](docs/screenshots/overview-ar.png) | ![The Overview page in the light Paper look](docs/screenshots/overview-light.png) | <img src="docs/screenshots/phone.png" alt="The Overview page on a phone" width="220"> |
 
-| Chat models | Sudden stops and power cuts | The same in Arabic |
+| Chat models | Create, with the memory check | Sudden stops and the power-cut calendar |
 |---|---|---|
-| ![The Models page: installed chat models with size, context and status](docs/screenshots/models.png) | ![The Sudden stops panel with the readings before a stop, and the Power cuts settings](docs/screenshots/sudden-stops.png) | ![The Sudden stops panel in Arabic](docs/screenshots/sudden-stops-ar.png) |
+| ![The Models page: installed chat models with size, context and status](docs/screenshots/models.png) | ![The Create page warning that a video job will not fit next to the loaded chat model](docs/screenshots/create.png) | ![The Sudden stops panel, and the calendar of power cuts by hour and by day](docs/screenshots/power-cuts.png) |
 
-Host and model names in the pictures are examples.
+The pictures are taken from the demo: the machine, the models and the jobs in them are made up.
 
 ## What it does
 
@@ -29,16 +36,16 @@ Host and model names in the pictures are examples.
 |---|---|
 | **Overview** | GPU memory by owner, live readings, one-click modes (Chat, Video, All on, All off), and what chat and ComfyUI are doing right now, side by side. |
 | **Chat** | Talk to the loaded model from the dashboard, watch its speed, run repeatable speed tests. |
-| **Create** | Make images and videos from your own ComfyUI workflows: edit the prompt, size, steps or seed, upload a start image, queue several at once. Templates come from the workflow ComfyUI saves inside every result. |
+| **Create** | Make images and videos from your own ComfyUI workflows: edit the prompt, size, steps or seed, upload a start image, queue several at once. Templates come from the workflow ComfyUI saves inside every result. Hikma learns how much memory each workflow needs and **warns before a job that will not fit** next to the loaded chat model. |
 | **Gallery** | Everything ComfyUI made, with the prompt, model and seed of each file; "make more like this"; delete to the Trash. |
-| **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. A **memory planner** shows what each model needs at every context length, with room kept free for video. |
+| **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. Each model has **settings**: context length, a thinking limit, a LoRA, and your own chat template when the built-in one fails. A **memory planner** shows what each model needs at every context length, with room kept free for video. |
 | **Health** | 30+ checks, from "does each service answer" to a **Strix Halo tuning checklist** (TTM limit, firmware VRAM, kernel, ROCm, MES firmware, GPU hangs, llama.cpp flags), plus per-service uptime history. |
 | **Stats** | Tokens per day and per model, images and videos made, chip energy and its cost. |
-| **Sudden stops** | A black box saves readings every 3 seconds. After a crash, Hikma says what most likely happened (a power cut, heat, memory, a hang) and shows the minutes before. After a power cut it loads the same chat model again and offers to re-run the jobs that were cut off. With a UPS it shuts down cleanly before the battery is empty. |
+| **Sudden stops** | A black box saves readings every 3 seconds. After a crash, Hikma says what most likely happened (a power cut, heat, memory, a hang) and shows the minutes before. After a power cut it loads the same chat model again and offers to re-run the jobs that were cut off. With a UPS it shuts down cleanly before the battery is empty. A **power-cut calendar** shows at which hours the power usually goes and how long it stays off, and warns before long work in a risky hour. |
 | **Processes, Hardware, Logs, Activity** | Programs and containers, temperatures and disks, a searchable system log, and a full audit trail of who changed what. |
 | **Schedule** | Switch to Video mode at night, check for updates every morning, tidy up weekly; skipped automatically while a job runs. |
 | **System** | Updates, restart, clean-up, alert thresholds, access roles and API tokens, and a setup check that says how to fix what's missing. |
-| **Everywhere** | Phone push alerts (ntfy) and webhooks (Discord, Slack, Home Assistant), notification bell, command palette (`/`), keyboard shortcuts (`?`), three looks, light and dark, in English and Arabic (right-to-left). On a phone it installs as an app with a bottom tab bar. |
+| **Everywhere** | Phone push alerts (ntfy) and webhooks (Discord, Slack, Home Assistant), notification bell, command palette (`/`), keyboard shortcuts (`?`), three looks, light and dark, in English, Arabic, Kurdish (Sorani), Urdu, French and Turkish, with right-to-left layouts. On a phone it installs as an app with a bottom tab bar. |
 
 Also: a Prometheus endpoint at `/metrics`, a JSON API for everything (`/api/help`), and a `hikma` command
 that does what the dashboard does, so scripts and AI agents on the machine can use it too.
@@ -59,10 +66,17 @@ Every path, port and service name can be changed in the config file, and anythin
 ## Install
 
 ```bash
+pipx install git+https://github.com/specOper99/hikma
+hikma install                 # a starter config, and the dashboard as a user service
+hikma doctor                  # what is ready, what is missing, and how to fix it
+```
+
+Or from a checkout, which is also how you work on Hikma:
+
+```bash
 git clone https://github.com/specOper99/hikma.git ~/hikma
 cd ~/hikma
-scripts/install.sh            # `hikma` command, a starter config, and the dashboard as a user service
-hikma doctor                  # what is ready, what is missing, and how to fix it
+scripts/install.sh            # the same, plus a `hikma` command in ~/.local/bin
 ```
 
 Open <http://127.0.0.1:8090>. To use it from your phone or laptop, share it on your tailnet:
@@ -77,6 +91,8 @@ as root, Hikma uses a small, audited helper that can do only those jobs and chec
 ```bash
 sudo bash root/install.sh     # undo: sudo rm /usr/local/sbin/hikma-root /etc/sudoers.d/hikma
 ```
+
+(With pipx, `hikma install` prints the full path of that script.)
 
 Running from the checkout without installing: `bin/hikma serve`.
 
@@ -115,6 +131,7 @@ See [SECURITY.md](SECURITY.md) for reporting a vulnerability.
 | [Strix Halo settings](docs/strix-halo.md) | memory, kernel, firmware and llama.cpp, with sources |
 | [API reference](docs/api.md) | every route, its role and its body |
 | [Architecture](docs/architecture.md) | how the code is organised |
+| [Releasing](docs/releasing.md) | tagging a release, screenshots, publishing to PyPI |
 
 ## Strix Halo notes
 
@@ -127,7 +144,9 @@ its source. The Health page checks them for you.
 ```bash
 python3 -m pytest             # tests (standard library + pytest only)
 ruff check src tests && ruff format --check src tests
-bin/hikma serve               # run from the checkout
+node scripts/browser-test.mjs # every page in a real browser, against the demo
+bin/hikma demo                # the dashboard on made-up data
+bin/hikma serve               # the real thing, from the checkout
 ```
 
 The front end is Preact + htm with **no build step**: edit `src/hikma/static/js/*.js` and reload.

@@ -1,0 +1,69 @@
+# Hikma settings. Copy to ~/.config/hikma/config.toml (scripts/install.sh does this) and adjust.
+# Every key is optional: what you leave out keeps the default shown here.
+
+[dashboard]
+port = 8090                         # served on 127.0.0.1 only; share it over Tailscale (see README)
+unit = "hikma.service"              # the user unit that runs `hikma serve`
+data_dir = "~/.local/share/hikma"   # activity log, history, settings, schedule, usage stats
+outputs_dir = "~/Pictures/AI"       # where ComfyUI saves images and videos (its --output-directory)
+default_model = ""                  # the model `hikma mode chat` loads; empty = the first preset
+
+[chat]                              # llama.cpp `llama-server` in router mode
+url = "http://127.0.0.1:1234"
+unit = "llama.service"              # a system unit
+presets = "/etc/llama/llama.ini"    # the router's --models-preset file
+models_dir = "/var/lib/llama/models"
+install_dir = "/opt/llama.cpp/current"
+
+[speech]                            # optional second llama-server for speech-to-text
+enabled = true
+url = "http://127.0.0.1:1236"
+unit = "llama-speech.service"
+
+[comfyui]
+enabled = true
+url = "http://127.0.0.1:8188"
+unit = "comfyui.service"            # a user unit
+dir = "~/AI/ComfyUI"
+log = "~/AI/logs/comfyui.log"
+idle_timer = "comfyui-idle-free.timer"   # optional user timer that frees ComfyUI memory when idle; "" to hide
+
+[openwebui]                         # Docker container (rootless Docker is fine)
+enabled = true
+url = "http://127.0.0.1:3000"
+container = "open-webui"
+
+[alerts]                            # ntfy in Docker, for phone push alerts
+enabled = true
+url = "http://127.0.0.1:2586"
+container = "ntfy"
+
+[tailscale]
+enabled = true
+# name = [https port on your tailnet, local port, label]
+shares.chat = [443, 1234, "Chat page & API"]
+shares.openwebui = [3000, 3000, "Open WebUI"]
+shares.comfyui = [8443, 8188, "ComfyUI"]
+shares.speech = [10000, 1236, "Speech-to-text API"]
+shares.alerts = [2586, 2586, "Phone alerts (ntfy)"]
+shares.dashboard = [8090, 8090, "This dashboard"]
+
+[admin]
+helper = "/usr/local/sbin/hikma-root"   # installed by `sudo bash root/install.sh`
+staging_dir = "~/.local/share/hikma/staging"
+apt_log = "/var/log/hikma-apt.log"
+
+[access]
+local = "admin"                     # role for requests from this machine itself
+# other Tailscale logins (share the machine with them in Tailscale first); you, the owner, are always admin
+users = {}                          # { "friend@example.com" = "viewer", "partner@example.com" = "operator" }
+
+[updates]
+check = true                        # look for a newer Hikma when the System page is opened (at most once a day)
+repository = "specOper99/hikma"
+
+[storage]
+# extra folders to show on the Storage panel
+extra = [
+  # { label = "3D models", path = "~/AI/models" },
+]
