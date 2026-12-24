@@ -743,6 +743,8 @@ def _run_item(it, manual=False):
         try:
             from .actions import ACTIONS  # imported here: the action table itself imports this module
 
+            if it["action"] not in SCHED_ACTIONS:  # a schedule file that was edited or restored by hand
+                raise HikmaError("this is not an action Hikma schedules")
             msg = ACTIONS[it["action"]](dict(it.get("body", {})), src)
             res = {"t": time.time(), "ok": True, "text": str(msg)[:300]}
         except Exception as e:

@@ -118,3 +118,15 @@ def test_alerts_respect_muting_and_short_jobs(monkeypatch):
     notify.maybe_push("job_done", "short job", {"took": 5})
     notify.maybe_push("action", "not an alert", {})
     assert sent == ["disk full"], "webhooks work with phone alerts off; muted, short and other events stay quiet"
+
+
+def test_a_name_that_leads_to_a_link_local_address_gets_nothing(monkeypatch):
+    from hikma import webhooks
+
+    answers = {"metadata.example": "169.254.169.254", "ha.example": "192.168.1.5"}
+    monkeypatch.setattr(webhooks.socket, "getaddrinfo", lambda host, port: [(2, 1, 6, "", (answers[host], 0))])
+    assert not webhooks.reachable("https://metadata.example/latest") and webhooks.reachable("https://ha.example/hook")
+    sent = []
+    monkeypatch.setattr(webhooks.urllib.request, "build_opener", lambda *a: sent.append(a))
+    res = webhooks.deliver({"id": "h1", "url": "https://metadata.example/x", "format": "json"}, "alert", "text")
+    assert res["ok"] is False and not sent

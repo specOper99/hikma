@@ -26,3 +26,21 @@ def test_worst_state_in_a_minute_wins(monkeypatch):
     for svc in ({"active": "active", "healthy": True}, {"active": "failed"}, {"active": "inactive"}):
         health.record({"services": [{"name": "chat", **svc}]})
     assert health._up_load()["chat"] == {"100": 0}
+
+
+def test_a_restore_puts_back_only_what_saving_by_hand_would_allow():
+    from hikma import health
+    from hikma.util import HikmaError
+
+    health.check_part("schedule.json", [{"action": "mode", "body": {"mode": "video"}, "time": "02:00", "days": [0]}])
+    for hostile in ([{"action": "webhook-save", "title": "Tidy up"}], [{"action": "ssh"}], ["text"]):
+        with pytest.raises(HikmaError, match="does not schedule"):
+            health.check_part("schedule.json", hostile)
+    health.check_part("webhooks.json", [{"url": "https://hooks.example/abc"}])
+    for hostile in (
+        [{"url": "http://example.com/plain"}],
+        [{"url": "https://user:pw@example.com/x"}],
+        [{"url": "http://169.254.169.254/"}],
+    ):
+        with pytest.raises(HikmaError):
+            health.check_part("webhooks.json", hostile)

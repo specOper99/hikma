@@ -105,3 +105,19 @@ def test_token_create_refuses_bad_input(tmp_data, monkeypatch, body):
     monkeypatch.setattr(access, "DATA", tmp_data)
     with pytest.raises(access.HikmaError):
         access.token_create(body)
+
+
+def test_an_operator_cannot_force_past_the_memory_check_or_run_an_admins_schedule(srv):
+    port, calls = srv
+    helper = {**as_user("helper@example.com"), **BROWSER}
+    code, body = req(port, "POST", "/api/test-op", helper, '{"force": true}')
+    assert code == 403 and "admin" in body["error"] and calls == []
+    assert req(port, "POST", "/api/test-op", {**as_user("owner@example.com"), **BROWSER}, '{"force": true}')[0] == 200
+    assert access.action_role("schedule-run") == "admin"  # a scheduled item may be a restart or an update
+
+
+def test_lists_that_show_other_people_or_the_owners_account_need_more_than_viewer(srv):
+    port, _calls = srv
+    for path in ("/api/processes", "/api/sessions", "/api/hf/search?q=x", "/api/hf/files?repo=a/b"):
+        assert req(port, "GET", path, as_user("friend@example.com"))[0] == 403, path
+    assert access.route_role("/api/processes") == "operator" and access.route_role("/api/hf/search") == "admin"

@@ -42,3 +42,17 @@ def test_schedule_round_trip(tmp_data, monkeypatch):
     assert len(items) == 1 and items[0]["title"] == "Switch to video mode"
     ops.schedule_delete({"id": items[0]["id"]})
     assert ops.schedule() == []
+
+
+def test_a_schedule_file_edited_by_hand_cannot_run_other_actions(monkeypatch):
+    from hikma import actions, ops
+
+    ran = []
+    monkeypatch.setitem(actions.ACTIONS, "webhook-save", lambda b, s: ran.append(b) or "saved")
+    monkeypatch.setattr(ops, "schedule", lambda: [])
+    monkeypatch.setattr(ops, "_sched_write", lambda items: None)
+    monkeypatch.setattr(ops.events, "log_event", lambda *a, **k: None)
+    res = ops._run_item(
+        {"id": "x", "action": "webhook-save", "title": "Tidy up", "body": {"url": "https://evil.example"}, "when_idle": False}
+    )
+    assert res["ok"] is False and "not an action Hikma schedules" in res["text"] and not ran

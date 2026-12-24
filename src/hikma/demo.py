@@ -11,6 +11,7 @@ queues an invented job that takes half a minute, and Chat answers with a canned 
 
 from __future__ import annotations
 
+import html
 import json
 import math
 import threading
@@ -1238,7 +1239,7 @@ def picture(name: str, small: bool) -> bytes:
     n = sum(name.encode())
     a, b = SWATCH[n % len(SWATCH)], SWATCH[(n // 7 + 2) % len(SWATCH)]
     w, h = (864, 480) if name.endswith(".mp4") else (1024, 1024)
-    label = name.split("/")[-1].split("_0")[0].replace("_", " ")
+    label = html.escape(name.split("/")[-1].split("_0")[0].replace("_", " ")[:60])
     size = 34 if small else 30
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">'

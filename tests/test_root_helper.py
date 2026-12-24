@@ -99,7 +99,8 @@ def test_a_chat_template_is_installed_checked_and_removed_with_its_preset(helper
     staged.write_text("{{ messages[0].content }}")
     helper.install_template(str(staged), "used")
     dest = helper.TEMPLATES / "used.jinja"
-    assert dest.read_text() == "{{ messages[0].content }}" and not staged.exists()
+    assert dest.read_text() == "{{ messages[0].content }}"
+    assert staged.exists()  # nothing is deleted by name as root: the caller removes its own staged copy
     helper.preset_set("used", [f"chat-template-file={dest}"])
     assert dict(helper.ini_sections(helper.INI.read_text()))["used"]["chat-template-file"] == str(dest)
     helper.preset_set("used", ["chat-template-file="])
@@ -120,3 +121,33 @@ def test_a_chat_template_is_installed_checked_and_removed_with_its_preset(helper
     helper.install_template(str(helper.STAGING / "again.jinja"), "used")
     helper.preset_remove("used")
     assert not dest.exists()
+
+
+def test_names_and_numbers_are_matched_whole(helper):
+    model = f"model={helper.MODELS / 'sub/orphan.gguf'}"
+    assert refused(helper.preset_add, "x\n", [model])  # a line break after a valid name
+    assert refused(helper.preset_add, "ok", [model, "ctx-size=４０９６"])  # digits of another script
+    assert refused(helper.preset_set, "used", ["reasoning-budget=1\n[evil]"])
+    assert refused(helper.preset_set, "used", ["spec-type=draft-mtp\nmodel = /etc/passwd"])
+    assert "[evil]" not in helper.INI.read_text() and "passwd" not in helper.INI.read_text()
+
+
+def test_a_model_is_installed_from_the_open_file_not_from_its_name(helper, tmp_path, monkeypatch):
+    monkeypatch.setattr(helper.os, "chown", lambda *a, **k: None)  # the tests are not root
+    good = helper.STAGING / "job" / "new-Q8_0.gguf"
+    good.parent.mkdir()
+    good.write_text("weights")
+    helper.install_model(str(good), "new")
+    assert (helper.MODELS / "new/new-Q8_0.gguf").read_text() == "weights" and not good.exists()
+
+    (helper.STAGING / "dir.gguf").mkdir()  # a folder with a model's name
+    assert refused(helper.install_model, str(helper.STAGING / "dir.gguf"), "new")
+    assert not (helper.MODELS / "new/dir.gguf").exists()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "theirs.gguf").write_text("someone else's model")
+    os.symlink(elsewhere, helper.STAGING / "linked")  # a staging subfolder swapped for a link
+    assert refused(helper.install_model, str(helper.STAGING / "linked/theirs.gguf"), "new")
+    assert (elsewhere / "theirs.gguf").exists() and not (helper.MODELS / "new/theirs.gguf").exists()
+    os.link(helper.MODELS / "sub/used.gguf", helper.STAGING / "hard.gguf")  # a second name for a file in use
+    assert refused(helper.install_model, str(helper.STAGING / "hard.gguf"), "new")

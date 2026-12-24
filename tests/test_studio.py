@@ -148,3 +148,23 @@ def test_a_chat_message_for_a_model_that_is_not_loaded_is_refused(monkeypatch):
     sent = []
     studio.stream_chat(type("H", (), {"send": lambda self, code, obj: sent.append((code, obj))})(), {"model": "m", "messages": []})
     assert sent[0][0] == 400 and "not loaded" in sent[0][1]["error"]
+
+
+def test_create_takes_an_image_name_not_a_path(monkeypatch):
+    graph = {"1": {"class_type": "LoadImage", "inputs": {"image": "start.png"}}, "2": {"class_type": "KSampler", "inputs": {"seed": 1}}}
+    monkeypatch.setattr(studio, "templates", lambda: [{"id": "t1", "name": "Edit", "kind": "image", "graph": graph}])
+    monkeypatch.setattr(studio.comfy, "comfy", lambda: {"up": True})
+    monkeypatch.setattr(studio.comfy, "comfy_pid", lambda: None)
+    key = studio.fields(graph)["images"][0]["key"]
+    for bad in ("/etc/hostname.png", "../secret.png", "a\nb.png"):
+        with pytest.raises(HikmaError, match="bad image name"):
+            studio.create({"template": "t1", "images": {key: bad}})
+
+
+def test_a_file_with_something_else_in_its_workflow_chunk_does_not_break_the_gallery(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio, "OUTPUTS", tmp_path)
+    monkeypatch.setattr(studio, "DATA", tmp_path / "data")
+    (tmp_path / "odd.png").write_bytes(b"not really a png")
+    monkeypatch.setattr(studio, "_png_prompt", lambda p: ("[1]", (64, 64)))  # valid JSON, but not a workflow
+    info = studio.media_info("odd.png")
+    assert info["rel"] == "odd.png" and not info.get("models")

@@ -16,8 +16,8 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/output?f=<path>` | viewer | a file from ~/Pictures/AI |
 | `/api/fit` | viewer | for each chat model: estimated memory need and whether loading it now leaves enough free |
 | `/api/inventory` | viewer | chat model presets, every model file and who uses it, ComfyUI model folders, disk space |
-| `/api/hf/search?q=<text>&kind=gguf\|all` | viewer | search Hugging Face |
-| `/api/hf/files?repo=<owner/name>` | viewer | model files in a Hugging Face repository (split GGUFs grouped) |
+| `/api/hf/search?q=<text>&kind=gguf\|all` | admin | search Hugging Face |
+| `/api/hf/files?repo=<owner/name>` | admin | model files in a Hugging Face repository (split GGUFs grouped) |
 | `/api/system` | viewer | versions, update state, background tasks, cleanup sizes |
 | `/api/tasks` | viewer | background tasks (downloads, updates) with progress |
 | `/api/preset-template?id=` | admin | the chat template a model uses in place of its built-in one (empty if none) |
@@ -29,12 +29,12 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/webhooks` | admin | webhooks for alerts (addresses masked) |
 | `/api/tokens` | admin | people, roles and API tokens (without the tokens themselves) |
 | `/api/backups` | admin | saved settings backups; download one with /api/backup?name=<name> |
-| `/api/processes` | viewer | processes by CPU and memory, with totals |
+| `/api/processes` | operator | processes by CPU and memory, with totals |
 | `/api/containers` | viewer | Docker containers with CPU and memory |
 | `/api/container-logs?name=<container>&n=200` | operator | container logs |
 | `/api/ports` | viewer | listening ports and who can reach them |
 | `/api/hardware` | viewer | CPU, memory, sensors, disks, network, recent boots |
-| `/api/sessions` | viewer | logins and the devices that used this dashboard |
+| `/api/sessions` | operator | logins and the devices that used this dashboard |
 | `/api/log-search?unit=all&since=1h&level=warnings&q=<text>` | operator | search the system logs |
 | `/api/schedule` | viewer | scheduled actions |
 | `/api/alert-rules` | viewer | alert thresholds |
@@ -88,7 +88,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/container` | admin | `{"name": "<container>", "action": "start \| stop \| restart"}` |
 | `/api/schedule-save` | admin | `{"item": {"id": "<omit for new>", "action": "mode", "body": {"mode": "video"}, "time": "01:00", "days": [0, 1, 2, 3, 4, 5, 6], "enabled": true, "when_idle": true}}` |
 | `/api/schedule-delete` | admin | `{"id": "<id>"}` |
-| `/api/schedule-run` | operator | `{"id": "<id>"}` |
+| `/api/schedule-run` | admin | `{"id": "<id>"}` |
 | `/api/mute` | operator | `{"hours": 2, "key": "<alert key, or omit for all phone alerts; hours 0 unmutes>"}` |
 | `/api/restore` | admin | `{"backup": "<contents of a backup file>", "parts": ["settings.json", "schedule.json"]}` |
 | `/api/chat-stream` | operator | `{"model": "qwen4", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 2048, "temperature": 0.7, "thinking": false, "_": "server-sent events, as the OpenAI API streams"}` |

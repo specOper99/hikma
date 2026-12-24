@@ -350,6 +350,21 @@ def backup_file(name):
     return DATA / "backups" / name if name in {b["name"] for b in backup_list()} else None
 
 
+def check_part(name, value):
+    """A backup file can come from anywhere: what it puts back must pass the checks that saving it by hand would."""
+    if name == "schedule.json":
+        for it in value if isinstance(value, list) else []:
+            if not isinstance(it, dict) or it.get("action") not in ops.SCHED_ACTIONS:
+                raise HikmaError("schedule.json in the backup holds an action that Hikma does not schedule")
+    if name == "webhooks.json":
+        from . import webhooks  # imported here: only a restore needs it
+
+        for hook in value if isinstance(value, list) else []:
+            if not isinstance(hook, dict):
+                raise HikmaError("webhooks.json in the backup is damaged")
+            webhooks.check_url(str(hook.get("url", "")))
+
+
 def restore(body, source="hikma"):
     b = body.get("backup") or {}
     if b.get("kind") not in ("hikma-backup", "aictl-backup"):
@@ -361,6 +376,7 @@ def restore(body, source="hikma"):
             v = b["files"][p]
             if not isinstance(v, (dict, list)):
                 raise HikmaError(f"{p} in the backup is damaged")
+            check_part(p, v)
             dest = DATA / p
             if dest.exists():
                 shutil.copy2(dest, dest.with_suffix(".before-restore"))

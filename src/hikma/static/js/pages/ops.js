@@ -8,7 +8,7 @@ import { PowerPanel } from "./power.js";
 /* ---------------- ops pages: processes, hardware, logs, schedule ---------------- */
 export function ProcessesPage({ S, ui }) {
   const [tab, setTab] = useState("proc"), [sort, setSort] = useState("cpu"), [q, setQ] = useState(""), [mine, setMine] = useState(false), [modal, setModal] = useState(null);
-  const [P, reloadP] = useJSON("processes", [], tab === "proc" ? 3000 : 0);
+  const [P, reloadP, perr] = useJSON("processes", [], tab === "proc" ? 3000 : 0);
   const [C, reloadC] = useJSON("containers", [], tab === "ctr" ? 6000 : 0);
   const [N] = useJSON("ports", [], 0);
   const stop = async (p, sig) => {
@@ -38,7 +38,7 @@ export function ProcessesPage({ S, ui }) {
           <div class="inp-i sm-s"><${I} n="search" /><input class="inp" placeholder="Filter" value=${q} onInput=${e => setQ(e.currentTarget.value)} aria-label="Filter processes" /></div>
           <${Seg} label="Sort" value=${sort} onChange=${setSort} options=${[["cpu", "CPU"], ["mem", "Memory"]]} />
           <label class="chk"><input type="checkbox" checked=${mine} onChange=${() => setMine(!mine)} />Mine only</label>`}</div></div>
-      ${tab === "proc" && (!P ? html`<div class="quiet mx">Loading…</div>` : html`<div class="table proc">
+      ${tab === "proc" && (!P ? html`<div class="quiet mx">${perr || "Loading…"}</div>` : html`<div class="table proc">
         <div class="tr th"><span>Program</span><span>User</span><span>CPU</span><span>Memory</span><span>PID</span><span></span></div>
         ${list.slice(0, 60).map(p => html`<div class="tr" key=${p.pid}>
           <span class="nm"><b>${p.label ? html`${p.label} <small class="mono">${p.name}</small>` : p.name}</b><small class="mono" translate="no" title=${p.cmd}>${p.cmd}</small></span>
@@ -210,9 +210,9 @@ export function SchedulePage({ S, ui }) {
 }
 
 export function SessionsPanel() {
-  const [D] = useJSON("sessions", [], 15000);
+  const [D, , derr] = useJSON("sessions", [], 15000);
   return html`<${Panel} id="s-sess" span=${6} title="Who is connected" icon="users">
-    ${!D ? html`<div class="quiet mx">Loading…</div>` : html`
+    ${!D ? html`<div class="quiet mx">${derr || "Loading…"}</div>` : html`
       <div class="side-sub pad">Logged in on the computer</div>
       <div class="rows">${D.logins.length ? D.logins.map(l => html`<div key=${l.id}><span class="led ${l.state === "active" ? "ok" : ""}"></span>
         <div class="nm"><b>${l.user}</b><small>${l.remote ? `remote from ${l.host || "?"}` : l.type === "wayland" || l.type === "x11" ? "at the desktop" : l.service}${l.tty ? " · " + l.tty : ""} · since ${l.since?.split(" ").slice(1, 3).join(" ")}</small></div></div>`)

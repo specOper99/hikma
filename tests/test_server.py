@@ -75,3 +75,35 @@ def test_cross_site_posts_are_refused(port, headers):
 def test_same_site_post_passes_the_checks(port):
     h = {"X-Hikma": "1", "Origin": "http://127.0.0.1:8090", "Sec-Fetch-Site": "same-origin"}
     assert req(port, "POST", "/api/nope", h, "{}")[0] == 404
+
+
+def raw(port, data):
+    """Send bytes as they are and return everything the server answers before it closes the connection."""
+    import socket
+
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.sendall(data)
+        s.shutdown(socket.SHUT_WR)
+        out = b""
+        while chunk := s.recv(65536):
+            out += chunk
+    return out
+
+
+@pytest.mark.parametrize("outer", ["POST /api/nothing", "GET /api/status", "PUT /api/status"])
+def test_a_request_hidden_in_an_unread_body_is_never_run(port, monkeypatch, outer):
+    """The body of a refused or bodiless request must not be read as a second request: that one would carry no
+    proxy headers, so it would count as the owner's."""
+    ran = []
+    monkeypatch.setitem(server.actions.ACTIONS, "reboot", lambda body, source: ran.append(body) or "rebooting")
+    inner = b"POST /api/reboot HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Hikma: 1\r\nContent-Length: 2\r\n\r\n{}"
+    head = f"{outer} HTTP/1.1\r\nHost: 127.0.0.1\r\nTailscale-User-Login: stranger@example.com\r\nX-Forwarded-For: 100.64.0.9\r\n"
+    answer = raw(port, head.encode() + f"Content-Length: {len(inner)}\r\n\r\n".encode() + inner)
+    assert answer.count(b"HTTP/1.") == 1 and not ran  # one answer, for the outer request only
+    assert b"connection: close" in answer.lower()
+
+
+def test_every_answer_closes_its_connection(port):
+    for method, path, headers in [("GET", "/", {}), ("GET", "/static/css/app.css", {}), ("POST", "/api/mode", {"X-Hikma": "1"})]:
+        _code, got, _body = req(port, method, path, headers, body=b"{}" if method == "POST" else None)
+        assert got.get("Connection") == "close", path

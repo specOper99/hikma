@@ -33,6 +33,7 @@ How Hikma keeps the untrusted out:
 | Path traversal | Every file path is resolved and checked against its folder before use |
 | Privilege escalation | The dashboard runs as the user; root actions go through `hikma-root`, which takes a fixed list of commands, validates every argument, never uses a shell and refuses files in use |
 | Malicious downloads | Files are checked against the publisher's SHA-256 before installation; downloads go to a staging folder owned by the user |
+| A request hidden inside another request's body (request smuggling) | Each connection carries one request and is then closed, so an unread body is never parsed as a request of its own |
 
 Out of scope: an attacker who already runs code as the owner's user, or has the owner's Tailscale account.
 

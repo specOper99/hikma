@@ -210,6 +210,8 @@ def media_info(rel, want_graph=False):
             graph = json.loads(prompt)
         except Exception:
             graph = None
+    if not (isinstance(graph, dict) and all(isinstance(n, dict) for n in graph.values())):
+        graph = None  # a file can carry anything in its text chunk: only a workflow is read as one
     d = comfy.describe_graph(graph) if graph else {}
     info = {
         "rel": rel,
@@ -528,8 +530,8 @@ def create(body, source="hikma"):
             nid, k = target.split(".", 1)
             g[nid]["inputs"][k] = int(v) if is_int else v
     for key, val in (body.get("images") or {}).items():
-        if not re.match(r"^[\w ()\-.\[\]/]{1,200}$", str(val)) or ".." in str(val):
-            raise HikmaError("bad image name")
+        if not re.fullmatch(r"[\w ()\-.\[\]/]{1,200}", str(val)) or ".." in str(val) or str(val).startswith("/"):
+            raise HikmaError("bad image name")  # a name inside ComfyUI's input folder, never a path of its own
         put(key, str(val))
     seeds = body.get("seeds") or {}
     for s in f["seeds"]:

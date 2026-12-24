@@ -50,6 +50,18 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "hikma"
     protocol_version = "HTTP/1.1"
 
+    def parse_request(self):
+        """One request per connection. A request whose body is not read (a refused POST, a GET with a body, an
+        unknown method) would otherwise leave that body on the connection, where it is parsed as the next request:
+        one without the proxy's identity headers, so it would count as a local, trusted request."""
+        ok = super().parse_request()
+        self.close_connection = True
+        return ok
+
+    def end_headers(self):
+        self.send_header("Connection", "close")  # tells the client, and sets close_connection for this response
+        super().end_headers()
+
     def log_message(self, fmt, *args):
         if self.command == "POST":
             sys.stderr.write("{} {}\n".format(self.headers.get("Tailscale-User-Login", "local"), fmt % args))
@@ -291,6 +303,9 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
             cap = {"restore": 2_000_000, "comfy-upload": 36_000_000, "create": 400_000}.get(name, 10000)
             body = json.loads(self.rfile.read(min(n, cap)) or b"{}")
+            if isinstance(body, dict) and body.get("force") and not access.allows(self.ident["role"], "admin"):
+                # "force" skips a memory check that keeps the computer from freezing
+                return self.send(403, {"ok": False, "error": "only an admin can do this past the memory check"})
             msg = actions.ACTIONS[name](body, self.source())
             status._status_cache["t"] = 0
             return self.send(200, {"ok": True, **msg} if isinstance(msg, dict) else {"ok": True, "message": msg})

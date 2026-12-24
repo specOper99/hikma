@@ -48,8 +48,7 @@ OPERATOR_ACTIONS = {
     "notify-test",
     "mute",
     "task-cancel",
-    "schedule-run",
-}
+}  # not "schedule-run": a scheduled item can be an admin's action (restart, updates), so running it now is one too
 # read-only routes that need more than viewer
 GET_ROLES = {
     "/api/backup": "admin",
@@ -62,6 +61,10 @@ GET_ROLES = {
     "/api/power-calendar": "operator",
     "/api/container-logs": "operator",
     "/api/log-search": "operator",
+    "/api/processes": "operator",  # every user's command lines
+    "/api/sessions": "operator",  # who is logged in, and from where
+    "/api/hf/search": "admin",  # asked with the owner's Hugging Face token, so private repositories show
+    "/api/hf/files": "admin",
 }
 
 _lock = threading.Lock()

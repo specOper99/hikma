@@ -26,6 +26,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
   Arabic, at desktop and phone size, presses the main buttons, and fails on any script error or failed request.
   CI runs it, and also builds the package and starts the demo from the installed wheel.
 
+### Security
+An independent review of the code found the problems below. All are fixed, each with a test. **Update from any
+earlier version**, and run `sudo bash root/install.sh` again so the root helper is replaced too.
+- **A request could hide a second one in its body.** The server kept a connection open after refusing a request
+  without reading its body, and then read that body as a new request. The hidden request carried none of the
+  proxy's identity headers, so it counted as the owner's: a web page open in your browser, or any device on your
+  tailnet, could have run admin actions. Every connection now carries one request.
+- **Root helper.** `install-model` checked a file by name and then moved it by name, so a compromised dashboard
+  account could swap the name in between and delete or misplace other files. Both installs now pin the staging folder,
+  check the open file, and delete nothing by name. Names and numbers are matched whole (a trailing line break or
+  another script's digits were accepted), and no setting may contain a control character.
+- An operator could run any scheduled action on demand, including an admin's restart or update, and could force a
+  model load or a job past the memory check. Both now need the admin role.
+- A viewer could list every user's processes and logins, and could search Hugging Face with the owner's token (which
+  shows private repositories). These now need the operator or admin role.
+- A restored backup could put back a schedule that runs actions Hikma never schedules, or a webhook address that
+  skips the address check. A scheduled item is also checked again when it runs.
+- Webhooks are no longer sent to a name that resolves to a link-local address.
+- Create took an absolute path as an image name. A result file whose embedded workflow is not a workflow no longer
+  breaks the Gallery for everyone.
+
 ### Changed
 - The root helper is version 4 (adds changing a preset and installing a chat template). Run
   `sudo bash root/install.sh` again to get it; until then the model Settings dialog says so.

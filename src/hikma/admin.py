@@ -443,7 +443,7 @@ def hf_search(q, kind="gguf", limit=24):
 
 
 def hf_files(repo):
-    if not re.match(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$", repo or ""):
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]*/[\w.-]+", repo or "", re.ASCII):
         raise HikmaError("repository must look like owner/name")
     tree = hf_get(f"{HF}/api/models/{repo}/tree/main?recursive=true", timeout=30)
     files = [
@@ -595,12 +595,12 @@ def download_start(body, source="hikma"):
     for p in files:
         if p not in info:
             raise HikmaError(f"{p} is not a model file in {repo}")
-        if not SAFE_NAME.match(Path(p).name):
+        if not SAFE_NAME.fullmatch(Path(p).name):
             raise HikmaError(f"unusual file name: {p}")
         chosen.append(info[p])
     if target == "chat":
         subdir = body.get("folder") or re.sub(r"[^A-Za-z0-9._-]", "-", repo.split("/")[1])[:60]
-        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", subdir):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", subdir):
             raise HikmaError("bad folder name")
         if not all(f["path"].lower().endswith(".gguf") for f in chosen):
             raise HikmaError("the chat server only runs .gguf files")
@@ -621,7 +621,7 @@ def download_start(body, source="hikma"):
     if need + 20e9 > free:
         raise HikmaError(f"not enough disk space: needs {gb(need)}, {gb(free)} free (keeping 20 GB spare)")
     preset = body.get("preset") or None
-    if preset and not re.match(r"^[a-z0-9][a-z0-9._-]{0,47}$", preset.get("id", "")):
+    if preset and not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,47}", str(preset.get("id", ""))):
         raise HikmaError("preset name: lowercase letters, digits, . _ -")
     title = f"Download {repo.split('/')[1]}" + (f" · {Path(chosen[0]['path']).name}" if len(chosen) == 1 else f" · {len(chosen)} files")
     t = task("download", title, _download, repo, chosen, target, subdir, preset)

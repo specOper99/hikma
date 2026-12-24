@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import secrets
+import socket
 import threading
 import time
 import urllib.error
@@ -82,7 +83,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def reachable(url: str) -> bool:
+    """False when the name leads to an address that is never a webhook receiver (link-local, such as a cloud
+    metadata service, or multicast). The saved address was checked, but a name can point anywhere later."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    try:
+        found = {info[4][0].split("%")[0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        return True  # let the request itself report that the name does not resolve
+    for a in found:
+        ip = ipaddress.ip_address(a)
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            return False
+    return True
+
+
 def deliver(hook: dict, kind: str, text: str, timeout: float = 8) -> dict:
+    if not reachable(hook["url"]):
+        _last[hook["id"]] = res = {"ok": False, "detail": "that address can't receive webhooks", "t": time.time()}
+        return res
     req = urllib.request.Request(
         hook["url"],
         data=json.dumps(payload(hook["format"], kind, text)).encode(),
