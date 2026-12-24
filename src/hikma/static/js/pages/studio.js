@@ -2,7 +2,7 @@
 import { tr } from "../i18n.js";
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, Panel, Seg, Stat, bar, useJSON } from "../components.js";
-import { ago, api, cap, dur, GB, go, I, KIND_ICON, loc, lsGet, lsSet, mname, modeConfirm, now, takeGoto } from "../lib.js";
+import { ago, api, cap, dur, GB, go, I, KIND_ICON, liveModel, loc, lsGet, lsSet, mname, modeConfirm, now, takeGoto } from "../lib.js";
 
 /* ---------------- studio pages: chat, create, gallery, stats ---------------- */
 /* message text: paragraphs and ``` code blocks, no HTML injection */
@@ -150,6 +150,8 @@ export function CreatePage({ S, ui }) {
   const [v, setV] = useState({}), [more, setMore] = useState(false), [count, setCount] = useState(1), [fixed, setFixed] = useState({});
   const up = S.comfy?.up;
   const t = Tp?.find(x => x.id === sel) || Tp?.[0];
+  const [fit] = useJSON("create-fit?template=" + (t?.id || ""), [t?.id, S.comfy?.job_id, liveModel(S)?.id], 20000);
+  const tight = fit && fit.known && !fit.fits;
   useEffect(() => { if (t) { lsSet("hikma.tpl", t.id); setV({}); setFixed({}); } }, [t?.id]);
   if (!Tp) return html`<div class="pagemsg">Loading…</div>`;
   const f = t?.fields;
@@ -161,7 +163,8 @@ export function CreatePage({ S, ui }) {
     for (const x of f.numbers) if (v[x.key] != null && v[x.key] !== "") numbers[x.key] = v[x.key];
     for (const x of f.images) if (v[x.key] != null) images[x.key] = v[x.key];
     for (const x of f.seeds) seeds[x.key] = fixed[x.key] != null && fixed[x.key] !== "" ? +fixed[x.key] : "random";
-    ui.act("create", "create", { template: t.id, texts, numbers, images, seeds, count });
+    ui.act("create", "create", { template: t.id, texts, numbers, images, seeds, count, force: !!tight },
+      tight ? { title: "Not enough free memory", text: fit.text, yes: "Queue anyway", danger: true } : null);
   };
   const tplAct = (body, confirm) => ui.act("tpl:" + t.id, "template", { id: t.id, ...body }, confirm).then(reload);
   const jobs = S.comfy_jobs?.jobs || [];
@@ -178,6 +181,8 @@ export function CreatePage({ S, ui }) {
         <button class="btn sm icon ghost" title="Rename" aria-label="Rename template" onClick=${() => { const n = prompt(tr("Template name"), t.name); if (n) tplAct({ name: n }); }}><${I} n="pencil" /></button>
         <button class="btn sm icon ghost danger" title="Delete template" aria-label="Delete template" onClick=${() => tplAct({ delete: true }, { title: "Delete this template?", text: t.name + ". Your images and videos are not touched.", yes: "Delete", danger: true })}><${I} n="trash-2" /></button></div></div>
       <p class="pnote">${[t.models.join(", "), t.loras.length ? "LoRA: " + t.loras.join(", ") : null, t.source ? "from " + t.source : null].filter(Boolean).join(" · ")}</p>
+      ${tight && html`<div class="alert warn memwarn"><${I} n="triangle-alert" /><span>${fit.text}</span>
+        ${liveModel(S) && html`<button class="btn sm" onClick=${() => ui.act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"))}>Video mode</button>`}</div>`}
       <div class="createform">
         ${main && html`<label class="field"><span>${main.label}</span><textarea class="inp ta big" rows="5" value=${val(main.key, main.value)} onInput=${e => setV({ ...v, [main.key]: e.currentTarget.value })}></textarea></label>`}
         ${f.images.map(x => html`<${ImageField} key=${x.key} f=${x} ui=${ui} up=${up} value=${v[x.key]} onChange=${n => setV(o => ({ ...o, [x.key]: n }))} />`)}
@@ -190,7 +195,7 @@ export function CreatePage({ S, ui }) {
         ${more && [...neg, ...other].map(x => html`<label class="field" key=${x.key}><span>${x.negative ? "Avoid · " : ""}${x.label}</span>
           <textarea class="inp ta" rows="3" value=${val(x.key, x.value)} onInput=${e => setV({ ...v, [x.key]: e.currentTarget.value })}></textarea></label>`)}
         <div class="gobar"><label class="field sm-f"><span>Jobs to queue</span><select class="sel" value=${count} onChange=${e => setCount(+e.currentTarget.value)}>${[1, 2, 3, 4, 6, 8].map(n => html`<option value=${n}>${n}</option>`)}</select></label>
-          <span class="muted sm">${f.seeds.length ? "Each one gets a new random seed unless you set one." : ""}</span><span class="grow"></span>
+          <span class="muted sm">${f.seeds.length ? "Each one gets a new random seed unless you set one." : ""}${t.mem ? html` <span title="The most memory ComfyUI held during past runs of this template">${`Past runs used up to ${Math.round(t.mem.peak / 2 ** 30)} GiB of memory.`}</span>` : ""}</span><span class="grow"></span>
           ${Object.keys(v).length > 0 && html`<button class="btn ghost" onClick=${() => setV({})}>Reset</button>`}
           <button class="btn primary" disabled=${!up || ui.busy.has("create")} onClick=${submit}><${I} n="play" />${ui.busy.has("create") ? "Queuing…" : count > 1 ? `Make ${count}` : "Make it"}</button></div>
       </div></section>`}

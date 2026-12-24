@@ -166,7 +166,8 @@ API_HELP = {
     "GET /api/gallery?type=all|image|video|3d&q=<text>&offset=0&limit=60": "output files with prompt, models, seed",
     "GET /api/thumb?f=<file>": "small JPEG preview",
     "POST /api/output-delete": {"files": ["video/x.mp4"], "_": "moves to the trash"},
-    "GET /api/templates": "image/video templates with their editable fields",
+    "GET /api/templates": "image/video templates with their editable fields and the peak memory of past runs",
+    "GET /api/create-fit?template=<id>": "whether a job from this template fits in memory now, from the peak of its past runs",
     "POST /api/template": {"file": "<output file>", "or job": "<ComfyUI job id>", "or id": "<template id> + name/favorite/delete"},
     "POST /api/create": {
         "template": "<id>",
@@ -175,6 +176,7 @@ API_HELP = {
         "seeds": {"3.seed": "random"},
         "images": {"10.image": "<uploaded name>"},
         "count": 1,
+        "force": "true queues a job even when its past peak memory would not fit now",
     },
     "POST /api/comfy-upload": {"name": "photo.jpg", "data": "<base64>"},
     "GET /api/stats?days=30": "tokens, requests, jobs and GPU energy per day; per-model totals; speed tests",

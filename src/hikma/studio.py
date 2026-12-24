@@ -17,7 +17,7 @@ from datetime import datetime
 from http.client import HTTPConnection  # not `import http.client`: util.http below would hide it
 from pathlib import Path
 
-from . import comfy, events, llm, settings, status
+from . import comfy, events, jobmem, llm, settings, status
 from .config import CHAT_UNIT, COMFY, DATA, LLAMA, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, http, run
 
@@ -445,6 +445,7 @@ def templates_view():
                 "loras": d["loras"],
                 "fields": fields(t["graph"]),
                 "favorite": t.get("favorite", False),
+                "mem": jobmem.need(_signature(t["graph"])),  # peak memory of past runs, or None
             }
         )
     out.sort(key=lambda t: (not t["favorite"], -t["created"]))
@@ -501,6 +502,9 @@ def create(body, source="hikma"):
     if not t:
         raise HikmaError("choose a template")
     g = json.loads(json.dumps(t["graph"]))
+    fits = jobmem.fit(_signature(g), comfy.comfy_pid())
+    if not fits["fits"] and not body.get("force"):
+        raise HikmaError(memory_refusal(fits))
     f = fields(g)
     allowed = {x["key"]: x for name, group in f.items() if name != "numbers" for x in group}
 
@@ -546,6 +550,24 @@ def create(body, source="hikma"):
         ids.append(r["prompt_id"])
     events.log_event("action", f"Queued {count} {t['kind']} job{'s' if count > 1 else ''} from template {t['name']}", source)
     return f"Queued {count} job{'s' if count > 1 else ''}" + (f" (position {r.get('number')})" if count == 1 else "")
+
+
+def memory_refusal(fits: dict) -> str:
+    gib = lambda n: f"{n / 2**30:.0f} GiB"
+    short = f"That is {gib(-fits['left'])} short." if fits["left"] < 0 else f"That would leave only {gib(fits['left'])}."
+    return (
+        f"Not enough free memory: this template used up to {gib(fits['peak'])} before, ComfyUI holds {gib(fits['held'])} now and "
+        f"{gib(fits['available'])} is free. {short} Switch to Video mode to unload the chat model, or queue it anyway."
+    )
+
+
+def create_fit(template_id):
+    """Whether a job from this template fits in memory now (for the Create page, before queuing)."""
+    t = next((x for x in templates() if x["id"] == template_id), None)
+    if not t:
+        raise HikmaError("choose a template")
+    fits = jobmem.fit(_signature(t["graph"]), comfy.comfy_pid())
+    return {**fits, "text": None if fits["fits"] else memory_refusal(fits)}
 
 
 def comfy_upload(body, source="hikma"):
@@ -614,13 +636,15 @@ def tick(status):
 
 def job_finished(job_id, status, took):
     """detect_changes hook: count a finished ComfyUI job by kind."""
-    kind = "image"
+    kind, sig = "image", None
     try:
         hh = http(f"{COMFY}/history/{job_id}", timeout=5)
         g = (hh or {}).get(job_id, {}).get("prompt", [None, None, {}])[2]
         kind = comfy.describe_graph(g)["kind"]
+        sig = _signature(g)
     except Exception:
         pass
+    jobmem.finished(job_id, sig, status == "success", took)
     with _use["lock"]:
         j = _bucket()["jobs"].setdefault(kind, {"n": 0, "secs": 0, "failed": 0})
         if status == "success":
@@ -793,6 +817,7 @@ GET = {
     "/api/gallery": lambda p: gallery(p),
     "/api/media-info": lambda p: media_info(p.get("f", "")),
     "/api/templates": lambda p: templates_view(),
+    "/api/create-fit": lambda p: create_fit(p.get("template")),
     "/api/stats": lambda p: stats(p),
     "/api/speedtests": lambda p: _jload(DATA / "speedtests.json", [])[::-1],
 }

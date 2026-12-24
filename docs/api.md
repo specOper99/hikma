@@ -42,7 +42,8 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/backup` | admin | download settings, schedule, phone-alert settings and llama.ini as JSON |
 | `/api/gallery?type=all\|image\|video\|3d&q=<text>&offset=0&limit=60` | viewer | output files with prompt, models, seed |
 | `/api/thumb?f=<file>` | viewer | small JPEG preview |
-| `/api/templates` | viewer | image/video templates with their editable fields |
+| `/api/templates` | viewer | image/video templates with their editable fields and the peak memory of past runs |
+| `/api/create-fit?template=<id>` | viewer | whether a job from this template fits in memory now, from the peak of its past runs |
 | `/api/stats?days=30` | viewer | tokens, requests, jobs and GPU energy per day; per-model totals; speed tests |
 
 ## Change
@@ -93,7 +94,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/speedtest` | operator | `{"model": "qwen4"}` |
 | `/api/output-delete` | admin | `{"files": ["video/x.mp4"], "_": "moves to the trash"}` |
 | `/api/template` | operator | `{"file": "<output file>", "or job": "<ComfyUI job id>", "or id": "<template id> + name/favorite/delete"}` |
-| `/api/create` | operator | `{"template": "<id>", "texts": {"6.text": "a cat"}, "numbers": {"3.steps": 8}, "seeds": {"3.seed": "random"}, "images": {"10.image": "<uploaded name>"}, "count": 1}` |
+| `/api/create` | operator | `{"template": "<id>", "texts": {"6.text": "a cat"}, "numbers": {"3.steps": 8}, "seeds": {"3.seed": "random"}, "images": {"10.image": "<uploaded name>"}, "count": 1, "force": "true queues a job even when its past peak memory would not fit now"}` |
 | `/api/comfy-upload` | operator | `{"name": "photo.jpg", "data": "<base64>"}` |
 | `/api/energy-price` | admin | `{"price": 0.15}` |
 | `/api/alert-rules` | admin | `{"gpu_mem": 90, "gpu_temp": 90, "cpu_temp": 95, "disk": 90, "ram_free_gib": 8}` |

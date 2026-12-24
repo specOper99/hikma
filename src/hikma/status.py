@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 
-from . import admin, comfy, events, health, llm, modes, notify, recovery, services, settings, studio, system, tailscale, ups
+from . import admin, comfy, events, health, jobmem, llm, modes, notify, recovery, services, settings, studio, system, tailscale, ups
 from .config import COMFY, DATA, SERVICES
 from .util import http, read
 
@@ -244,6 +244,7 @@ def sampler():
             detect_changes(prev, cur)
             health.record(cur)
             studio.tick(cur)
+            jobmem.tick(cur["comfy"].get("job_id"), next((v.get("pid") for v in cur["services"] if v["name"] == "comfyui"), None))
             seen_now = set()
             for al in alerts(cur):
                 key = al.get("key")
