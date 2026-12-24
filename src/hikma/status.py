@@ -248,6 +248,7 @@ def sampler():
             detect_changes(prev, cur)
             health.record(cur)
             studio.tick(cur)
+            studio.run_held()
             jobmem.tick(cur["comfy"].get("job_id"), next((v.get("pid") for v in cur["services"] if v["name"] == "comfyui"), None))
             seen_now = set()
             for al in alerts(cur):

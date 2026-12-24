@@ -523,6 +523,7 @@ dialog .field { margin-top: 14px; } dialog .field .inp { width: 100%; }
 .confirm.ms-wide { width: 560px; }
 .ms-note { margin-top: 14px; }
 .memwarn { margin: 0 var(--pad) 12px; }
+.laterbar { border-top: 1px dashed var(--line2); padding-top: 12px; }
 /* power-cut calendar */
 .pc { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) minmax(0, 2fr); gap: 16px 24px; padding: 4px var(--pad) 16px; align-items: end; }
 .pc-stats { display: grid; gap: 8px; align-self: stretch; align-content: start; }

@@ -166,13 +166,19 @@ def test_the_calendar_counts_power_cuts_by_hour_weekday_and_day():
     assert len(cal["by_day"]) == 30 and cal["by_day"][-1] == {"day": "2026-12-23", "n": 0}
     assert cal["by_day"][-2] == {"day": "2026-12-22", "n": 2}
     assert cal["off_median"] == 50 and cal["off_longest"] == 600
-    assert cal["risk"] == {"n": 3, "from": 1, "to": 4}  # it is 02:30, and three cuts fell between 01:00 and 04:00
+    assert cal["risk"] == {
+        "n": 3,
+        "from": 1,
+        "to": 4,
+        "safe": 4,
+    }  # it is 02:30: three cuts fell between 01:00 and 04:00, and 04:00 is calm again
 
 
 def test_an_hour_is_risky_only_with_several_cuts_around_it():
     hours = [0] * 24
     hours[23], hours[0] = 2, 1
-    assert bb.risk(hours, 0) == {"n": 3, "from": 23, "to": 2}  # the window wraps around midnight
+    assert bb.risk(hours, 0) == {"n": 3, "from": 23, "to": 2, "safe": 1}  # the window wraps around midnight
+    assert bb.risk([3] * 24, 5)["safe"] is None  # no calm hour at all
     assert bb.risk(hours, 12) is None and bb.risk([0] * 24, 3) is None
     empty = bb.calendar([], at(23, 2, 30))
     assert empty["total"] == 0 and empty["off_median"] is None and empty["risk"] is None and empty["last"] is None

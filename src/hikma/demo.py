@@ -105,6 +105,7 @@ class World:
         self.jobs: list[dict] = []  # queued by Create: {id, tpl, start, secs}
         self.extra_events: list[dict] = []
         self.notes: dict[str, str] = {}
+        self.held: list[dict] = []  # Create requests waiting for their time
         self.lock = threading.Lock()
 
     # ---------- pieces ----------
@@ -1186,6 +1187,7 @@ class World:
             "/api/fit": self.fit,
             "/api/tasks": self.tasks,
             "/api/library": self.library,
+            "/api/held": lambda: [{k: h[k] for k in ("id", "title", "due", "added", "count")} for h in self.held],
             "/api/log-search": lambda: self.log_search(p),
             "/api/hf/files": lambda: {
                 "repo": p.get("repo"),
@@ -1274,6 +1276,31 @@ class World:
                     self.jobs.append({"id": f"demo{len(self.jobs)}{int(self.now() * 10) % 100000}", "tpl": tpl, "start": start, "secs": 30})
             self.say("action", f"Queued {count} {TEMPLATES[tpl][2]} job{'s' if count > 1 else ''} from template {TEMPLATES[tpl][1]}")
             return f"Queued {count} job{'s' if count > 1 else ''}"
+        if name == "create-later":
+            from .studio import due_time  # a pure function: it reads nothing
+
+            tpl = next((t for t in TEMPLATES if t[0] == b.get("template")), None)
+            if not tpl:
+                raise ValueError("choose a template")
+            try:
+                due = due_time(str(b.get("at", "")), self.now())
+            except Exception as e:
+                raise ValueError(str(e)) from e
+            self.held.append(
+                {
+                    "id": f"held{len(self.held)}{int(self.now()) % 10000}",
+                    "title": tpl[1],
+                    "due": due,
+                    "added": self.now(),
+                    "count": max(1, min(int(b.get("count", 1)), 8)),
+                }
+            )
+            return f"It will be queued at {time.strftime('%H:%M', time.localtime(due))}"
+        if name == "held-cancel":
+            if not any(h["id"] == b.get("id") for h in self.held):
+                raise ValueError("that job is no longer waiting")
+            self.held = [h for h in self.held if h["id"] != b.get("id")]
+            return "Cancelled"
         if name == "model-note":
             if not self.model(b.get("id")):
                 raise ValueError("no such model")

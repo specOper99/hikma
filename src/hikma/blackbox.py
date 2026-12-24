@@ -414,8 +414,13 @@ def all_stops() -> list[dict]:
 
 def risk(hours: list[int], hour: int) -> dict | None:
     """Cuts in the three hours around this hour of the day; None while that is too few to call it a pattern."""
-    n = hours[(hour - 1) % 24] + hours[hour] + hours[(hour + 1) % 24]
-    return {"n": n, "from": (hour - 1) % 24, "to": (hour + 2) % 24} if n >= RISK_AT else None
+    around = lambda h: hours[(h - 1) % 24] + hours[h % 24] + hours[(h + 1) % 24]
+    n = around(hour)
+    if n < RISK_AT:
+        return None
+    # the next hour of the day that is not risky itself: when held work can start
+    safe = next(((hour + k) % 24 for k in range(1, 24) if around(hour + k) < RISK_AT), None)
+    return {"n": n, "from": (hour - 1) % 24, "to": (hour + 2) % 24, "safe": safe}
 
 
 def calendar(stops: list[dict], now: float, days: int = 30) -> dict:

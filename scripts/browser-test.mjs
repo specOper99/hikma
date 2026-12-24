@@ -117,6 +117,14 @@ async function pressTheButtons() {
   if (!(await status()).comfy.running) fail(where, "Create did not start a job");
   await until(`document.querySelector("main").innerText.includes("In progress")`, "the job on the Create page");
 
+  if (!await click("Later")) fail(where, "no Later button on Create");
+  await until(`!!document.querySelector("main .laterbar input[type=time]")`, "the time to start at");
+  await type("main .laterbar input[type=time]", "07:30");
+  await click("Hold until then");
+  await until(`!!document.querySelector("#p-cr-held .rows > div")`, "the held job in the waiting list");
+  await click("Cancel", `document.querySelector("#p-cr-held")`);
+  await until(`!document.querySelector("#p-cr-held")`, "the waiting list empty again after Cancel");
+
   await click("Upscale video");  /* a template that needs more memory than is free next to the chat model */
   await until(`!!document.querySelector("main .memwarn")`, "the memory warning on Create");
 

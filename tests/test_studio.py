@@ -190,3 +190,44 @@ def test_a_chat_message_may_carry_pictures_only_as_data_and_only_from_the_person
     ):
         with pytest.raises(HikmaError):
             studio.message_content(bad)
+
+
+def test_a_job_can_be_held_until_a_calmer_hour(tmp_path, monkeypatch):
+    import time as _t
+
+    monkeypatch.setattr(studio, "DATA", tmp_path)
+    monkeypatch.setattr(studio, "templates", lambda: [{"id": "t1", "name": "Motion", "kind": "video", "graph": {}}])
+    said, made = [], []
+    monkeypatch.setattr(studio.events, "log_event", lambda kind, text, *a, **k: said.append((kind, text)))
+    monkeypatch.setattr(studio, "create", lambda body, source="hikma": made.append((body, source)) or "Queued 1 job")
+    now = _t.mktime((2026, 12, 25, 2, 40, 0, 0, 0, -1))
+    assert studio.due_time("07:30", now) == now + 4 * 3600 + 50 * 60
+    assert studio.due_time("02:00", now) == now - 40 * 60 + 86400  # already past today: tomorrow
+    for bad in ("7:30", "25:00", "soon", ""):
+        with pytest.raises(HikmaError):
+            studio.due_time(bad, now)
+    with pytest.raises(HikmaError, match="choose a template"):
+        studio.create_later({"template": "nope", "at": "07:30"}, now=now)
+    assert (
+        studio.create_later(
+            {"template": "t1", "at": "07:30", "count": 2, "texts": {"a.text": "x"}, "force": True}, "dashboard (phone)", now=now
+        )
+        == "It will be queued at 07:30"
+    )
+    waiting = studio.held_view()
+    assert len(waiting) == 1 and waiting[0]["title"] == "Motion" and waiting[0]["count"] == 2 and "body" not in waiting[0]
+    studio.run_held(now + 3600)
+    assert not made and len(studio.held()) == 1  # not yet
+    studio.run_held(now + 5 * 3600)
+    assert made == [({"template": "t1", "texts": {"a.text": "x"}, "count": 2}, "held until 07:30")]  # "force" is not kept
+    assert studio.held() == []
+    # one whose time passed while the computer was off for most of a day is dropped, and said so
+    studio.create_later({"template": "t1", "at": "07:30"}, now=now)
+    studio.run_held(now + 20 * 3600)
+    assert len(made) == 1 and any(kind == "alert" and "was not started" in text for kind, text in said)
+    # cancelling
+    studio.create_later({"template": "t1", "at": "07:30"}, now=now)
+    studio.held_cancel({"id": studio.held()[0]["id"]})
+    assert studio.held() == []
+    with pytest.raises(HikmaError):
+        studio.held_cancel({"id": "gone"})

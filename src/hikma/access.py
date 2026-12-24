@@ -42,6 +42,8 @@ OPERATOR_ACTIONS = {
     "jobs-rerun",
     "jobs-dismiss",
     "create",
+    "create-later",
+    "held-cancel",
     "comfy-upload",
     "template",
     "speedtest",

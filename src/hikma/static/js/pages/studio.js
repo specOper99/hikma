@@ -251,6 +251,8 @@ export function CreatePage({ S, ui }) {
   const [v, setV] = useState({}), [more, setMore] = useState(false), [count, setCount] = useState(1), [fixed, setFixed] = useState({});
   const up = S.comfy?.up;
   const t = Tp?.find(x => x.id === sel) || Tp?.[0];
+  const [H, reloadH] = useJSON("held", [], 30000);
+  const [later, setLater] = useState(false), [at, setAt] = useState("");
   const [fit] = useJSON(t ? "create-fit?template=" + t.id : null, [t?.id, S.comfy?.job_id, liveModel(S)?.id], 20000);
   const tight = fit && fit.known && !fit.fits;
   useEffect(() => { if (t) { lsSet("hikma.tpl", t.id); setV({}); setFixed({}); } }, [t?.id]);
@@ -258,12 +260,14 @@ export function CreatePage({ S, ui }) {
   const f = t?.fields;
   const val = (k, d) => v[k] ?? d;
   const main = f?.texts.find(x => !x.negative), neg = f?.texts.filter(x => x.negative) || [], other = f?.texts.filter(x => x !== main && !x.negative) || [];
-  const submit = () => {
+  const calm = S.power_risk?.safe != null ? String(S.power_risk.safe).padStart(2, "0") + ":00" : "";
+  const submit = (holdUntil) => {
     const texts = {}, numbers = {}, images = {}, seeds = {};
     for (const x of f.texts) if (v[x.key] != null) texts[x.key] = v[x.key];
     for (const x of f.numbers) if (v[x.key] != null && v[x.key] !== "") numbers[x.key] = v[x.key];
     for (const x of f.images) if (v[x.key] != null) images[x.key] = v[x.key];
     for (const x of f.seeds) seeds[x.key] = fixed[x.key] != null && fixed[x.key] !== "" ? +fixed[x.key] : "random";
+    if (holdUntil) return ui.act("create", "create-later", { template: t.id, texts, numbers, images, seeds, count, at: holdUntil }).then(() => { setLater(false); reloadH(); });
     ui.act("create", "create", { template: t.id, texts, numbers, images, seeds, count, force: !!tight },
       tight ? { title: "Not enough free memory", text: fit.text, yes: "Queue anyway", danger: true } : null);
   };
@@ -299,8 +303,16 @@ export function CreatePage({ S, ui }) {
         <div class="gobar"><label class="field sm-f"><span>Jobs to queue</span><select class="sel" value=${count} onChange=${e => setCount(+e.currentTarget.value)}>${[1, 2, 3, 4, 6, 8].map(n => html`<option value=${n}>${n}</option>`)}</select></label>
           <span class="muted sm">${f.seeds.length ? "Each one gets a new random seed unless you set one." : ""}${t.mem ? html` <span title="The most memory ComfyUI held during past runs of this template">${`Past runs used up to ${Math.round(t.mem.peak / 2 ** 30)} GiB of memory.`}</span>` : ""}</span><span class="grow"></span>
           ${Object.keys(v).length > 0 && html`<button class="btn ghost" onClick=${() => setV({})}>Reset</button>`}
-          <button class="btn primary" disabled=${!up || ui.busy.has("create")} onClick=${submit}><${I} n="play" />${ui.busy.has("create") ? "Queuing…" : count > 1 ? `Make ${count}` : "Make it"}</button></div>
+          <button class="btn ghost" aria-expanded=${String(later)} onClick=${() => { setLater(!later); if (!at) setAt(calm || "07:00"); }}><${I} n="clock" />Later</button>
+          <button class="btn primary" disabled=${!up || ui.busy.has("create")} onClick=${() => submit()}><${I} n="play" />${ui.busy.has("create") ? "Queuing…" : count > 1 ? `Make ${count}` : "Make it"}</button></div>
+        ${later && html`<div class="gobar laterbar"><span class="muted sm">${calm ? `The power often goes around this hour. ${calm} is the next calm hour.` : "Hikma keeps the job and queues it when the clock shows this time, also after a restart."}</span><span class="grow"></span>
+          <label class="field sm-f"><span>Start at</span><input class="inp" type="time" value=${at} onInput=${e => setAt(e.currentTarget.value)} /></label>
+          <button class="btn" disabled=${!/^\d\d:\d\d$/.test(at) || ui.busy.has("create")} onClick=${() => submit(at)}><${I} n="hourglass" />Hold until then</button></div>`}
       </div></section>`}
+    ${H && H.length > 0 && html`<${Panel} id="cr-held" span=${12} title="Waiting for their time" icon="hourglass">
+      <div class="rows">${H.map(h => html`<div key=${h.id}><span class="led"></span><div class="nm"><b translate="no">${h.title}</b>
+          <small>${`starts at ${new Date(h.due * 1000).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit", hour12: false })}`}${h.count > 1 ? ` · ${h.count} jobs` : ""}</small></div>
+        <button class="btn sm ghost" disabled=${ui.busy.has("held:" + h.id)} onClick=${() => ui.act("held:" + h.id, "held-cancel", { id: h.id }).then(reloadH)}>Cancel</button></div>`)}</div><//>`}
     ${jobs.length > 0 && html`<${Panel} id="cr-q" span=${12} title="In progress" icon="loader-circle">
       <div class="rows">${jobs.map(j => html`<div key=${j.id}><span class="led ${j.state === "running" ? "warn blink" : ""}"></span><div class="nm"><b>${j.models[0] || "Workflow"}</b><small>${j.prompt || ""}</small></div>
         ${j.state === "running" && S.comfy.progress ? html`<span class="num">${Math.round(S.comfy.progress.step / S.comfy.progress.total * 100)}%</span>` : html`<span class="tag">${j.state}</span>`}</div>`)}</div><//>`}

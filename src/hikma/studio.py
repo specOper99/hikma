@@ -584,6 +584,86 @@ def create(body, source="hikma"):
     return f"Queued {count} job{'s' if count > 1 else ''}" + (f" (position {r.get('number')})" if count == 1 else "")
 
 
+# ---------- jobs held for a calmer hour ----------
+
+HELD_LATE = 6 * 3600  # a held job whose time passed while the computer was off still starts, up to this late
+_held_lock = threading.Lock()
+
+
+def _held_path():
+    return DATA / "held-jobs.json"
+
+
+def held() -> list[dict]:
+    return _jload(_held_path(), [])
+
+
+def held_view() -> list[dict]:
+    return [{k: h[k] for k in ("id", "title", "due", "added", "count")} for h in held()]
+
+
+def due_time(at: str, now: float) -> float:
+    """The next time the clock shows HH:MM, as a timestamp."""
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at or ""):
+        raise HikmaError("the time must look like 07:30")
+    lt = time.localtime(now)
+    due = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, int(at[:2]), int(at[3:]), 0, 0, 0, -1))
+    return due if due > now + 30 else due + 86400
+
+
+def create_later(body, source="hikma", now=None):
+    """Keep a Create request and queue it at a chosen time, for work that should not start in a risky hour."""
+    now = now or time.time()
+    t = next((x for x in templates() if x["id"] == body.get("template")), None)
+    if not t:
+        raise HikmaError("choose a template")
+    due = due_time(str(body.get("at", "")), now)
+    count = max(1, min(int(body.get("count", 1)), 8))
+    keep = {k: body[k] for k in ("template", "texts", "numbers", "seeds", "images", "count") if k in body}
+    with _held_lock:
+        items = held()
+        if len(items) >= 20:
+            raise HikmaError("too many jobs are waiting already; cancel some first")
+        item = {"id": uuid.uuid4().hex[:8], "title": t["name"], "due": due, "added": now, "count": count, "body": keep, "source": source}
+        _jsave(_held_path(), [*items, item])
+    when = time.strftime("%H:%M", time.localtime(due))
+    events.log_event("action", f"Held {count} {t['kind']} job{'s' if count > 1 else ''} from template {t['name']} until {when}", source)
+    return f"It will be queued at {when}"
+
+
+def held_cancel(body, source="hikma"):
+    with _held_lock:
+        items = held()
+        it = next((h for h in items if h["id"] == body.get("id")), None)
+        if not it:
+            raise HikmaError("that job is no longer waiting")
+        _jsave(_held_path(), [h for h in items if h["id"] != it["id"]])
+    events.log_event("action", f"Cancelled the held job from template {it['title']}", source)
+    return "Cancelled"
+
+
+def run_held(now=None):
+    """Sampler hook: queue the held jobs whose time has come. One that cannot start is reported, not retried."""
+    now = now or time.time()
+    with _held_lock:
+        items = held()
+        ready = [h for h in items if h["due"] <= now]
+        if not ready:
+            return
+        _jsave(_held_path(), [h for h in items if h["due"] > now])
+    for h in ready:
+        when = time.strftime("%H:%M", time.localtime(h["due"]))
+        if now - h["due"] > HELD_LATE:
+            events.log_event(
+                "alert", f"A job held until {when} was not started: the computer was off for too long after that time", "detected"
+            )
+            continue
+        try:
+            create(h["body"], f"held until {when}")
+        except Exception as e:
+            events.log_event("alert", f"A job held until {when} could not start: {e}", "detected")
+
+
 def memory_refusal(fits: dict) -> str:
     gib = lambda n: f"{n / 2**30:.0f} GiB"
     short = f"That is {gib(-fits['left'])} short." if fits["left"] < 0 else f"That would leave only {gib(fits['left'])}."
@@ -840,6 +920,8 @@ ACTIONS = {
     "output-delete": lambda b, src: output_delete(b, src),
     "template": lambda b, src: template_save(b, src),
     "create": lambda b, src: create(b, src),
+    "create-later": lambda b, src: create_later(b, src),
+    "held-cancel": lambda b, src: held_cancel(b, src),
     "comfy-upload": lambda b, src: comfy_upload(b, src),
     "energy-price": lambda b, src: energy_price(b, src),
 }
@@ -850,6 +932,7 @@ GET = {
     "/api/media-info": lambda p: media_info(p.get("f", "")),
     "/api/templates": lambda p: templates_view(),
     "/api/create-fit": lambda p: create_fit(p.get("template")),
+    "/api/held": lambda p: held_view(),
     "/api/stats": lambda p: stats(p),
     "/api/speedtests": lambda p: _jload(DATA / "speedtests.json", [])[::-1],
 }

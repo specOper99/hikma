@@ -191,6 +191,13 @@ API_HELP = {
         "count": 1,
         "force": "true queues a job even when its past peak memory would not fit now",
     },
+    "POST /api/create-later": {
+        "at": "07:30",
+        "template": "<id>",
+        "...": "the same fields as create; queued the next time the clock shows that time",
+    },
+    "POST /api/held-cancel": {"id": "<held job id>"},
+    "GET /api/held": "Create requests that wait for their time: id, title, when they are due",
     "POST /api/comfy-upload": {"name": "photo.jpg", "data": "<base64>"},
     "GET /api/stats?days=30": "tokens, requests, jobs and GPU energy per day; per-model totals; speed tests",
     "POST /api/energy-price": {"price": 0.15},
