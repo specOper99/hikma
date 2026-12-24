@@ -8,6 +8,7 @@ Start with `hikma doctor` (is it set up?) and the Health page (does it work?). B
 | "Tailscale is still starting" | Normal for a few seconds after a restart. If it stays, run `tailscale status`. |
 | The page stays on "Connecting…" | The service is down: `systemctl --user status hikma`, then `journalctl --user -u hikma -n 50`. |
 | "the root helper is not installed yet" | Run `sudo bash root/install.sh` once, from the Hikma folder. |
+| "the file must be in the staging folder" when a model or a chat template is installed | Hikma and the root helper name different staging folders. `hikma doctor` shows both and the line to change. The helper uses `~/.local/share/hikma/staging` unless root set `staging_dir` in `/etc/hikma/root.toml`. |
 | The setup check still reports an old root helper after installing | The installer writes `/usr/local/sbin/hikma-root`. If `helper` under `[admin]` in your settings names another file, point it there and restart Hikma. `hikma doctor` shows the line to use. |
 | Starting or stopping the chat server asks for a password or fails | The polkit rule is missing: step 2 of [setup.md](setup.md). |
 | A model won't load: "not enough memory" | Unload the other model, free ComfyUI's memory, or lower the model's `ctx-size`. The *What fits in memory* table shows what helps. |

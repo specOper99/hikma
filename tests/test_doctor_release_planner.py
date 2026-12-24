@@ -1,6 +1,7 @@
 """Setup check, release check, memory planner and saved backups."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -70,3 +71,17 @@ def test_an_old_root_helper_and_a_missing_ups_are_optional_not_errors():
     assert doctor.check_helper("/p", False, "")["ok"] is None
     assert doctor.check_ups(None)["ok"] is None
     assert "82%" in doctor.check_ups({"name": "UPS", "status": "online", "charge": 82.0, "runtime": 600})["detail"]
+
+
+def test_the_staging_folder_must_be_the_one_the_root_helper_takes_files_from(tmp_path):
+    home = tmp_path / "home"
+    default = home / ".local/share/hikma/staging"
+    assert doctor.helper_staging("", home) == default
+    assert doctor.helper_staging('staging_dir = "/srv/staging"\nmodels_dir = "/srv/models"\n', home) == Path("/srv/staging")
+    assert doctor.helper_staging("not [ valid toml", home) == default
+    default.mkdir(parents=True)
+    assert doctor.check_staging(default, default)["ok"] is True
+    other = doctor.check_staging(home / "AI/models/.staging", default)
+    assert other["ok"] is False and str(default) in other["fix"] and "restart Hikma" in other["fix"]
+    (home / "link").symlink_to(default)  # the helper does not follow a link to its folder
+    assert doctor.check_staging(home / "link", default)["ok"] is False

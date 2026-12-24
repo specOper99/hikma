@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 from . import tailscale, ups
@@ -23,9 +24,10 @@ from .config import (
     LLAMA_INI,
     OUTPUTS,
     SERVICES,
+    STAGING,
     TAILSCALE,
 )
-from .util import run
+from .util import read, run
 
 GUIDE = "docs/setup.md"
 
@@ -47,6 +49,33 @@ def check_path(group: str, name: str, path: Path, fix: str, optional: bool = Fal
 
 HELPER_VERSION = 4  # what this version of Hikma can ask the root helper to do
 HELPER_INSTALLED_AT = "/usr/local/sbin/hikma-root"  # where root/install.sh puts it
+
+
+ROOT_SETTINGS = "/etc/hikma/root.toml"  # what only root may change about the helper
+
+
+def helper_staging(root_toml: str, home: Path) -> Path:
+    """The one folder the root helper takes files from: its default, or the one root wrote in its own settings."""
+    try:
+        chosen = tomllib.loads(root_toml).get("staging_dir")
+    except tomllib.TOMLDecodeError:
+        chosen = None
+    return Path(str(chosen)) if chosen else home / ".local/share/hikma/staging"
+
+
+def check_staging(ours: Path, theirs: Path) -> dict:
+    """Downloads and chat templates wait in a staging folder until the root helper installs them. The helper
+    refuses files from any other folder, so the two must name the same one."""
+    if Path(os.path.realpath(ours)) == Path(os.path.realpath(theirs)) and not Path(ours).is_symlink():
+        return item("Hikma", "Staging folder matches the root helper", True, str(ours))
+    return item(
+        "Hikma",
+        "Staging folder matches the root helper",
+        False,
+        f"Hikma stages files in {ours}, but the root helper only takes them from {theirs}, so model installs and chat templates fail",
+        f'Set staging_dir = "{theirs}" under [admin] in the settings file and restart Hikma '
+        f"(or, as root, set staging_dir in {ROOT_SETTINGS})",
+    )
 
 
 def check_helper(path: str, exists: bool, status: str) -> dict:
@@ -144,6 +173,8 @@ def checks() -> list[dict]:
     )
     exists = os.path.exists(HELPER)
     out.append(check_helper(HELPER, exists, run(["sudo", "-n", HELPER, "status"], timeout=10)[1] if exists else ""))
+    if exists:
+        out.append(check_staging(STAGING, helper_staging(read(ROOT_SETTINGS, "") or "", Path.home())))
 
     for name, s in SERVICES.items():
         if s["kind"] == "docker":

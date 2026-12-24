@@ -51,7 +51,10 @@ def root(*args, timeout=120):
         raise HikmaError("the root helper is not installed yet: run  sudo bash root/install.sh  once from the Hikma folder")
     rc, out = run(["sudo", "-n", HELPER, *args], timeout=timeout)
     if rc != 0:
-        raise HikmaError((out.splitlines() or ["root helper failed"])[-1].removeprefix("error: "))
+        why = (out.splitlines() or ["root helper failed"])[-1].removeprefix("error: ")
+        if "staging folder" in why:  # the helper and Hikma name different folders: the setup check says which
+            why += f" (Hikma stages files in {STAGING}; run  hikma doctor  to see the folder the root helper expects)"
+        raise HikmaError(why)
     return out
 
 

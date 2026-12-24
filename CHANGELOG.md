@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The setup check now compares the folder where Hikma stages downloads with the one the root helper accepts. When
+  the two differed (a `staging_dir` kept from an older setup), model installs and chat templates failed with "the file
+  must be in the staging folder" and nothing said why. The error message now points to the check as well.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
