@@ -9,7 +9,7 @@
    Needs only Node 22+, Python and Chrome or Chromium (set CHROME to its path if it is not found).
    Nothing is installed: the browser is driven over its DevTools socket. */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,9 @@ const PORT = +(process.env.HIKMA_DEMO_PORT || 8097), CDP = +(process.env.HIKMA_C
 const base = `http://127.0.0.1:${PORT}`;
 const PAGES = ["overview", "chat", "create", "gallery", "models", "schedule", "system", "health", "stats", "processes", "hardware", "logs", "activity", "setup", "access"];
 const SIZES = [{ name: "desktop", w: 1280, h: 800, mobile: false }, { name: "phone", w: 390, h: 800, mobile: true }];
+const RTL = ["ar", "ckb", "ur"];
+/* English and Arabic get every page at both sizes; the other languages get every page at phone size, where long words overflow first */
+const OTHER = readdirSync(join(root, "src/hikma/static/js/i18n")).filter(f => f.endsWith(".js")).map(f => f.replace(".js", "")).filter(l => l !== "ar");
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const chromePath = process.env.CHROME || ["google-chrome", "chromium", "chromium-browser"].find(c => spawnSync("which", [c]).status === 0);
 if (!chromePath) { console.error("Chrome or Chromium was not found. Set CHROME to its path."); process.exit(2); }
@@ -166,18 +169,22 @@ try {
   });
   await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
 
-  let visits = 0;
-  for (const lang of ["en", "ar"]) for (const size of SIZES) {
+  let visits = 0, english = null;
+  const runs = [...["en", "ar"].flatMap(lang => SIZES.map(size => [lang, size])), ...OTHER.map(lang => [lang, SIZES[1]])];
+  for (const [lang, size] of runs) {
     await open({ lang, scheme: "dark" }, size);
     const dir = await evaluate(`document.documentElement.dir`);
-    if (dir !== (lang === "ar" ? "rtl" : "ltr")) fail(`${lang} ${size.name}`, `the page direction is ${dir}`);
+    if (dir !== (RTL.includes(lang) ? "rtl" : "ltr")) fail(`${lang} ${size.name}`, `the page direction is ${dir}`);
     for (const page of PAGES) { await visit(page, `${lang} ${size.name} ${page}`); visits++; }
-    if (lang === "ar" && !/[\u0600-\u06FF]/.test(await evaluate(`document.querySelector("nav, aside").innerText`))) fail(`ar ${size.name}`, "the menu is not in Arabic");
+    const menu = await evaluate(`document.querySelector("nav, aside").innerText`);
+    if (lang === "en") english = english || menu;
+    else if (menu === english) fail(`${lang} ${size.name}`, "the menu is still in English");
+    if (RTL.includes(lang) && !/[\u0600-\u06FF]/.test(menu)) fail(`${lang} ${size.name}`, "the menu is not in Arabic script");
   }
   await pressTheButtons();
   if (shotsDir) await takeShots(shotsDir);
   if (failures.length) { console.error(`${failures.length} problem${failures.length > 1 ? "s" : ""}:`); for (const f of [...new Set(failures)]) console.error("  " + f); }
-  else console.log(`${visits} page views in 2 languages and 2 sizes, and the main buttons: no errors`);
+  else console.log(`${visits} page views in ${OTHER.length + 2} languages, and the main buttons: no errors`);
   code = failures.length ? 1 : 0;
 } catch (e) {
   console.error("browser test failed to run:", e.message);
