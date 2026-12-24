@@ -150,7 +150,7 @@ export function CreatePage({ S, ui }) {
   const [v, setV] = useState({}), [more, setMore] = useState(false), [count, setCount] = useState(1), [fixed, setFixed] = useState({});
   const up = S.comfy?.up;
   const t = Tp?.find(x => x.id === sel) || Tp?.[0];
-  const [fit] = useJSON("create-fit?template=" + (t?.id || ""), [t?.id, S.comfy?.job_id, liveModel(S)?.id], 20000);
+  const [fit] = useJSON(t ? "create-fit?template=" + t.id : null, [t?.id, S.comfy?.job_id, liveModel(S)?.id], 20000);
   const tight = fit && fit.known && !fit.fits;
   useEffect(() => { if (t) { lsSet("hikma.tpl", t.id); setV({}); setFixed({}); } }, [t?.id]);
   if (!Tp) return html`<div class="pagemsg">Loading…</div>`;

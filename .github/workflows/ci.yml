@@ -40,6 +40,19 @@ jobs:
       - name: Check the translations
         run: node scripts/check-i18n.mjs
 
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Open every page in a real browser, against the demo
+        run: node scripts/browser-test.mjs
+
   shell:
     runs-on: ubuntu-latest
     steps:

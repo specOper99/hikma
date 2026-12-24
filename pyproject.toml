@@ -50,6 +50,9 @@ ignore = [
     "RUF001", "RUF002", "RUF003",  # the UI text uses typographic characters on purpose (× – …)
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"src/hikma/demo.py" = ["E501"]  # rows of made-up data read better on one line
+
 [tool.ruff.lint.isort]
 known-first-party = ["hikma"]
 

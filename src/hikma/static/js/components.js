@@ -86,6 +86,7 @@ export function layout(list) {
 export function useJSON(path, deps, every) {
   const [d, setD] = useState(null), [err, setErr] = useState(null);
   const load = useCallback(async () => {
+    if (path == null) return;  // nothing to ask for yet
     try { const r = await fetch("/api/" + path, { cache: "no-store" }); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); setD(j); setErr(null); }
     catch (e) { setErr(e.message); }
   }, [path]);

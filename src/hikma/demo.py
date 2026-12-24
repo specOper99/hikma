@@ -1,0 +1,1345 @@
+"""Demo mode: the whole dashboard on made-up data, with nothing behind it.
+
+`hikma demo` serves the same pages as `hikma serve`, but every answer comes from this file: an invented
+machine with invented models, jobs, logs and power cuts. It starts no program, changes no setting and
+writes no file, so it is safe on any computer, next to a real Hikma too. Use it to try the dashboard
+without the hardware, to take screenshots without private names in them, and for the browser tests.
+
+Buttons work on the invented machine only: switching the mode loads another invented model, "Make it"
+queues an invented job that takes half a minute, and Chat answers with a canned reply.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import threading
+import time
+import urllib.parse
+from http.server import ThreadingHTTPServer
+
+from . import __version__
+from .server import MANIFEST, STATIC, Handler
+
+GIB = 2**30
+HOST = "ai-server.example.ts.net"
+HOME = "/home/demo"
+MODELS = [  # invented names: nothing here is a real model
+    {
+        "id": "atlas",
+        "name": "Atlas-35B-A3B",
+        "quant": "Q8_0",
+        "size": 51_600_000_000,
+        "ctx": 131072,
+        "speed": 52.4,
+        "extras": ["vision", "draft"],
+    },
+    {
+        "id": "cedar",
+        "name": "Cedar-27B-Instruct",
+        "quant": "Q6_K",
+        "size": 22_200_000_000,
+        "ctx": 65536,
+        "speed": 31.8,
+        "extras": ["vision"],
+    },
+    {"id": "falcon", "name": "Falcon-Code-24B", "quant": "Q8_0", "size": 25_100_000_000, "ctx": 32768, "speed": 44.9, "extras": []},
+    {"id": "qalam", "name": "Qalam-OCR-4B", "quant": "Q8_0", "size": 5_500_000_000, "ctx": 16384, "speed": 96.0, "extras": ["vision"]},
+]
+SERVICES = [
+    ("chat", "Chat server", "system", "http://127.0.0.1:1234"),
+    ("speech", "Speech-to-text", "system", "http://127.0.0.1:1236"),
+    ("comfyui", "ComfyUI", "user", "http://127.0.0.1:8188"),
+    ("openwebui", "Open WebUI", "docker", "http://127.0.0.1:3000"),
+    ("alerts", "Phone alerts", "docker", "http://127.0.0.1:2586"),
+    ("comfy-idle", "ComfyUI idle unload", "timer", None),
+]
+TEMPLATES = [
+    (
+        "t-image",
+        "Sketchbook XL (image)",
+        "image",
+        ["sketchbook_xl_int8"],
+        "A lighthouse on a cliff at dawn, soft fog, watercolour",
+        14,
+        12 * GIB,
+    ),
+    ("t-edit", "Sketchbook edit (image)", "image", ["sketchbook_edit_int8"], "Make the sky a warm sunset", 40, 16 * GIB),
+    (
+        "t-video",
+        "Motion 2 t2v (video)",
+        "video",
+        ["motion2_t2v_int8", "motion2_vae"],
+        "A paper boat drifting down a rain gutter",
+        150,
+        38 * GIB,
+    ),
+    ("t-upscale", "Upscale video (video)", "video", ["clarity_7b_int8"], "", 170, 77 * GIB),
+]
+REPLY = (
+    "This is the demo, so there is no model behind this answer. On a real server your message goes to the chat "
+    "model that is loaded, and the reply appears here word by word, with its speed underneath.\n\n"
+    "Try the other pages: Overview shows what the machine is doing, Create queues an image or a video, and "
+    "Hardware shows the power-cut calendar."
+)
+SWATCH = ["#f5a524", "#38d0e8", "#b4f461", "#ff6b5b", "#b197fc", "#5b9cff"]
+
+
+def wave(t: float, period: float, low: float, high: float, shift: float = 0.0) -> float:
+    return low + (high - low) * (0.5 + 0.5 * math.sin(2 * math.pi * (t / period + shift)))
+
+
+class World:
+    """The invented machine. It only lives in memory and starts from the same state every time."""
+
+    def __init__(self, now: float | None = None):
+        self.t0 = now or time.time()
+        self.loaded = "atlas"
+        self.off: set[str] = set()  # services that were stopped
+        self.power = "performance"
+        self.default_model = "atlas"
+        self.recovery = {"restore": True, "rerun": False}
+        self.notify_on = True
+        self.jobs: list[dict] = []  # queued by Create: {id, tpl, start, secs}
+        self.extra_events: list[dict] = []
+        self.lock = threading.Lock()
+
+    # ---------- pieces ----------
+
+    def now(self) -> float:
+        return time.time()
+
+    def mode(self) -> str:
+        if {"chat", "comfyui"} <= self.off:
+            return "off"
+        return "chat" if self.loaded else "video"
+
+    def job(self) -> dict | None:
+        """The invented ComfyUI job that is running now, if any; finished ones drop out."""
+        now = self.now()
+        with self.lock:
+            done = [j for j in self.jobs if j["start"] + j["secs"] <= now]
+            for j in done:
+                self.say("job_done", f"ComfyUI job finished in {j['secs']} s: demo_{j['id'][:4]}.png", "detected")
+            self.jobs = [j for j in self.jobs if j not in done]
+            return next((j for j in self.jobs if j["start"] <= now), None)
+
+    def say(self, kind: str, text: str, source: str = "dashboard (this computer)") -> None:
+        self.extra_events.append({"t": self.now(), "kind": kind, "text": text, "source": source})
+        del self.extra_events[:-40]
+
+    def model(self, mid: str | None) -> dict | None:
+        return next((m for m in MODELS if m["id"] == mid), None)
+
+    def machine(self) -> dict:
+        t, job, m = self.now(), self.job(), self.model(self.loaded)
+        chat = (m["size"] + 3 * GIB) if m and "chat" not in self.off else 0
+        comfy = 0 if "comfyui" in self.off else (TEMPLATES[job["tpl"]][6] if job else int(2.5 * GIB))
+        busy = wave(t, 37, 86, 99) if job else wave(t, 90, 0, 6)
+        return {
+            "gpu": {
+                "mem_used": int(chat + comfy + 0.4 * GIB),
+                "mem_total": int(112.5 * GIB),
+                "busy": round(busy),
+                "temp": round(wave(t, 240, 62, 71) if job else wave(t, 300, 41, 46), 1),
+                "power": round(wave(t, 53, 104, 126) if job else wave(t, 70, 17, 24), 1),
+            },
+            "cpu": {"temp": round(wave(t, 200, 44, 52), 1), "load": round(wave(t, 120, 0.2, 1.4), 2), "cores": 32},
+            "ram": {"used": int(chat + comfy + 14 * GIB), "total": int(122.7 * GIB)},
+            "disk": {"used": 764 * 10**9, "total": 1832 * 10**9},
+            "uptime": 3 * 86400 + 7 * 3600 + (t - self.t0),
+            "power_profile": self.power,
+        }
+
+    def services(self) -> list[dict]:
+        out = []
+        for i, (name, label, kind, url) in enumerate(SERVICES):
+            on = name not in self.off
+            detail = {
+                "chat": f"llama.cpp · {self.model(self.loaded)['name']}" if self.loaded and on else "llama.cpp · no model loaded",
+                "speech": "Transcribe-2 (Q8_0)",
+                "comfyui": "images and video",
+                "openwebui": "chat in the browser, for the family",
+                "alerts": "ntfy, on the tailnet only",
+                "comfy-idle": "frees ComfyUI's memory after 30 idle minutes",
+            }[name]
+            out.append(
+                {
+                    "name": name,
+                    "label": label,
+                    "detail": detail,
+                    "kind": kind,
+                    "url": url,
+                    "active": "active" if on else "inactive",
+                    "sub": ("waiting" if name == "comfy-idle" else "running") if on else "dead",
+                    "boot": True,
+                    "boot_editable": kind != "docker",
+                    "since": int(self.t0 - 3 * 86400),
+                    "result": "success",
+                    "pid": 2100 + i * 37 if on else None,
+                    "healthy": on,
+                }
+            )
+        return out
+
+    def models(self) -> list[dict]:
+        idle = (self.now() - self.t0) % 3600 > 3000  # asleep for the last ten minutes of each hour
+        return [
+            {
+                "id": m["id"],
+                "name": m["name"],
+                "quant": m["quant"],
+                "size": m["size"],
+                "ctx": str(m["ctx"]),
+                "speed": m["speed"] if m["id"] == self.loaded else None,
+                "status": ("sleeping" if idle else "loaded") if m["id"] == self.loaded and "chat" not in self.off else "unloaded",
+            }
+            for m in MODELS
+        ]
+
+    def events(self, n: int = 100) -> list[dict]:
+        t = self.t0
+        base = [
+            (t - 6 * 3600, "service", "Chat server started", "detected"),
+            (t - 6 * 3600 + 65, "model", "Chat model Atlas-35B-A3B (atlas) loaded", "detected"),
+            (t - 5 * 3600, "mode", "Switched to video mode", "dashboard (phone)"),
+            (t - 5 * 3600 + 20, "job", "ComfyUI job started (Motion2)", "detected"),
+            (t - 5 * 3600 + 190, "job_done", "ComfyUI job finished in 2 min 50 s: boat_00012.mp4", "detected"),
+            (t - 4 * 3600, "mode", "Switched to chat mode", "schedule"),
+            (t - 3 * 3600, "action", "Started downloading cedar-27b-instruct-Q6_K.gguf", "dashboard (laptop)"),
+            (
+                t - 3 * 3600 + 840,
+                "job_done",
+                "Download Cedar-27B-Instruct-GGUF · 2 files: installed 2 files, added as chat model 'cedar'",
+                "task",
+            ),
+            (t - 2 * 3600, "alert", "GPU memory is 91% full", "detected"),
+            (t - 3000, "model", "Chat model Atlas-35B-A3B (atlas) went to sleep (idle)", "detected"),
+            (t - 1200, "model", "Chat model Atlas-35B-A3B (atlas) woke up", "detected"),
+            (t - 600, "action", "Backup saved", "schedule"),
+        ]
+        ev = [{"t": a, "kind": b, "text": c, "source": d} for a, b, c, d in base] + self.extra_events
+        return sorted(ev, key=lambda e: -e["t"])[:n]
+
+    def outputs(self) -> list[dict]:
+        names = [
+            "lighthouse",
+            "paper_boat",
+            "tea_house",
+            "desert_road",
+            "night_market",
+            "koi_pond",
+            "old_library",
+            "kite",
+            "harbour",
+            "orchard",
+        ]
+        out = []
+        for i, name in enumerate(names):
+            video = i % 4 == 1
+            rel = f"{'video/' if video else ''}{name}_{i + 1:05d}_.{'mp4' if video else 'png'}"
+            out.append(
+                {
+                    "path": f"{HOME}/Pictures/AI/{rel}",
+                    "name": rel,
+                    "type": "video" if video else "image",
+                    "size": (38 if video else 2) * 10**6 + i * 4321,
+                    "mtime": int(self.t0 - i * 2700),
+                }
+            )
+        return out
+
+    def comfy(self) -> dict:
+        if "comfyui" in self.off:
+            return {"up": False}
+        job, now = self.job(), self.now()
+        c = {
+            "up": True,
+            "running": 1 if job else 0,
+            "pending": max(0, len(self.jobs) - 1) if job else len(self.jobs),
+            "job_id": job["id"] if job else None,
+        }
+        if job:
+            done = (now - job["start"]) / job["secs"]
+            c.update(
+                model=TEMPLATES[job["tpl"]][3][0],
+                progress={"step": max(1, int(done * 20)), "total": 20, "eta": int(job["secs"] * (1 - done))},
+                elapsed=int(now - job["start"]),
+            )
+        return c
+
+    def comfy_jobs(self) -> dict:
+        now, running = self.now(), self.job()
+        jobs = [
+            {"id": j["id"], "number": i + 1, "state": "running" if j is running else "queued", **self.describe(j["tpl"])}
+            for i, j in enumerate(self.jobs)
+        ]
+        done = [
+            {
+                "id": f"done{i}",
+                "number": 40 - i,
+                "status": "success",
+                "t": now - 900 - i * 2400,
+                "took": TEMPLATES[i % 3][5],
+                "files": [self.outputs()[i]["name"]],
+                **self.describe(i % 3),
+            }
+            for i in range(5)
+        ]
+        return {"jobs": jobs, "done": done}
+
+    def describe(self, tpl: int) -> dict:
+        t = TEMPLATES[tpl]
+        return {
+            "models": t[3],
+            "loras": [],
+            "prompt": t[4] or None,
+            "seed": 12345,
+            "steps": 8,
+            "kind": t[2],
+            "output": t[1].split(" (")[0].replace(" ", "_"),
+        }
+
+    def chat_recent(self) -> list[dict]:
+        m = self.model(self.loaded) or MODELS[0]
+        rows = [(21, 152), (248, 702), (25, 58), (1687, 1289), (14400, 400), (96, 311)]
+        return [
+            {
+                "prompt_tokens": p,
+                "prompt_speed": 900,
+                "gen_tokens": g,
+                "speed": round(m["speed"] - i * 1.7, 1),
+                "gen_seconds": round(g / m["speed"], 1),
+                "draft": 0,
+                "t": self.t0 - 400 - i * 310,
+                "model": m["id"],
+                "name": m["name"],
+            }
+            for i, (p, g) in enumerate(rows)
+        ]
+
+    def tasks(self) -> list[dict]:
+        return [
+            {
+                "id": "demo-task-1",
+                "kind": "download",
+                "title": "Download Cedar-27B-Instruct-GGUF · 2 files",
+                "status": "done",
+                "started": self.t0 - 3 * 3600,
+                "ended": self.t0 - 3 * 3600 + 840,
+                "progress": None,
+                "detail": "installed 2 files, added as chat model 'cedar'",
+                "log": [],
+                "repo": "example/Cedar-27B-Instruct-GGUF",
+                "target": "chat",
+                "size": 22_200_000_000,
+                "source": "dashboard (laptop)",
+                "files": ["cedar-27b-instruct-Q6_K.gguf", "mmproj-cedar-27b-f16.gguf"],
+                "body": {"repo": "example/Cedar-27B-Instruct-GGUF", "files": ["cedar-27b-instruct-Q6_K.gguf"], "target": "chat"},
+                "interrupted": False,
+            }
+        ]
+
+    def cuts(self) -> list[float]:
+        """Invented power cuts: most nights around two o'clock, a few in the afternoon."""
+        lt = time.localtime(self.t0)
+        day = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        back = [
+            (1, 2.2),
+            (2, 1.6),
+            (2, 14.4),
+            (4, 2.9),
+            (6, 3.1),
+            (7, 15.2),
+            (9, 2.4),
+            (11, 1.9),
+            (13, 2.7),
+            (16, 13.8),
+            (18, 2.1),
+            (21, 3.3),
+        ]
+        return [day - d * 86400 + h * 3600 for d, h in back]
+
+    # ---------- GET ----------
+
+    def status(self) -> dict:
+        m = self.machine()
+        chat = max(0, m["gpu"]["mem_used"] - (0 if "comfyui" in self.off else int(2.5 * GIB)) - int(0.4 * GIB))
+        return {
+            "host": HOST,
+            "time": self.now(),
+            "machine": m,
+            "services": self.services(),
+            "models": self.models(),
+            "comfy": self.comfy(),
+            "ups": {"name": "Demo UPS 900", "status": "online", "charge": 100.0, "runtime": 1380, "watts": 61},
+            "gpu_breakdown": [
+                {"name": "Chat & speech servers", "bytes": chat, "estimated": True},
+                {"name": "ComfyUI", "bytes": m["gpu"]["mem_used"] - chat - int(0.4 * GIB)},
+                {"name": "Other apps", "bytes": int(0.4 * GIB), "detail": "desktop"},
+            ],
+            "shares": [
+                {
+                    "name": n,
+                    "label": lbl,
+                    "port": port,
+                    "local": local,
+                    "on": on,
+                    "url": f"https://{HOST}{'' if port == 443 else ':' + str(port)}",
+                    "locked": n == "dashboard",
+                }
+                for n, lbl, port, local, on in [
+                    ("chat", "Chat page & API", 443, 1234, True),
+                    ("openwebui", "Open WebUI", 3000, 3000, True),
+                    ("comfyui", "ComfyUI", 8443, 8188, False),
+                    ("speech", "Speech-to-text API", 10000, 1236, False),
+                    ("alerts", "Phone alerts (ntfy)", 2586, 2586, True),
+                    ("dashboard", "This dashboard", 8090, 8090, True),
+                ]
+            ],
+            "ssh": True,
+            "devices": [
+                {"name": "laptop", "os": "macOS", "online": True, "ips": ["100.64.0.2"], "last_seen": ""},
+                {"name": "phone", "os": "android", "online": True, "ips": ["100.64.0.3"], "last_seen": ""},
+                {"name": "desktop", "os": "windows", "online": False, "ips": ["100.64.0.4"], "last_seen": "2 days ago"},
+            ],
+            "outputs": self.outputs(),
+            "storage": [
+                {"name": "Chat models", "path": "/var/lib/llama/models", "bytes": sum(x["size"] for x in MODELS) + 9 * 10**9},
+                {"name": "ComfyUI models", "path": f"{HOME}/AI/ComfyUI/models", "bytes": 212 * 10**9},
+                {"name": "Images and videos", "path": f"{HOME}/Pictures/AI", "bytes": 41 * 10**9},
+                {"name": "Docker", "path": f"{HOME}/.local/share/docker", "bytes": 18 * 10**9},
+            ],
+            "events": self.events(40),
+            "alerts": [],
+            "notify": {
+                "enabled": self.notify_on,
+                "kinds": {"job_done": True, "job_failed": True, "alert": True},
+                "kind_labels": {
+                    "job_done": "A video or image job finished",
+                    "job_failed": "A job failed",
+                    "alert": "A problem (service down, memory, heat, disk)",
+                },
+                "min_job_seconds": 60,
+                "server": f"https://{HOST}:2586",
+                "topic": "demo-topic",
+                "subscribe_url": f"https://{HOST}:2586/demo-topic",
+                "deep_link": f"ntfy://{HOST}:2586/demo-topic",
+                "server_up": "alerts" not in self.off,
+            },
+            "mode": self.mode(),
+            "chat_jobs": [],
+            "chat_recent": self.chat_recent(),
+            "comfy_jobs": self.comfy_jobs(),
+            "settings": {
+                "default_model": self.default_model,
+                "mute": {"keys": {}},
+                "energy_price": 0.2,
+                "recovery": self.recovery,
+                "ups_minutes": 5,
+            },
+            "interrupted": None,
+            "power_risk": None,
+            "tasks": self.tasks(),
+            "me": {"role": "admin", "who": "demo"},
+            "demo": True,
+        }
+
+    def history(self, rng: str | int) -> dict:
+        span = int(rng) if str(rng).isdigit() else 3600
+        step = max(10, span // 300)
+        now, rows = int(self.now()), []
+        for t in range(now - span, now, step):
+            job = (t // 1800) % 4 == 1  # an invented job every two hours
+            rows.append(
+                [
+                    t,
+                    round(wave(t, 5200, 55, 58) + (20 if job else 0), 2),
+                    round(wave(t, 37, 86, 99) if job else wave(t, 600, 0, 7)),
+                    round(wave(t, 900, 62, 70) if job else wave(t, 1300, 41, 46), 1),
+                    round(wave(t, 53, 104, 126) if job else wave(t, 700, 17, 24), 1),
+                    round(wave(t, 5200, 69, 73) + (20 if job else 0), 2),
+                    round(wave(t, 1100, 44, 52), 1),
+                ]
+            )
+        return {"fields": ["t", "gpu_mem_gib", "gpu_busy", "gpu_temp", "gpu_power", "ram_gib", "cpu_temp"], "data": rows}
+
+    def inventory(self) -> dict:
+        folder = "/var/lib/llama/models"
+        presets, files = [], []
+        for m in MODELS:
+            base = f"{folder}/{m['name']}-GGUF"
+            fl = [{"path": f"{base}/{m['name']}-{m['quant']}.gguf", "role": "model"}]
+            if "vision" in m["extras"]:
+                fl.append({"path": f"{base}/mmproj-{m['name']}-F16.gguf", "role": "vision"})
+            if "draft" in m["extras"]:
+                fl.append({"path": f"{base}/draft-{m['name']}-{m['quant']}.gguf", "role": "draft"})
+            presets.append(
+                {
+                    "id": m["id"],
+                    "name": m["name"],
+                    "quant": m["quant"],
+                    "size": m["size"],
+                    "ctx": str(m["ctx"]),
+                    "thinking": "2000" if m["id"] == "cedar" else None,
+                    "template": m["id"] == "qalam",
+                    "files": fl,
+                    "status": next(x["status"] for x in self.models() if x["id"] == m["id"]),
+                }
+            )
+            for i, f in enumerate(fl):
+                size = m["size"] if i == 0 else 900_000_000
+                files.append(
+                    {
+                        "path": f["path"],
+                        "rel": f["path"].removeprefix(folder + "/"),
+                        "size": size,
+                        "mtime": int(self.t0 - 9 * 86400),
+                        "used_by": [m["id"]],
+                    }
+                )
+        lora = f"{folder}/Atlas-35B-A3B-GGUF/Atlas-35B-Formal-Arabic-LoRA.gguf"
+        files.append(
+            {"path": lora, "rel": lora.removeprefix(folder + "/"), "size": 74_000_000, "mtime": int(self.t0 - 86400), "used_by": []}
+        )
+        comfy = [
+            {
+                "folder": name,
+                "size": size,
+                "files": [
+                    {
+                        "path": f"{HOME}/AI/ComfyUI/models/{name}/{fn}",
+                        "rel": f"{name}/{fn}",
+                        "size": size,
+                        "mtime": int(self.t0 - 12 * 86400),
+                        "link": False,
+                    }
+                ],
+            }
+            for name, fn, size in [
+                ("diffusion_models", "motion2_t2v_int8.safetensors", 21 * 10**9),
+                ("checkpoints", "sketchbook_xl_int8.safetensors", 14 * 10**9),
+                ("text_encoders", "encoder_e2b.safetensors", 6 * 10**9),
+                ("vae", "motion2_vae.safetensors", 1 * 10**9),
+            ]
+        ]
+        return {
+            "presets": presets,
+            "chat_files": files,
+            "comfy": comfy,
+            "comfy_folders": ["checkpoints", "diffusion_models", "loras", "text_encoders", "upscale_models", "vae"],
+            "disk": {"total": 1832 * 10**9, "free": 1068 * 10**9},
+            "helper": True,
+            "router_presets": [m["id"] for m in MODELS],
+        }
+
+    def templates(self) -> list[dict]:
+        out = []
+        for i, (tid, name, kind, models, prompt, _secs, peak) in enumerate(TEMPLATES):
+            texts = [{"key": "pos.text", "label": "Prompt", "value": prompt, "negative": False}] if prompt else []
+            if kind == "image":
+                texts.append({"key": "neg.text", "label": "Avoid", "value": "blurry, watermark", "negative": True})
+            out.append(
+                {
+                    "id": tid,
+                    "name": name,
+                    "kind": kind,
+                    "created": self.t0 - (i + 1) * 86400,
+                    "source": self.outputs()[i]["name"],
+                    "models": models,
+                    "loras": [],
+                    "fields": {
+                        "texts": texts,
+                        "numbers": [
+                            {
+                                "key": "size.width",
+                                "label": "Width",
+                                "nodes": ["Size"],
+                                "value": 1024 if kind == "image" else 864,
+                                "int": True,
+                                "targets": [["size.width", True]],
+                            },
+                            {
+                                "key": "size.height",
+                                "label": "Height",
+                                "nodes": ["Size"],
+                                "value": 1024 if kind == "image" else 480,
+                                "int": True,
+                                "targets": [["size.height", True]],
+                            },
+                            {
+                                "key": "sampler.steps",
+                                "label": "Steps",
+                                "nodes": ["Sampler"],
+                                "value": 8,
+                                "int": True,
+                                "targets": [["sampler.steps", True]],
+                            },
+                        ],
+                        "seeds": [{"key": "noise.seed", "label": "Noise", "value": 12345}],
+                        "images": [{"key": "load.image", "label": "Image to edit", "value": "lighthouse_00001_.png"}]
+                        if tid == "t-edit"
+                        else [],
+                    },
+                    "favorite": i == 0,
+                    "mem": {"peak": peak, "runs": 3},
+                }
+            )
+        return out
+
+    def create_fit(self, tid: str | None) -> dict:
+        t = next((x for x in TEMPLATES if x[0] == tid), None)
+        if not t:
+            raise ValueError("choose a template")
+        m = self.machine()
+        available = m["ram"]["total"] - m["ram"]["used"]
+        held = 0 if "comfyui" in self.off else int(2.5 * GIB)
+        extra = max(0, t[6] - held)
+        left = available - extra
+        fits = left >= 12 * GIB
+        gib = lambda n: f"{n / GIB:.0f} GiB"
+        short = f"That is {gib(-left)} short." if left < 0 else f"That would leave only {gib(left)}."
+        text = (
+            None
+            if fits
+            else f"Not enough free memory: this template used up to {gib(t[6])} before, ComfyUI holds {gib(held)} now and {gib(available)} is "
+            f"free. {short} Switch to Video mode to unload the chat model, or queue it anyway."
+        )
+        return {
+            "known": True,
+            "fits": fits,
+            "peak": t[6],
+            "runs": 3,
+            "available": available,
+            "held": held,
+            "extra": extra,
+            "left": left,
+            "text": text,
+        }
+
+    def gallery(self, limit: int) -> dict:
+        items = []
+        for i, o in enumerate(self.outputs()[:limit]):
+            video = o["type"] == "video"
+            t = TEMPLATES[2 if video else i % 2]
+            items.append(
+                {
+                    "rel": o["name"],
+                    "mtime": o["mtime"],
+                    "size": o["size"],
+                    "type": o["type"],
+                    "w": 864 if video else 1024,
+                    "h": 480 if video else 1024,
+                    "duration": 5.0 if video else None,
+                    "has_workflow": True,
+                    "prompt": t[4],
+                    "models": t[3],
+                    "loras": [],
+                    "seed": 1000 + i,
+                    "steps": 8,
+                    "wf_kind": t[2],
+                }
+            )
+        n = len(self.outputs())
+        return {
+            "items": items,
+            "count": n,
+            "bytes": sum(o["size"] for o in self.outputs()),
+            "counts": {"image": n - 3, "video": 3, "3d": 0, "audio": 0},
+        }
+
+    def checks(self) -> dict:
+        rows = [
+            ("Services", "Chat API answers", True, "HTTP 200 in 1 ms", None),
+            (
+                "Services",
+                "ComfyUI answers",
+                "comfyui" not in self.off,
+                "HTTP 200 in 2 ms" if "comfyui" not in self.off else "no answer",
+                "hikma start comfyui",
+            ),
+            ("Services", "Open WebUI answers", True, "HTTP 200 in 3 ms", None),
+            ("Services", "No failed background services", True, "none failed", None),
+            ("Network", "Tailscale connected", True, f"Running · {HOST}", None),
+            ("Network", "Internet reachable", True, "HTTPS answered in 212 ms", None),
+            ("Network", "Clock in sync", True, "synchronised", None),
+            ("Resources", "Enough free memory", True, "49.7 GiB free", None),
+            ("Resources", "Disk has room", True, "1068 GB free (42% used)", None),
+            ("Resources", "Temperatures normal", True, "hottest 52°C", None),
+            ("Safety", "Memory guard running", True, "active", None),
+            ("Safety", "Root helper installed", True, "/usr/local/sbin/hikma-root", None),
+            ("Safety", "Last shutdown was clean", False, "the computer stopped suddenly 1 day ago", "See Hardware, Sudden stops"),
+            ("Safety", "No restart pending", None, "a restart is needed to finish updates", "hikma reboot"),
+            ("Strix Halo tuning", "GPU memory limit (TTM)", True, "112 GiB for the GPU, 11 GiB always left for the system", None),
+            ("Strix Halo tuning", "llama.cpp flash attention on", True, "flash-attn = on", None),
+            ("Strix Halo tuning", "No memory pressure", True, "stalled on memory 0.0% of the last minute", None),
+        ]
+        items = [{"group": g, "name": n, "ok": ok, "detail": d, "fix": None if ok else fix} for g, n, ok, d, fix in rows]
+        return {
+            "t": self.now(),
+            "items": items,
+            "summary": {
+                "ok": sum(i["ok"] is True for i in items),
+                "warn": sum(i["ok"] is None for i in items),
+                "bad": sum(i["ok"] is False for i in items),
+            },
+        }
+
+    def uptime(self, rng: str) -> dict:
+        hours = 168 if rng == "7d" else 24
+        n, start = 48, int(self.now()) - hours * 3600
+        out = []
+        for i, (name, label, _kind, _url) in enumerate(SERVICES[:5]):
+            strip = [1] * n
+            if i == 2:
+                strip[30:33] = [2, 2, 2]  # ComfyUI was turned off for a while
+            if i == 0:
+                strip[12] = 0
+            up, down, off = strip.count(1), strip.count(0), strip.count(2)
+            per = hours * 60 // n
+            incidents = [{"start": start + 12 * per * 60, "end": start + 13 * per * 60, "minutes": 4}] if i == 0 else []
+            out.append(
+                {
+                    "name": name,
+                    "label": label,
+                    "strip": strip,
+                    "availability": round(100 * up / max(1, up + down), 1),
+                    "minutes": {"up": up * per, "down": down * 4, "off": off * per, "nodata": 0},
+                    "incidents": incidents,
+                }
+            )
+        return {"range": "7d" if rng == "7d" else "24h", "start": start, "first": start, "bucket_minutes": hours * 60 // n, "services": out}
+
+    def stats(self, days: int) -> dict:
+        today = int(self.now())
+        rows = []
+        for back in range(days - 1, -1, -1):
+            d = time.strftime("%Y-%m-%d", time.localtime(today - back * 86400))
+            k = (back * 7919) % 13
+            rows.append(
+                {
+                    "day": d,
+                    "requests": 30 + k * 9,
+                    "tokens_in": 40000 + k * 21000,
+                    "tokens_out": 12000 + k * 5200,
+                    "jobs": k % 7,
+                    "job_minutes": round((k % 7) * 3.4, 1),
+                    "failed": 1 if k == 5 else 0,
+                    "kwh": round(0.5 + k * 0.11, 2),
+                    "energy_hours": 24.0,
+                }
+            )
+        return {
+            "days": rows,
+            "models": [
+                {
+                    "model": m["id"],
+                    "name": m["name"],
+                    "req": 400 - i * 110,
+                    "in": 900000 - i * 200000,
+                    "out": 310000 - i * 70000,
+                    "secs": 5800.0 - i * 1300,
+                    "tps": m["speed"],
+                }
+                for i, m in enumerate(MODELS[:3])
+            ],
+            "kinds": [{"kind": "image", "n": 61, "secs": 1420, "failed": 1}, {"kind": "video", "n": 14, "secs": 2310, "failed": 0}],
+            "speedtests": [],
+            "energy_price": 0.2,
+            "first_day": rows[0]["day"],
+        }
+
+    def hardware(self) -> dict:
+        t = self.now()
+        return {
+            "cpu": {
+                "model": "Demo CPU 16-core",
+                "cores": 32,
+                "mhz": 2400,
+                "mhz_max": 5100,
+                "load": [round(wave(t, 120, 0.2, 1.4), 2), 0.6, 0.5],
+            },
+            "mem": {"total": int(122.7 * GIB), "available": 50 * GIB, "cached": 9 * GIB, "swap_total": 8 * GIB, "swap_free": 8 * GIB},
+            "sensors": [
+                {"chip": "CPU", "label": "Tctl", "temp": round(wave(t, 200, 44, 52), 1), "crit": 100.0},
+                {"chip": "GPU", "label": "edge", "temp": round(wave(t, 300, 41, 46), 1), "crit": None},
+                {"chip": "NVMe SSD", "label": "Composite", "temp": 39.9, "crit": 89.8},
+                {"chip": "GPU", "label": "power", "temp": None, "crit": None, "watts": round(wave(t, 70, 17, 24), 1)},
+            ],
+            "disks": [
+                {
+                    "name": "nvme0n1",
+                    "size": 2000 * 10**9,
+                    "model": "Demo NVMe 2TB",
+                    "firmware": "1.0",
+                    "kind": "NVMe SSD",
+                    "parts": [
+                        {
+                            "name": "nvme0n1p1",
+                            "size": 10**9,
+                            "fs": "vfat",
+                            "mount": "/boot/efi",
+                            "usage": {"total": 10**9, "free": 9 * 10**8},
+                        },
+                        {
+                            "name": "nvme0n1p2",
+                            "size": 1999 * 10**9,
+                            "fs": "ext4",
+                            "mount": "/",
+                            "usage": {"total": 1832 * 10**9, "free": 1068 * 10**9},
+                        },
+                    ],
+                }
+            ],
+            "net": [
+                {
+                    "name": "eth0",
+                    "state": "up",
+                    "mac": "02:00:00:00:00:01",
+                    "addrs": ["192.168.1.20"],
+                    "speed": 2500,
+                    "wifi": False,
+                    "rx": 91 * 10**9,
+                    "tx": 12 * 10**9,
+                    "rx_rate": 18200.0,
+                    "tx_rate": 6400.0,
+                },
+                {
+                    "name": "tailscale0",
+                    "state": "unknown",
+                    "mac": "",
+                    "addrs": ["100.64.0.1"],
+                    "speed": None,
+                    "wifi": False,
+                    "rx": 4 * 10**9,
+                    "tx": 9 * 10**9,
+                    "rx_rate": 900.0,
+                    "tx_rate": 2100.0,
+                },
+            ],
+            "uptime": int(3 * 86400 + 7 * 3600 + (t - self.t0)),
+            "boots": [
+                {
+                    "index": -i,
+                    "id": f"boot{i}",
+                    "first": t - (i + 1) * 3 * 86400,
+                    "last": t - i * 3 * 86400,
+                    "clean": None if i == 0 else i % 2 == 0,
+                }
+                for i in range(5)
+            ],
+            "bios": {
+                "sys_vendor": "Demo",
+                "product_name": "Mini PC",
+                "board_name": "Mini PC",
+                "bios_version": "1.07",
+                "bios_date": "03/18/2026",
+            },
+        }
+
+    def crashes(self) -> dict:
+        advice = (
+            "The chip kept no reset reason, which is what a loss of power looks like. Did the lights or the router go off too? Then it was a "
+            "power cut, and a battery backup (UPS) is the fix."
+        )
+        reports = []
+        for i, ended in enumerate(sorted(self.cuts(), reverse=True)[:6]):
+            samples = [
+                {
+                    "t": ended - 300 + k * 3,
+                    "gpu": round(wave(k, 40, 0, 9)),
+                    "gpu_c": round(wave(k, 90, 41, 45), 1),
+                    "watts": round(wave(k, 30, 17, 23), 1),
+                    "gpu_gib": 55.2,
+                    "free_gib": 51.0,
+                    "cpu_c": 46.0,
+                    "load": 0.4,
+                    "stall": 0.0,
+                    "model": "atlas",
+                    "job": False,
+                }
+                for k in range(100)
+            ]
+            reports.append(
+                {
+                    "id": f"cut{i}",
+                    "ended": ended,
+                    "ran": 9000.0 + i * 2100,
+                    "off": 48.0 + i * 11,
+                    "kernel": "7.3.0-demo",
+                    "reasons": [],
+                    "can_tell": True,
+                    "last": samples[-1],
+                    "samples": samples,
+                    "log": ["demo kernel: everything was normal", "demo llama-server: slot released"],
+                    "net": {"net": 96.0, "t": int(ended + 150)},
+                    "verdict": {"cause": "cut", "title": "Power cut", "sure": "likely", "advice": advice},
+                }
+            )
+        pattern = "6 of the last 14 runs stopped suddenly. The network came back late after each one, so they were power cuts, not faults of this computer."
+        return {"reports": reports, "starts": 14, "pattern": pattern}
+
+    def power_calendar(self) -> dict:
+        from .blackbox import calendar  # a pure function: it reads nothing
+
+        return calendar([{"ended": t, "off": 40.0 + (i * 37) % 140, "cause": "cut"} for i, t in enumerate(self.cuts())], self.now())
+
+    def processes(self) -> dict:
+        names = [
+            ("llama-server", 58.1, 6.2),
+            ("python", 3.4, 2.1),
+            ("dockerd", 0.3, 0.2),
+            ("hikma", 0.5, 0.1),
+            ("tailscaled", 0.2, 0.1),
+            ("ntfy", 0.1, 0.05),
+        ]
+        items = [
+            {
+                "pid": 2100 + i * 37,
+                "name": n,
+                "cmd": f"/usr/bin/{n} --demo",
+                "user": "llama" if i == 0 else "demo",
+                "own": i != 0,
+                "cpu": round(c * 0.2, 1),
+                "rss": int(g * GIB),
+                "mem_pct": round(g / 1.227, 1),
+                "threads": 4 + i * 3,
+                "state": "S",
+                "start": int(self.t0 - 3 * 86400),
+                "label": ["Chat server", "ComfyUI", None, "This dashboard", None, "Phone alerts"][i],
+                "protected": i in (0, 3),
+            }
+            for i, (n, g, c) in enumerate(names)
+        ]
+        return {
+            "totals": {"count": 312, "running": 1, "threads": 1480, "load": [0.6, 0.5, 0.5], "cpus": 32, "cpu": 2.4},
+            "items": items,
+            "by_mem": sorted(items, key=lambda p: -p["rss"]),
+        }
+
+    def doctor(self) -> dict:
+        rows = [
+            ("Hikma", "Version", True, __version__),
+            ("Hikma", "Root helper", True, "/usr/local/sbin/hikma-root"),
+            ("Services", "Chat server (llama.cpp)", True, "llama.service"),
+            ("Services", "ComfyUI", True, "comfyui.service"),
+            ("Folders", "Chat models", True, "/var/lib/llama/models"),
+            ("Tools", "Docker", True, "29.1"),
+            ("Power", "UPS (battery backup)", True, "Demo UPS 900: online, 100% charged"),
+            ("Remote access", "Tailscale", True, HOST),
+        ]
+        items = [{"group": g, "name": n, "ok": ok, "detail": d, "fix": None} for g, n, ok, d in rows]
+        return {"items": items, "summary": {"ok": len(items), "optional": 0, "missing": 0}}
+
+    def planner(self) -> dict:
+        ctxs = [8192, 16384, 32768, 65536, 131072, 262144]
+        free = int(112.5 * GIB)
+        models = []
+        for m in MODELS:
+            plan = []
+            for c in ctxs:
+                kv = int(c * 110_000 * (m["size"] / 30e9))
+                need = int(m["size"] + kv + 2 * GIB)
+                plan.append(
+                    {
+                        "ctx": c,
+                        "need": need,
+                        "kv": kv,
+                        "fit": "over" if c > m["ctx"] * 2 else "fits" if need < free - 12 * GIB else "tight" if need < free else "no",
+                    }
+                )
+            models.append({"id": m["id"], "name": m["name"], "size": m["size"], "ctx": m["ctx"], "trained": m["ctx"] * 2, "plan": plan})
+        return {"capacity": free, "contexts": ctxs, "models": models}
+
+    def fit(self) -> list[dict]:
+        m0 = self.machine()
+        available = m0["ram"]["total"] - m0["ram"]["used"]
+        cur = self.model(self.loaded)
+        out = []
+        for m in MODELS:
+            need = int(m["size"] + 5 * GIB)
+            freed = int(cur["size"] + 3 * GIB) if cur and cur is not m else 0
+            left = available + freed - need
+            out.append(
+                {
+                    "model": m["id"],
+                    "need": need,
+                    "available": available,
+                    "freed": freed,
+                    "replaces": [cur["id"]] if freed else [],
+                    "reserve": 12 * GIB,
+                    "left": left,
+                    "comfy_job": bool(self.job()),
+                    "ok": left >= 12 * GIB,
+                    "status": "loaded" if m is cur else "unloaded",
+                    "kv_cache": 3 * GIB,
+                }
+            )
+        return out
+
+    def log_search(self, params: dict) -> dict:
+        t = self.now()
+        lines = [
+            (6, "llama", "srv  update_slots: all slots are idle"),
+            (4, "kernel", "amdgpu: demo warning that needs no action"),
+            (6, "comfyui", "Prompt executed in 14.21 seconds"),
+            (3, "docker", "demo error: a container restarted once"),
+            (6, "hikma", "Hikma dashboard on http://127.0.0.1:8090"),
+            (5, "tailscaled", "magicsock: endpoints changed"),
+        ]
+        want = {"errors": 3, "warnings": 4, "info": 6, "all": 7}.get(params.get("level", "warnings"), 4)
+        q = (params.get("q") or "").lower()
+        items = [
+            {"t": t - 60 * (i + 1), "p": p, "src": s, "msg": msg} for i, (p, s, msg) in enumerate(lines) if p <= want and q in msg.lower()
+        ]
+        return {"items": items, "truncated": False}
+
+    def get(self, path: str, p: dict):
+        """The answer to a GET route, or None if the demo has no such route."""
+        fixed = {
+            "/api/alert-rules": {"gpu_mem": 95, "gpu_temp": 95, "cpu_temp": 95, "disk": 90, "ram_free_gib": 6},
+            "/api/backups": [],
+            "/api/mute": {"until": None, "keys": {}},
+            "/api/speedtests": [],
+            "/api/preset-template": {
+                "id": p.get("id"),
+                "text": "{{ bos_token }}{% for m in messages %}{{ m.content }}{% endfor %}" if p.get("id") == "qalam" else "",
+            },
+            "/api/release": {
+                "current": __version__,
+                "latest": __version__,
+                "newer": False,
+                "url": "https://github.com/specOper99/hikma/releases",
+                "enabled": True,
+            },
+            "/api/tokens": {
+                "local": "admin",
+                "users": {"friend@example.com": "viewer"},
+                "roles": ["viewer", "operator", "admin"],
+                "tokens": [],
+            },
+            "/api/webhooks": {"items": [], "formats": ["json", "discord", "slack"], "kinds": ["job_done", "job_failed", "alert"]},
+            "/api/logs": {"name": p.get("name"), "text": "demo log line 1\ndemo log line 2\ndemo log line 3\n"},
+            "/api/container-logs": {"text": "demo container log\n"},
+            "/api/help": {"demo": "This is the demo. The real server lists every route here."},
+            "/api/hf/search": [
+                {
+                    "id": f"example/{m['name']}-GGUF",
+                    "downloads": 120000 - i * 21000,
+                    "likes": 900 - i * 150,
+                    "updated": "2026-12-09",
+                    "tags": ["gguf", "text-generation"],
+                    "gated": False,
+                }
+                for i, m in enumerate(MODELS)
+            ],
+            "/api/sessions": {
+                "logins": [
+                    {
+                        "id": "3",
+                        "user": "demo",
+                        "tty": "tty2",
+                        "service": "gdm-password",
+                        "type": "wayland",
+                        "remote": False,
+                        "host": None,
+                        "state": "active",
+                        "since": "Mon 09:12",
+                    }
+                ],
+                "dashboard": [
+                    {"device": "this computer", "first": self.t0 - 7200, "count": 412, "last": self.now()},
+                    {"device": "phone", "first": self.t0 - 86400, "count": 96, "last": self.now() - 1800},
+                ],
+            },
+            "/api/containers": {
+                "items": [
+                    {
+                        "name": n,
+                        "id": f"{i + 1:012x}",
+                        "image": img,
+                        "state": "running",
+                        "status": "Up 3 days",
+                        "ports": ports,
+                        "created": "2026-12-01",
+                        "networks": "bridge",
+                        "managed": True,
+                        "cpu": "0.06%",
+                        "mem": mem,
+                        "net": "429kB / 487kB",
+                        "pids": "18",
+                    }
+                    for i, (n, img, ports, mem) in enumerate(
+                        [
+                            ("open-webui", "example/open-webui:main", "127.0.0.1:3000->8080/tcp", "612MiB"),
+                            ("ntfy", "example/ntfy", "127.0.0.1:2586->80/tcp", "48MiB"),
+                        ]
+                    )
+                ]
+            },
+            "/api/ports": [
+                {
+                    "proto": "tcp",
+                    "port": port,
+                    "addr": addr,
+                    "scope": "this computer only" if addr == "127.0.0.1" else "every network",
+                    "name": name,
+                    "process": proc,
+                }
+                for port, addr, name, proc in [
+                    (8090, "127.0.0.1", "This dashboard", "hikma"),
+                    (1234, "127.0.0.1", "Chat server", "llama-server"),
+                    (8188, "127.0.0.1", "ComfyUI", "python"),
+                    (22, "0.0.0.0", "SSH", "sshd"),
+                ]
+            ],
+            "/api/schedule": {
+                "items": [],
+                "actions": {
+                    "mode": {"label": "Switch mode", "keys": {"mode": ["chat", "video", "on", "off"]}},
+                    "model": {"label": "Chat model", "keys": {"action": ["load", "unload"], "model": "model"}},
+                    "service": {"label": "Service", "keys": {"action": ["start", "stop", "restart"], "name": "service"}},
+                    "backup-now": {"label": "Save a backup", "keys": {}},
+                },
+                "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            },
+            "/api/system": {
+                "os": "Demo Linux 26.04",
+                "kernel": "7.3.0-demo",
+                "llama": "llama-b13550",
+                "comfyui": "0.9.2",
+                "openwebui": "main",
+                "docker": "29.1",
+                "helper": True,
+                "updates": {"checked": self.t0 - 7200, "items": [], "reboot": False},
+                "tasks": self.tasks(),
+                "cleanup": {"comfy-temp": 0, "staging": 0, "journal": "378.7M"},
+            },
+        }
+        if path in fixed:
+            return fixed[path]
+        made = {
+            "/api/status": self.status,
+            "/api/history": lambda: self.history(p.get("range", 3600)),
+            "/api/events": lambda: self.events(int(p.get("n", 100))),
+            "/api/inventory": self.inventory,
+            "/api/templates": self.templates,
+            "/api/create-fit": lambda: self.create_fit(p.get("template")),
+            "/api/gallery": lambda: self.gallery(int(p.get("limit", 60))),
+            "/api/media-info": lambda: next((g for g in self.gallery(60)["items"] if g["rel"] == p.get("f")), {}),
+            "/api/checks": self.checks,
+            "/api/uptime": lambda: self.uptime(p.get("range", "24h")),
+            "/api/stats": lambda: self.stats(min(90, int(p.get("days", 30)))),
+            "/api/hardware": self.hardware,
+            "/api/crashes": self.crashes,
+            "/api/power-calendar": self.power_calendar,
+            "/api/processes": self.processes,
+            "/api/doctor": self.doctor,
+            "/api/planner": self.planner,
+            "/api/fit": self.fit,
+            "/api/tasks": self.tasks,
+            "/api/log-search": lambda: self.log_search(p),
+            "/api/hf/files": lambda: {
+                "repo": p.get("repo"),
+                "groups": [
+                    {
+                        "key": "Q8_0",
+                        "name": "Q8_0",
+                        "files": [{"path": "model-Q8_0.gguf", "size": 25 * 10**9, "sha256": "0" * 64}],
+                        "size": 25 * 10**9,
+                        "parts": 1,
+                        "role": "model",
+                        "gguf": True,
+                        "fit": "fits",
+                    }
+                ],
+            },
+        }
+        return made[path]() if path in made else None
+
+    # ---------- POST ----------
+
+    def post(self, name: str, b: dict) -> str:
+        """Carry out an action on the invented machine. Most only say that the demo changes nothing."""
+        if name == "mode":
+            mode = b.get("mode")
+            if mode == "chat":
+                self.off -= {"chat"}
+                self.loaded = self.default_model
+            elif mode == "video":
+                self.loaded = None
+                self.off -= {"comfyui"}
+            elif mode == "on":
+                self.off.clear()
+                self.loaded = self.loaded or self.default_model
+            elif mode == "off":
+                self.off |= {"chat", "comfyui", "speech"}
+                self.loaded = None
+            else:
+                raise ValueError("mode must be chat, video, on or off")
+            self.say("mode", f"Switched to {mode} mode")
+            return f"Switched to {mode} mode"
+        if name == "model":
+            m = self.model(b.get("model"))
+            if not m:
+                raise ValueError("no such model")
+            self.loaded = m["id"] if b.get("action") == "load" else None if self.loaded == m["id"] else self.loaded
+            done = "loaded" if b.get("action") == "load" else "unloaded"
+            self.say("model", f"Chat model {m['name']} ({m['id']}) {done}")
+            return f"{m['name']} {done}"
+        if name == "service":
+            svc = b.get("name")
+            if svc not in [s[0] for s in SERVICES]:
+                raise ValueError("no such service")
+            if b.get("action") == "stop":
+                self.off.add(svc)
+                self.loaded = None if svc == "chat" else self.loaded
+            else:
+                self.off.discard(svc)
+            label = next(s[1] for s in SERVICES if s[0] == svc)
+            self.say("service", f"{label} {'stopped' if b.get('action') == 'stop' else 'started'}")
+            return f"{label}: {b.get('action')}"
+        if name == "power":
+            self.power = b.get("profile") if b.get("profile") in ("performance", "balanced", "power-saver") else self.power
+            return f"Power profile: {self.power}"
+        if name == "settings":
+            if b.get("default_model") and self.model(b["default_model"]):
+                self.default_model = b["default_model"]
+            self.recovery = {**self.recovery, **(b.get("recovery") or {})}
+            return "Saved"
+        if name == "notify":
+            self.notify_on = bool(b.get("enabled", self.notify_on))
+            return "Saved"
+        if name == "create":
+            tpl = next((i for i, t in enumerate(TEMPLATES) if t[0] == b.get("template")), None)
+            if tpl is None:
+                raise ValueError("choose a template")
+            if "comfyui" in self.off:
+                raise ValueError("ComfyUI is not running; start it on the System page or switch to Video mode")
+            fit = self.create_fit(b.get("template"))
+            if not fit["fits"] and not b.get("force"):
+                raise ValueError(fit["text"])
+            count = max(1, min(int(b.get("count", 1)), 8))
+            with self.lock:
+                for _ in range(count):
+                    start = max(self.now(), self.jobs[-1]["start"] + self.jobs[-1]["secs"]) if self.jobs else self.now()
+                    self.jobs.append({"id": f"demo{len(self.jobs)}{int(self.now() * 10) % 100000}", "tpl": tpl, "start": start, "secs": 30})
+            self.say("action", f"Queued {count} {TEMPLATES[tpl][2]} job{'s' if count > 1 else ''} from template {TEMPLATES[tpl][1]}")
+            return f"Queued {count} job{'s' if count > 1 else ''}"
+        if name in ("comfy-cancel", "comfy-clear"):
+            with self.lock:
+                self.jobs = [] if name == "comfy-clear" else self.jobs[1:]
+            return "Cancelled"
+        return "This is the demo: nothing was changed."
+
+
+def picture(name: str, small: bool) -> bytes:
+    """A placeholder for an output file: two colours picked from its name, and the name."""
+    n = sum(name.encode())
+    a, b = SWATCH[n % len(SWATCH)], SWATCH[(n // 7 + 2) % len(SWATCH)]
+    w, h = (864, 480) if name.endswith(".mp4") else (1024, 1024)
+    label = name.split("/")[-1].split("_0")[0].replace("_", " ")
+    size = 34 if small else 30
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">'
+        f'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient></defs>'
+        f'<rect width="{w}" height="{h}" fill="#17181b"/><rect width="{w}" height="{h}" fill="url(#g)" opacity=".55"/>'
+        f'<circle cx="{w * 0.72:.0f}" cy="{h * 0.3:.0f}" r="{h * 0.16:.0f}" fill="#fff" opacity=".18"/>'
+        f'<path d="M0 {h} L{w * 0.3:.0f} {h * 0.55:.0f} L{w * 0.55:.0f} {h * 0.8:.0f} L{w * 0.75:.0f} {h * 0.6:.0f} L{w} {h * 0.85:.0f} L{w} {h} Z" fill="#000" opacity=".28"/>'
+        f'<text x="{w / 2:.0f}" y="{h * 0.94:.0f}" text-anchor="middle" font-family="sans-serif" font-size="{size}" fill="#fff" opacity=".85">{label} · demo</text></svg>'
+    ).encode()
+
+
+class DemoHandler(Handler):
+    """The same pages and static files as the real handler; every /api answer comes from the World."""
+
+    world: World
+
+    def identity(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost") or self.client_address[0] != "127.0.0.1":
+            return None  # the demo is for the computer it runs on
+        return {"role": "admin", "who": "demo"}
+
+    def source(self):
+        return "dashboard (this computer)"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.send(403, {"error": "forbidden: open the demo from the computer it runs on"})
+        parsed = urllib.parse.urlsplit(self.path)
+        path, params = parsed.path, dict(urllib.parse.parse_qsl(parsed.query))
+        if path in ("/", "/index.html"):
+            return self.send(200, (STATIC / "index.html").read_bytes(), "text/html")
+        if path == "/manifest.webmanifest":
+            return self.send(200, json.dumps(MANIFEST).encode(), "application/manifest+json")
+        if path == "/icon.svg":
+            return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
+        if path.startswith("/static/"):
+            return self.send_static(path.removeprefix("/static/"))
+        if path in ("/api/thumb", "/api/output"):
+            return self.send(200, picture(params.get("f", "demo"), path == "/api/thumb"), "image/svg+xml")
+        try:
+            body = self.world.get(path, params)
+        except ValueError as e:
+            return self.send(400, {"error": str(e)})
+        return self.send(404, {"error": "not in the demo"}) if body is None else self.send(200, body)
+
+    def do_POST(self):
+        if not self.allowed():
+            return self.send(403, {"error": "forbidden"})
+        if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")) or not self.demo_origin():
+            return self.send(403, {"error": "missing header X-Hikma: 1"})
+        name = self.path.split("?")[0].removeprefix("/api/")
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(min(n, 400_000)) or b"{}")
+        except ValueError:
+            return self.send(400, {"ok": False, "error": "bad request"})
+        if name == "chat-stream":
+            return self.stream()
+        try:
+            return self.send(200, {"ok": True, "message": self.world.post(name, body if isinstance(body, dict) else {})})
+        except (ValueError, TypeError) as e:
+            return self.send(400, {"ok": False, "error": str(e)})
+
+    def demo_origin(self):
+        site, origin = self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")
+        if site and site not in ("same-origin", "none"):
+            return False
+        return not origin or urllib.parse.urlsplit(origin).hostname in ("127.0.0.1", "localhost")
+
+    def stream(self):
+        """A canned reply, sent the way the chat server streams one."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        words = REPLY.split(" ")
+        try:
+            for i, w in enumerate(words):
+                chunk = {"choices": [{"delta": {"content": w + (" " if i < len(words) - 1 else "")}}]}
+                self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+                self.wfile.flush()
+                time.sleep(0.03)
+            end = {
+                "choices": [{"delta": {}, "finish_reason": "stop"}],
+                "timings": {"predicted_per_second": 52.4, "prompt_per_second": 900.0, "predicted_n": len(words)},
+            }
+            self.wfile.write(b"data: " + json.dumps(end).encode() + b"\n\ndata: [DONE]\n\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        self.close_connection = True
+
+
+def serve(port: int = 8099) -> None:
+    DemoHandler.world = World()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), DemoHandler)
+    srv.daemon_threads = True
+    print(f"Hikma demo on http://127.0.0.1:{port}  (made-up data; nothing on this computer is read or changed)", flush=True)
+    srv.serve_forever()

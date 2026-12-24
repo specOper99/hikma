@@ -37,6 +37,7 @@
   hikma updates [check|install]         system package updates
   hikma doctor                          is everything set up? shows what's missing and how to fix it
   hikma crashes                         sudden stops: when, the likely cause, and the last readings
+  hikma demo [--port N]                 the dashboard on made-up data (default port 8099): to try it without the hardware
   hikma cut-off [run|dismiss]           jobs a sudden stop cut off: list them, run them again, or forget them
   hikma backup                          save Hikma's settings in the data folder (newest 14 kept)
   hikma cleanup <docker|journal|comfy-temp|staging>
@@ -402,6 +403,10 @@ def main(argv):
             print_events(events.events(int(args[args.index("-n") + 1]) if "-n" in args else 30))
         elif cmd == "serve":
             server.serve(int(args[args.index("--port") + 1]) if "--port" in args else DASH_PORT)
+        elif cmd == "demo":
+            from . import demo  # only here: the demo never runs inside the real dashboard
+
+            demo.serve(int(args[args.index("--port") + 1]) if "--port" in args else 8099)
         else:
             raise HikmaError(f"unknown command '{cmd}'. Run: hikma help")
     except HikmaError as e:

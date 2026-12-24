@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+/* Opens every page of the dashboard in a real browser, against the demo (made-up data), and fails on any
+   script error, failed request, sideways scrolling or empty page. English and Arabic, desktop and phone.
+   It also presses the main buttons: chat, model settings, Create, and a mode switch.
+
+     node scripts/browser-test.mjs                 run the checks
+     node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
+
+   Needs only Node 22+, Python and Chrome or Chromium (set CHROME to its path if it is not found).
+   Nothing is installed: the browser is driven over its DevTools socket. */
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
+const PORT = +(process.env.HIKMA_DEMO_PORT || 8097), CDP = +(process.env.HIKMA_CDP_PORT || 9334);
+const base = `http://127.0.0.1:${PORT}`;
+const PAGES = ["overview", "chat", "create", "gallery", "models", "schedule", "system", "health", "stats", "processes", "hardware", "logs", "activity", "setup", "access"];
+const SIZES = [{ name: "desktop", w: 1280, h: 800, mobile: false }, { name: "phone", w: 390, h: 800, mobile: true }];
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const chromePath = process.env.CHROME || ["google-chrome", "chromium", "chromium-browser"].find(c => spawnSync("which", [c]).status === 0);
+if (!chromePath) { console.error("Chrome or Chromium was not found. Set CHROME to its path."); process.exit(2); }
+
+const profile = mkdtempSync(join(tmpdir(), "hikma-browser-"));
+const demo = spawn(join(root, "bin/hikma"), ["demo", "--port", String(PORT)], { stdio: ["ignore", "ignore", "inherit"] });
+const chrome = spawn(chromePath, ["--headless=new", `--remote-debugging-port=${CDP}`, `--user-data-dir=${profile}`, "--hide-scrollbars", "--no-first-run",
+  "--disable-gpu", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
+
+let ws, id = 0;
+const waiting = new Map(), errors = [], failures = [];
+const send = (method, params = {}) => new Promise((res, rej) => { waiting.set(++id, [res, rej]); ws.send(JSON.stringify({ id, method, params })); });
+const evaluate = async (expression) => {
+  const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+  return r.result?.value;
+};
+const until = async (expression, what, ms = 8000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await evaluate(expression)) return true;
+  failures.push(`timed out waiting for: ${what}`);
+  return false;
+};
+const fail = (where, what) => failures.push(`${where}: ${what}`);
+/* click the first visible button (or tab) whose text or label contains the words */
+const click = (words, scope = "document") => evaluate(`(() => { const all = [...${scope}.querySelectorAll("button, [role=tab]")];
+  const b = all.find(b => b.offsetParent !== null && !b.disabled && ((b.innerText || "") + " " + (b.getAttribute("aria-label") || "")).includes(${JSON.stringify(words)}));
+  if (b) b.click(); return !!b; })()`);
+const type = (selector, text) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false;
+  Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, ${JSON.stringify(text)});
+  el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+const status = async () => (await fetch(base + "/api/status")).json();
+
+async function open(prefs, size) {
+  await send("Emulation.setDeviceMetricsOverride", { width: size.w, height: size.h, deviceScaleFactor: size.mobile ? 2 : 1.5, mobile: size.mobile });
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await send("Page.navigate", { url: base + "/api/help" });
+  await sleep(300);
+  await evaluate(`localStorage.setItem("hikma.prefs", ${JSON.stringify(JSON.stringify(prefs))})`);
+  await send("Page.navigate", { url: base + "/#overview" });
+  await until(`!!document.querySelector("main .panel")`, "the Overview page");
+}
+
+async function visit(page, where) {
+  errors.length = 0;
+  await evaluate(`location.hash = "#${page}"`);
+  await until(`(() => { const m = document.querySelector("main"); return m && m.innerText.trim().length > 30 && !m.querySelector(".pagemsg"); })()`, `${where}: content`);
+  await sleep(500);
+  const seen = await evaluate(`({ over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    heading: (document.querySelector("main h1, main h2") || {}).innerText || "", bad: [...document.querySelectorAll("main .bad-t")].map(e => e.innerText).join(" | ") })`);
+  if (seen.over > 1) fail(where, `the page scrolls sideways by ${seen.over}px`);
+  if (!seen.heading.trim()) fail(where, "no heading");
+  if (seen.bad) fail(where, `an error is shown: ${seen.bad.slice(0, 160)}`);
+  for (const e of errors) fail(where, e);
+}
+
+async function pressTheButtons() {
+  const where = "buttons";
+  await open({ lang: "en", scheme: "dark" }, SIZES[0]);
+  errors.length = 0;
+
+  await evaluate(`location.hash = "#chat"`);
+  await until(`!!document.querySelector("main textarea.ta:not([disabled])")`, "the chat box");
+  await type("main textarea.ta:not([disabled])", "Hello");
+  await evaluate(`document.querySelector("main textarea.ta:not([disabled])").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+  await until(`document.querySelector("main").innerText.includes("no model behind this answer")`, "the chat reply", 15000);
+
+  await evaluate(`location.hash = "#models"`);
+  await until(`!!document.querySelector("#p-m-chat .tr:not(.th)")`, "the model list");
+  if (!await click("Settings: Cedar")) fail(where, "no Settings button on a model");
+  await until(`!!document.querySelector("dialog[open] textarea, dialog[open] select")`, "the model settings dialog");
+  const dialog = await evaluate(`document.querySelector("dialog[open]").innerText`);
+  for (const word of ["Context length", "Thinking", "LoRA", "Chat template"]) if (!dialog.includes(word)) fail(where, `the settings dialog lacks "${word}"`);
+  await click("Cancel", `document.querySelector("dialog[open]")`);
+
+  await evaluate(`location.hash = "#create"`);
+  await until(`!!document.querySelector("main .createform")`, "the Create form");
+  if (!await click("Make it")) fail(where, "no Make it button");
+  for (let i = 0; i < 40 && !(await status()).comfy.running; i++) await sleep(150);
+  if (!(await status()).comfy.running) fail(where, "Create did not start a job");
+  await until(`document.querySelector("main").innerText.includes("In progress")`, "the job on the Create page");
+
+  await click("Upscale video");  /* a template that needs more memory than is free next to the chat model */
+  await until(`!!document.querySelector("main .memwarn")`, "the memory warning on Create");
+
+  await evaluate(`location.hash = "#overview"`);
+  await until(`!!document.querySelector("main .panel")`, "the Overview page");
+  if (!await click("Video")) fail(where, "no Video mode button");
+  await sleep(400);
+  await click("Switch", `(document.querySelector("dialog[open]") || document)`);
+  for (let i = 0; i < 40 && (await status()).mode !== "video"; i++) await sleep(150);
+  if ((await status()).mode !== "video") fail(where, "the mode did not change to video");
+  await sleep(600);
+  for (const e of errors) fail(where, e);
+  await fetch(base + "/api/mode", { method: "POST", headers: { "X-Hikma": "1" }, body: JSON.stringify({ mode: "chat" }) });
+  await fetch(base + "/api/comfy-clear", { method: "POST", headers: { "X-Hikma": "1" }, body: "{}" });
+}
+
+const SHOTS = [
+  { name: "overview", hash: "overview", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0] },
+  { name: "overview-light", hash: "overview", prefs: { lang: "en", scheme: "light", look: "paper" }, size: SIZES[0] },
+  { name: "overview-ar", hash: "overview", prefs: { lang: "ar", scheme: "dark" }, size: SIZES[0] },
+  { name: "models", hash: "models", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0] },
+  { name: "create", hash: "create", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0] },
+  { name: "power-cuts", hash: "hardware", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], clip: ["p-h-crash", "p-h-power"] },
+  { name: "power-cuts-ar", hash: "hardware", prefs: { lang: "ar", scheme: "dark" }, size: SIZES[0], clip: ["p-h-crash", "p-h-power"] },
+  { name: "phone", hash: "overview", prefs: { lang: "en", scheme: "dark" }, size: SIZES[1] },
+  { name: "phone-ar", hash: "overview", prefs: { lang: "ar", scheme: "dark" }, size: SIZES[1] },
+];
+
+async function takeShots(dir) {
+  mkdirSync(dir, { recursive: true });
+  for (const s of SHOTS) {
+    await open(s.prefs, s.size);
+    await evaluate(`location.hash = "#${s.hash}"`);
+    await sleep(3500);
+    let clip = null;
+    if (s.clip) {
+      clip = await evaluate(`(() => { const r = ${JSON.stringify(s.clip)}.map(i => document.getElementById(i)).filter(Boolean).map(e => e.getBoundingClientRect());
+        if (!r.length) return null; const x = Math.min(...r.map(a => a.left)) - 12, y = Math.min(...r.map(a => a.top)) + scrollY - 12;
+        return { x, y, width: Math.max(...r.map(a => a.right)) - x + 12, height: Math.max(...r.map(a => a.bottom)) + scrollY - y + 12, scale: 1 }; })()`);
+      if (!clip) { fail("screenshots", `${s.name}: its panels were not found`); continue; }
+    }
+    const png = await send("Page.captureScreenshot", { format: "png", ...(clip ? { clip, captureBeyondViewport: true } : {}) });
+    writeFileSync(join(dir, s.name + ".png"), Buffer.from(png.data, "base64"));
+    console.log(`  saved ${s.name}.png (${Math.round(png.data.length * 0.75 / 1024)} KB)`);
+  }
+}
+
+let code = 1;
+try {
+  let target;
+  for (let i = 0; i < 60 && !target; i++) { await sleep(200); try { target = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find(t => t.type === "page"); } catch {} }
+  if (!target) throw new Error("the browser did not start");
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(base + "/api/status")).ok) break; } catch {} await sleep(200); }
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise(r => ws.addEventListener("open", r));
+  ws.addEventListener("message", (e) => {
+    const m = JSON.parse(e.data), w = waiting.get(m.id);
+    if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); }
+    else if (m.method === "Runtime.exceptionThrown") errors.push("script error: " + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split("\n")[0]);
+    else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push("console error: " + m.params.args.map(a => a.value ?? a.description ?? "").join(" ").slice(0, 200));
+    else if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push(`${m.params.entry.text.slice(0, 160)} ${m.params.entry.url || ""}`);
+  });
+  await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
+
+  let visits = 0;
+  for (const lang of ["en", "ar"]) for (const size of SIZES) {
+    await open({ lang, scheme: "dark" }, size);
+    const dir = await evaluate(`document.documentElement.dir`);
+    if (dir !== (lang === "ar" ? "rtl" : "ltr")) fail(`${lang} ${size.name}`, `the page direction is ${dir}`);
+    for (const page of PAGES) { await visit(page, `${lang} ${size.name} ${page}`); visits++; }
+    if (lang === "ar" && !/[\u0600-\u06FF]/.test(await evaluate(`document.querySelector("nav, aside").innerText`))) fail(`ar ${size.name}`, "the menu is not in Arabic");
+  }
+  await pressTheButtons();
+  if (shotsDir) await takeShots(shotsDir);
+  if (failures.length) { console.error(`${failures.length} problem${failures.length > 1 ? "s" : ""}:`); for (const f of [...new Set(failures)]) console.error("  " + f); }
+  else console.log(`${visits} page views in 2 languages and 2 sizes, and the main buttons: no errors`);
+  code = failures.length ? 1 : 0;
+} catch (e) {
+  console.error("browser test failed to run:", e.message);
+} finally {
+  try { ws?.close(); } catch {}
+  chrome.kill(); demo.kill();
+  await sleep(300);
+  rmSync(profile, { recursive: true, force: true });
+}
+process.exit(code);
