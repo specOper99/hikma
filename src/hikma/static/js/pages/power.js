@@ -51,7 +51,7 @@ export function PowerPanel({ S, ui }) {
   return html`<${Panel} id="h-power" span=${12} title="Power cuts" icon="plug" acts=${u && html`<span class=${"tag " + cls}>${word}</span>`}>
     ${["operator", "admin"].includes(S.me?.role) && html`<${CutCalendar} />`}
     <div class="rows">
-      <div><div class="nm"><b>Battery backup (UPS)</b>${u ? html`<small class="wrap" translate="no">${facts.join(" · ")}</small>`
+      <div><div class="nm"><b>Battery backup (UPS)</b>${u ? html`<small class="wrap">${facts.join(" · ")}</small>`
         : html`<small class="wrap">None found. With a UPS connected through NUT or apcupsd, Hikma shows its battery, tells your phone when the power goes out, and shuts down before the battery is empty.</small>`}</div>
         ${u && u.charge != null && bar(u.charge, u.charge < 25 ? "bad" : u.charge < 50 ? "warn" : "")}</div>
       ${u && html`<div><div class="nm"><b>Shut down on battery</b><small class="wrap">When this little running time is left, or when the UPS reports a low battery.</small></div>

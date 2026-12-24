@@ -293,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
         if name == "chat-stream":
             n = int(self.headers.get("Content-Length") or 0)
             try:
-                body = json.loads(self.rfile.read(min(n, 4_000_000)) or b"{}")
+                body = json.loads(self.rfile.read(min(n, 16_000_000)) or b"{}")  # a chat may carry a few pictures
             except ValueError:
                 return self.send(400, {"ok": False, "error": "bad request"})
             return studio.stream_chat(self, body)

@@ -168,3 +168,25 @@ def test_a_file_with_something_else_in_its_workflow_chunk_does_not_break_the_gal
     monkeypatch.setattr(studio, "_png_prompt", lambda p: ("[1]", (64, 64)))  # valid JSON, but not a workflow
     info = studio.media_info("odd.png")
     assert info["rel"] == "odd.png" and not info.get("models")
+
+
+def test_a_chat_message_may_carry_pictures_only_as_data_and_only_from_the_person():
+    tiny = "data:image/png;base64,iVBORw0KGgo="
+    msg = {"role": "user", "content": [{"type": "text", "text": "What is this?"}, {"type": "image_url", "image_url": {"url": tiny}}]}
+    assert studio.message_content(msg) == [{"type": "text", "text": "What is this?"}, {"type": "image_url", "image_url": {"url": tiny}}]
+    assert studio.message_content({"role": "user", "content": "plain"}) == "plain"
+    assert studio.message_content({"role": "assistant", "content": 5}) == "5"
+    for bad in (
+        {
+            "role": "user",
+            "content": [{"type": "image_url", "image_url": {"url": "http://127.0.0.1:8090/api/backup"}}],
+        },  # an address to fetch
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "file:///etc/passwd"}}]},
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/svg+xml;base64,PHN2Zz4="}}]},
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": tiny + "A" * studio.PICTURE_MAX}}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "x"}]},
+        {"role": "user", "content": [{"type": "tool", "x": 1}]},
+        {"role": "user", "content": [{"type": "text", "text": "x"}] * 7},
+    ):
+        with pytest.raises(HikmaError):
+            studio.message_content(bad)

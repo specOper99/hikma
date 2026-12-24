@@ -97,6 +97,7 @@ def models():
             "size": meta.get(m["id"], {}).get("size"),
             "ctx": meta.get(m["id"], {}).get("ctx-size"),
             "speed": speeds.get(m["id"]),
+            "vision": bool(meta.get(m["id"], {}).get("mmproj")),  # it can be shown a picture
         }
         for m in d["data"]
     ]

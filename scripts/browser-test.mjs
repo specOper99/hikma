@@ -89,6 +89,18 @@ async function pressTheButtons() {
   await type("main textarea.ta:not([disabled])", "Hello");
   await evaluate(`document.querySelector("main textarea.ta:not([disabled])").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
   await until(`document.querySelector("main").innerText.includes("no model behind this answer")`, "the chat reply", 15000);
+  if (await evaluate(`document.querySelector("main .msg.user .prose").getAttribute("translate")`) !== "no") fail(where, "what a person typed is not marked as text to leave untranslated");
+  await until(`[...document.querySelectorAll("main .msg button")].some(b => b.innerText.includes("Ask another model"))`, "the finished answer", 15000);
+  if (!await click("Ask another model")) fail(where, "no Ask another model button under the answer");
+  await until(`!!document.querySelector("main .askother select")`, "the list of other models");
+  await evaluate(`(() => { const s = document.querySelector("main .askother select"); if (!s) return; s.value = s.options[1].value; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await until(`document.querySelectorAll("main .alts .ans").length === 2`, "the second model's answer beside the first", 20000);
+  if (!await click("New chat")) fail(where, "no New chat button");
+  await until(`[...document.querySelectorAll("main button")].some(b => b.innerText.includes("Saved chats (1)"))`, "the finished chat among the saved chats");
+  await click("Saved chats");
+  await until(`!!document.querySelector("main .chatlist .pick")`, "the list of saved chats");
+  await evaluate(`document.querySelector("main .chatlist .pick").click()`);
+  await until(`document.querySelectorAll("main .alts .ans").length === 2`, "the saved chat opened again");
 
   await evaluate(`location.hash = "#models"`);
   await until(`!!document.querySelector("#p-m-chat .tr:not(.th)")`, "the model list");

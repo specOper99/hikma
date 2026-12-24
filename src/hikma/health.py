@@ -144,6 +144,8 @@ def checks():
         ("comfyui", COMFY + "/system_stats", "ComfyUI answers"),
         ("openwebui", OPENWEBUI_URL + "/health", "Open WebUI answers"),
         ("alerts", NTFY_URL + "/v1/health", "Phone alert server answers"),
+        # the owner's own services that gave an address to ask
+        *((k, v["health"], f"{v['label']} answers") for k, v in SERVICES.items() if v.get("custom") and v.get("health")),
     ]:
         if key not in SERVICES:
             continue  # turned off in the config: nothing to check

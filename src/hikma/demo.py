@@ -200,6 +200,7 @@ class World:
                 "size": m["size"],
                 "ctx": str(m["ctx"]),
                 "speed": m["speed"] if m["id"] == self.loaded else None,
+                "vision": "vision" in m["extras"],
                 "status": ("sleeping" if idle else "loaded") if m["id"] == self.loaded and "chat" not in self.off else "unloaded",
             }
             for m in MODELS

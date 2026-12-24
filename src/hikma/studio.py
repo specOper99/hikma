@@ -51,6 +51,32 @@ def _model_ready(model):
         raise HikmaError(f"{llm.model_label(model)} is not loaded. Load it first (the memory check runs then).")
 
 
+PICTURE = re.compile(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+")
+PICTURE_MAX = 3_500_000  # characters of one picture, after the browser made it smaller
+
+
+def message_content(m: dict):
+    """A message's text, or text and pictures for a model that can see. Pictures come only from the person, and
+    only as data inside the request: the chat server is never told to fetch an address."""
+    c = m.get("content", "")
+    if not isinstance(c, list):
+        return str(c)[:200000]
+    if m.get("role") != "user" or len(c) > 6:
+        raise HikmaError("only your own messages can carry pictures, at most five each")
+    parts = []
+    for part in c:
+        if isinstance(part, dict) and part.get("type") == "text":
+            parts.append({"type": "text", "text": str(part.get("text", ""))[:200000]})
+        elif isinstance(part, dict) and part.get("type") == "image_url":
+            url = str((part.get("image_url") or {}).get("url", ""))
+            if len(url) > PICTURE_MAX or not PICTURE.fullmatch(url):
+                raise HikmaError("a picture must be a PNG, JPEG or WebP sent with the message, and not too large")
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+        else:
+            raise HikmaError("bad messages")
+    return parts
+
+
 def stream_chat(h, body):
     """Proxy a streaming chat completion to the browser. h is the request handler."""
     model = str(body.get("model", ""))
@@ -65,9 +91,13 @@ def stream_chat(h, body):
         or not all(isinstance(m, dict) and m.get("role") in ("system", "user", "assistant") for m in msgs)
     ):
         return h.send(400, {"ok": False, "error": "bad messages"})
+    try:
+        wire = [{"role": m["role"], "content": message_content(m)} for m in msgs][-60:]
+    except HikmaError as e:
+        return h.send(400, {"ok": False, "error": str(e)})
     req = {
         "model": model,
-        "messages": [{"role": m["role"], "content": str(m.get("content", ""))[:200000]} for m in msgs][-60:],
+        "messages": wire,
         "stream": True,
         "max_tokens": max(16, min(int(body.get("max_tokens", 2048)), 32768)),
         "temperature": max(0.0, min(float(body.get("temperature", 0.7)), 2.0)),
