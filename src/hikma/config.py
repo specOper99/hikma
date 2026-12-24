@@ -10,6 +10,7 @@ Other modules import the constants below; nothing else reads the file.
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -70,6 +71,8 @@ DEFAULTS: dict[str, Any] = {
         "repository": "specOper99/hikma",
     },
     "storage": {"extra": []},  # [{label = "...", path = "..."}] shown on the Storage panel
+    # your own services, next to the built-in ones: [{name, label, detail, kind, unit or container, health}]
+    "services": {"extra": []},
 }
 
 
@@ -199,6 +202,41 @@ if _u["enabled"] and COMFY_IDLE_UNIT:
         "kind": "user",
         "unit": COMFY_IDLE_UNIT,
     }
+
+
+def extra_services(items: list, taken: set[str]) -> tuple[dict[str, dict], list[str]]:
+    """Services the owner added in the settings, checked. Returns (services, what was wrong with the others)."""
+    out, problems = {}, []
+    for it in items if isinstance(items, list) else []:
+        name = str(it.get("name", "")) if isinstance(it, dict) else ""
+        if not isinstance(it, dict) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,23}", name):
+            problems.append(f"a service needs a short name of lowercase letters, digits and hyphens (got {name!r})")
+            continue
+        kind = it.get("kind", "user")
+        target = str(it.get("container" if kind == "docker" else "unit", ""))
+        ok_target = re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}" if kind == "docker" else r"[A-Za-z0-9@._:-]{1,80}\.(service|timer)", target
+        )
+        health = str(it.get("health", ""))
+        if name in taken or name in out or name in ("all", "dashboard"):
+            problems.append(f"{name}: that name is already used")
+        elif kind not in ("user", "system", "docker"):
+            problems.append(f"{name}: kind must be user, system or docker")
+        elif not ok_target:
+            problems.append(f"{name}: give its {'container' if kind == 'docker' else 'unit, such as my-app.service'}")
+        elif health and not re.fullmatch(r"https?://[^\s]{1,200}", health):
+            problems.append(f"{name}: health must be an http:// or https:// address")
+        else:
+            svc = {"label": str(it.get("label") or name)[:40], "detail": str(it.get("detail", ""))[:80], "kind": kind, "custom": True}
+            svc["container" if kind == "docker" else "unit"] = target
+            if health:
+                svc["health"] = health
+            out[name] = svc
+    return out, problems
+
+
+_extra, SERVICE_PROBLEMS = extra_services(CFG["services"]["extra"], set(SERVICES))
+SERVICES.update(_extra)
 
 ALL = [n for n in ("openwebui", "comfyui", "speech", "chat") if n in SERVICES]  # "all": heavy services only
 

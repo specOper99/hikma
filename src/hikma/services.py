@@ -76,12 +76,13 @@ def docker_info(container):
             "inspect",
             container,
             "--format",
-            "{{.State.Status}}|{{.State.StartedAt}}|{{.HostConfig.RestartPolicy.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}",
+            "{{.State.Status}}|{{.State.StartedAt}}|{{.HostConfig.RestartPolicy.Name}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}"
+            "|{{.State.Pid}}",
         ]
     )
     if rc:
         return {"active": "missing", "sub": "", "boot": False, "since": None}
-    status, started, policy, health = ([*out.split("|"), "", "", "", ""])[:4]
+    status, started, policy, health, pid = ([*out.strip().split("|"), "", "", "", "", ""])[:5]
     active = {"running": "active", "restarting": "activating", "created": "inactive"}.get(status, "inactive")
     since = None
     if status == "running":
@@ -90,7 +91,13 @@ def docker_info(container):
             since = int(datetime.fromisoformat(base + "." + (frac + "000000")[:6] + "+00:00").timestamp())
         except Exception:
             pass
-    return {"active": active, "sub": health or status, "boot": policy in ("always", "unless-stopped"), "since": since}
+    return {
+        "active": active,
+        "sub": health or status,
+        "boot": policy in ("always", "unless-stopped"),
+        "since": since,
+        "pid": int(pid) if pid.isdigit() else 0,
+    }
 
 
 def service_status(name):
@@ -103,6 +110,7 @@ def service_status(name):
         kind=s["kind"],
         url=tailscale.share_url(name) if name in SHARES else None,
         boot_editable=s["kind"] in ("user", "docker"),
+        custom=bool(s.get("custom")),
     )
     if "health" in s and info["active"] == "active":
         info["healthy"] = http(s["health"], timeout=2) is not None
@@ -118,7 +126,8 @@ def _service_action(name, action):
     if rc:
         if "Interactive authentication required" in out or "Access denied" in out:
             raise HikmaError(
-                f"{s['label']}: no permission to {action} it without a password. Run once: sudo bash ~/AI/dashboard/install-permissions.sh"
+                f"{s['label']}: no permission to {action} it without a password. A system service needs the polkit rule in "
+                "packaging/polkit/ (see docs/setup.md); a service of your own is easier to run as a user service"
             )
         raise HikmaError(f"{s['label']}: {action} failed: {out[-300:]}")
     return f"{s['label']}: {action} done"

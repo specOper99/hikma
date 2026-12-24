@@ -22,8 +22,8 @@
   --num: var(--mono);
   --r: 10px; --r-sm: 6px;
   --pad: 18px; --gap: 14px; --row: 56px;
-  /* GPU memory owners: validated categorical slots 1-3 (blue, orange, aqua) */
-  --s1: #338ced; --s2: #e76624; --s3: #00a888;
+  /* GPU memory owners: categorical slots 1-3 (blue, orange, aqua), then 4-6 for the owner's own services (violet, pink, olive) */
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #9a86f5; --s5: #e665a8; --s6: #a8a03c;
   color-scheme: dark;
 }
 :root[data-density="compact"] { --pad: 13px; --gap: 10px; --row: 46px; }
@@ -42,7 +42,7 @@
   --accent: #8a5200; --ok: #0f6d41; --warn: #9b470d; --bad: #b62525;
   --led-off: #cfcdc5; --glow: 0 0 0;
   --panel-shade: inset 0 1px 0 #fff, 0 1px 2px rgba(40,36,20,.08);
-  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #7559e0; --s5: #cf3f8c; --s6: #857c14;
 }
 /* paper: warm, editorial */
 :root[data-look="paper"] { --head: "Newsreader", Georgia, serif; --num: "Newsreader", Georgia, serif; --r: 14px; }
@@ -52,7 +52,7 @@
   --accent: #2b4acb; --ok: #1c7547; --warn: #a64d0e; --bad: #b42318;
   --led-off: #ddd6c8; --glow: 0 0 0;
   --panel-shade: 0 1px 2px rgba(60,45,20,.05), 0 8px 24px -16px rgba(60,45,20,.18);
-  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #7559e0; --s5: #cf3f8c; --s6: #857c14;
 }
 :root[data-look="paper"][data-scheme="dark"] {
   --bg: #191815; --bg2: #141310; --panel: #211f1b; --panel2: #282621; --inset: #1a1916;
@@ -76,7 +76,7 @@
   --accent: #2c7611; --ok: #117644; --warn: #9a560b; --bad: #c0262d;
   --led-off: #d3dbd5; --glow: 0 0 0;
   --panel-shade: none;
-  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #7559e0; --s5: #cf3f8c; --s6: #857c14;
 }
 :root[data-scheme="light"] { color-scheme: light; }
 /* custom accent (set inline as --accent-pick); darkened in light schemes so text stays readable */
@@ -216,6 +216,7 @@ main { max-width: 1440px; margin: 0 auto; padding: var(--gap) max(20px, env(safe
 .ladder { display: grid; grid-template-columns: repeat(var(--cells), minmax(0, 1fr)); gap: 3px; height: 30px; }
 .ladder i { border-radius: 2px; background: var(--led-off); }
 .ladder i.c1 { background: var(--s1); } .ladder i.c2 { background: var(--s2); } .ladder i.c3 { background: var(--s3); }
+.ladder i.c4 { background: var(--s4); } .ladder i.c5 { background: var(--s5); } .ladder i.c6 { background: var(--s6); }
 :root[data-look="paper"] .ladder { gap: 0; border-radius: 99px; overflow: hidden; height: 18px; }
 :root[data-look="paper"] .ladder i { border-radius: 0; }
 .owners { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 12px; font-size: 13px; }
@@ -379,7 +380,7 @@ dialog::backdrop { background: rgba(5,5,6,.55); backdrop-filter: blur(2px); }
   .ev { grid-template-columns: 40px 18px minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-@media (forced-colors: active) { .ladder i.c1, .ladder i.c2, .ladder i.c3 { background: CanvasText; } }
+@media (forced-colors: active) { .ladder i.c1, .ladder i.c2, .ladder i.c3, .ladder i.c4, .ladder i.c5, .ladder i.c6 { background: CanvasText; } }
 
 /* ---------- now running: chat | video side by side ---------- */
 .now { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

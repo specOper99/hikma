@@ -23,6 +23,7 @@ from .config import (
     LLAMA_DIR,
     LLAMA_INI,
     OUTPUTS,
+    SERVICE_PROBLEMS,
     SERVICES,
     STAGING,
     TAILSCALE,
@@ -184,6 +185,13 @@ def checks() -> list[dict]:
             scope = ["--user"] if s["kind"] == "user" else []
             _, loaded = run(["systemctl", *scope, "show", "-p", "LoadState", "--value", s["unit"]], timeout=5)
             out.append(check_unit(name, s, loaded))
+
+    for problem in SERVICE_PROBLEMS:  # entries under [services] extra that could not be used
+        out.append(
+            item(
+                "Services", "Your own services", False, problem, "Correct the entry under [services] in the settings file and restart Hikma"
+            )
+        )
 
     out += [
         check_path("Folders", "llama.cpp", LLAMA_DIR, f"Install a llama.cpp build there, or set [chat] install_dir. See {GUIDE}"),

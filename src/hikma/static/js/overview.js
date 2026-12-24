@@ -8,7 +8,7 @@ export function Console({ S, ui, span }) {
   const m = S.machine, g = m.gpu || {};
   const total = g.mem_total || 1, used = g.mem_used || 0;
   const cells = 48;
-  const owners = (S.gpu_breakdown || []).map((b, i) => ({ ...b, cls: "c" + (i + 1), color: `var(--s${i + 1})` }));
+  const owners = (S.gpu_breakdown || []).filter(b => !b.custom || b.bytes > 0).map((b, i) => ({ ...b, cls: "c" + (b.slot || i + 1), color: `var(--s${b.slot || i + 1})` }));
   // whole cells per owner, by largest remainder, so the ladder adds up to the used share
   const exact = owners.map(o => o.bytes / total * cells);
   const n = exact.map(Math.floor);

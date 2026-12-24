@@ -58,14 +58,29 @@ def quick():
     return m
 
 
-def gpu_breakdown(total_used, comfy_pid):
+OWNER_SLOTS = 3  # services of the owner's own that get a line and a colour; more are counted with "Other apps"
+
+
+def with_children(pid) -> set[str]:
+    """A process and the processes it started, as /proc names."""
+    pids = {str(pid)}
+    for _ in range(3):  # a service is often a launcher that starts the real program
+        more = set()
+        for p in pids:
+            for child in Path(f"/proc/{p}/task").glob("*/children"):
+                more.update((read(child, "") or "").split())
+        if more <= pids:
+            break
+        pids |= more
+    return pids
+
+
+def gpu_breakdown(total_used, comfy_pid, owners=None):
     """GPU memory per owner. Only this user's processes can be measured; the chat and speech servers
-    run as their own user, so their share is the remainder."""
-    comfy_pids = set()
-    if comfy_pid:
-        comfy_pids.add(str(comfy_pid))
-        for child in Path(f"/proc/{comfy_pid}/task").glob("*/children"):
-            comfy_pids.update((read(child, "") or "").split())
+    run as their own user, so their share is the remainder. `owners` are the owner's own services,
+    {label: main pid}: the first few get a line of their own."""
+    comfy_pids = with_children(comfy_pid) if comfy_pid else set()
+    mine = {label: with_children(pid) for label, pid in list((owners or {}).items())[:OWNER_SLOTS] if pid}
     per = collections.Counter()
     names = {}
     for proc in Path("/proc").iterdir():
@@ -89,18 +104,20 @@ def gpu_breakdown(total_used, comfy_pid):
                 if cid and gtt:
                     seen[cid] = gtt
             if seen:
-                key = "ComfyUI" if proc.name in comfy_pids else "Other apps"
+                key = "ComfyUI" if proc.name in comfy_pids else next((lbl for lbl, pids in mine.items() if proc.name in pids), "Other apps")
                 per[key] += sum(seen.values())
                 if key == "Other apps":
                     names[read(proc / "comm", "?")] = names.get(read(proc / "comm", "?"), 0) + sum(seen.values())
         except Exception:
             continue
-    rest = max(0, total_used - per["ComfyUI"] - per["Other apps"])
+    rest = max(0, total_used - sum(per.values()))
     top = sorted(names.items(), key=lambda kv: -kv[1])[:4]
     return [
-        {"name": "Chat & speech servers", "bytes": rest, "estimated": True},
-        {"name": "ComfyUI", "bytes": per["ComfyUI"]},
-        {"name": "Other apps", "bytes": per["Other apps"], "detail": ", ".join(n for n, _ in top)},
+        {"name": "Chat & speech servers", "bytes": rest, "estimated": True, "slot": 1},
+        {"name": "ComfyUI", "bytes": per["ComfyUI"], "slot": 2},
+        {"name": "Other apps", "bytes": per["Other apps"], "detail": ", ".join(n for n, _ in top), "slot": 3},
+        # a colour belongs to a service, whether or not it holds memory now
+        *({"name": label, "bytes": per[label], "slot": 4 + i, "custom": True} for i, label in enumerate(mine)),
     ]
 
 

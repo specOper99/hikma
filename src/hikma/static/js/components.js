@@ -33,7 +33,9 @@ export const chip = (icon, text, title) => text == null || text === "" ? null : 
 
 /* ---------------- logs, media, confirm ---------------- */
 export const LOG_NAMES = [["chat", "Chat server"], ["speech", "Speech-to-text"], ["comfyui", "ComfyUI"], ["openwebui", "Open WebUI"], ["alerts", "Phone alerts (ntfy)"], ["comfy-idle", "ComfyUI idle unload"], ["dashboard", "This dashboard"]];
-export function Logs({ name, onClose }) {
+export function Logs({ name, onClose, services }) {
+  /* the built-in names, then any service of the owner's own */
+  const names = [...LOG_NAMES, ...(services || []).filter(v => !LOG_NAMES.some(([k]) => k === v.name)).map(v => [v.name, v.label])];
   const [n, setN] = useState(name), [text, setText] = useState("Loading…"), pre = useRef();
   const load = useCallback(async () => {
     setText("Loading…");
@@ -44,7 +46,7 @@ export function Logs({ name, onClose }) {
   useEffect(() => { if (pre.current) pre.current.scrollTop = pre.current.scrollHeight; }, [text]);
   return html`<${Modal} cls="logs" onClose=${onClose} label="Logs">
     <div class="dh"><b>Logs</b>
-      <select class="sel" id="logsel" aria-label="Service" onChange=${(e) => setN(e.currentTarget.value)}>${LOG_NAMES.map(([v, t]) => html`<option value=${v} selected=${v === n}>${t}</option>`)}</select>
+      <select class="sel" id="logsel" aria-label="Service" onChange=${(e) => setN(e.currentTarget.value)}>${names.map(([v, t]) => html`<option value=${v} selected=${v === n}>${t}</option>`)}</select>
       <button class="btn sm" onClick=${load}><${I} n="rotate-cw" />Refresh</button>
       <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
     <pre ref=${pre}>${text}</pre>

@@ -149,7 +149,7 @@ export function App() {
     <div class="toasts" aria-live="polite">${toasts.map(t => html`<div class="toast ${t.err ? "err" : ""}" key=${t.id}><${I} n=${t.err ? "triangle-alert" : "check"} /><span>${t.msg}</span></div>`)}</div>
     ${palette && html`<${Palette} actions=${actions} prefs=${prefs} ui=${ui} onClose=${() => setPalette(false)} />`}
     ${sheet && html`<${Sheet} prefs=${prefs} ui=${ui} actions=${actions} onClose=${() => setSheet(false)} />`}
-    ${logs && html`<${Logs} name=${logs} onClose=${() => setLogs(null)} />`}
+    ${logs && html`<${Logs} name=${logs} services=${S.services} onClose=${() => setLogs(null)} />`}
     ${media && html`<${Media} o=${media} onClose=${() => setMedia(null)} />`}
     ${media2 && html`<${Viewer} it=${media2} ui=${ui} onClose=${() => setMedia2(null)} onChanged=${media2._reload} />`}
     ${keysHelp && html`<${Shortcuts} onClose=${() => setKeysHelp(false)} />`}

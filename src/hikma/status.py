@@ -95,7 +95,8 @@ def status(full=True):
     if full:
         comfy_pid = next((v.get("pid") for v in svcs if v["name"] == "comfyui"), None)
         g = s["machine"].get("gpu") or {}
-        s["gpu_breakdown"] = system.gpu_breakdown(g.get("mem_used", 0), comfy_pid)
+        own = {v["label"]: v.get("pid") for v in svcs if v.get("custom") and v["kind"] != "system" and v["active"] == "active"}
+        s["gpu_breakdown"] = system.gpu_breakdown(g.get("mem_used", 0), comfy_pid, own)
         s["shares"] = tailscale.shares()
         s["ssh"] = tailscale.ssh_state()
         s["devices"] = tailscale.devices()

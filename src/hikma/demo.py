@@ -54,6 +54,7 @@ SERVICES = [
     ("openwebui", "Open WebUI", "docker", "http://127.0.0.1:3000"),
     ("alerts", "Phone alerts", "docker", "http://127.0.0.1:2586"),
     ("comfy-idle", "ComfyUI idle unload", "timer", None),
+    ("tts", "Text to speech", "user", None),  # one the owner added under [services] in the settings
 ]
 TEMPLATES = [
     (
@@ -129,6 +130,10 @@ class World:
         self.extra_events.append({"t": self.now(), "kind": kind, "text": text, "source": source})
         del self.extra_events[:-40]
 
+    def tts(self) -> int:
+        """Memory held by the invented service of the owner's own."""
+        return 0 if "tts" in self.off else int(1.9 * GIB)
+
     def model(self, mid: str | None) -> dict | None:
         return next((m for m in MODELS if m["id"] == mid), None)
 
@@ -139,14 +144,14 @@ class World:
         busy = wave(t, 37, 86, 99) if job else wave(t, 90, 0, 6)
         return {
             "gpu": {
-                "mem_used": int(chat + comfy + 0.4 * GIB),
+                "mem_used": int(chat + comfy + 0.4 * GIB + self.tts()),
                 "mem_total": int(112.5 * GIB),
                 "busy": round(busy),
                 "temp": round(wave(t, 240, 62, 71) if job else wave(t, 300, 41, 46), 1),
                 "power": round(wave(t, 53, 104, 126) if job else wave(t, 70, 17, 24), 1),
             },
             "cpu": {"temp": round(wave(t, 200, 44, 52), 1), "load": round(wave(t, 120, 0.2, 1.4), 2), "cores": 32},
-            "ram": {"used": int(chat + comfy + 14 * GIB), "total": int(122.7 * GIB)},
+            "ram": {"used": int(chat + comfy + self.tts() + 14 * GIB), "total": int(122.7 * GIB)},
             "disk": {"used": 764 * 10**9, "total": 1832 * 10**9},
             "uptime": 3 * 86400 + 7 * 3600 + (t - self.t0),
             "power_profile": self.power,
@@ -163,6 +168,7 @@ class World:
                 "openwebui": "chat in the browser, for the family",
                 "alerts": "ntfy, on the tailnet only",
                 "comfy-idle": "frees ComfyUI's memory after 30 idle minutes",
+                "tts": "reads answers aloud",
             }[name]
             out.append(
                 {
@@ -179,6 +185,7 @@ class World:
                     "result": "success",
                     "pid": 2100 + i * 37 if on else None,
                     "healthy": on,
+                    "custom": name == "tts",
                 }
             )
         return out
@@ -365,7 +372,7 @@ class World:
 
     def status(self) -> dict:
         m = self.machine()
-        chat = max(0, m["gpu"]["mem_used"] - (0 if "comfyui" in self.off else int(2.5 * GIB)) - int(0.4 * GIB))
+        chat = max(0, m["gpu"]["mem_used"] - (0 if "comfyui" in self.off else int(2.5 * GIB)) - int(0.4 * GIB) - self.tts())
         return {
             "host": HOST,
             "time": self.now(),
@@ -376,8 +383,9 @@ class World:
             "ups": {"name": "Demo UPS 900", "status": "online", "charge": 100.0, "runtime": 1380, "watts": 61},
             "gpu_breakdown": [
                 {"name": "Chat & speech servers", "bytes": chat, "estimated": True},
-                {"name": "ComfyUI", "bytes": m["gpu"]["mem_used"] - chat - int(0.4 * GIB)},
-                {"name": "Other apps", "bytes": int(0.4 * GIB), "detail": "desktop"},
+                {"name": "ComfyUI", "bytes": m["gpu"]["mem_used"] - chat - int(0.4 * GIB) - self.tts(), "slot": 2},
+                {"name": "Other apps", "bytes": int(0.4 * GIB), "detail": "desktop", "slot": 3},
+                {"name": "Text to speech", "bytes": self.tts(), "slot": 4, "custom": True},
             ],
             "shares": [
                 {

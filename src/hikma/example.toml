@@ -67,3 +67,12 @@ repository = "specOper99/hikma"
 extra = [
   # { label = "3D models", path = "~/AI/models" },
 ]
+
+[services]
+# Your own services, shown next to the built-in ones with a status, start and stop, logs and health checks.
+# kind: "user" (a systemd user unit: the easiest), "system" (needs the polkit rule in packaging/polkit) or "docker".
+# A user service or container that uses the GPU also gets its own line in the GPU memory breakdown (the first three).
+extra = [
+  # { name = "tts", label = "Text to speech", detail = "reads answers aloud", kind = "user", unit = "my-tts.service", health = "http://127.0.0.1:1237/health" },
+  # { name = "notes", label = "Notes app", kind = "docker", container = "notes" },
+]
