@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The setup check said only "run the installer" when the settings named an older root helper file, so installing
+  changed nothing. It now also gives the settings line to change.
+- Arabic: live chat details (context, cached tokens), roles, template kinds and a few download messages were
+  still shown in English.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

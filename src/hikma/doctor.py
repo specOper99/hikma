@@ -46,6 +46,7 @@ def check_path(group: str, name: str, path: Path, fix: str, optional: bool = Fal
 
 
 HELPER_VERSION = 3  # what this version of Hikma can ask the root helper to do
+HELPER_INSTALLED_AT = "/usr/local/sbin/hikma-root"  # where root/install.sh puts it
 
 
 def check_helper(path: str, exists: bool, status: str) -> dict:
@@ -56,12 +57,15 @@ def check_helper(path: str, exists: bool, status: str) -> dict:
         )
     last = (status.split() or ["?"])[-1]
     if last.isdigit() and int(last) < HELPER_VERSION:
+        fix = "sudo bash root/install.sh"
+        if path != HELPER_INSTALLED_AT:  # the settings name another file, so installing alone would change nothing
+            fix += f', then set helper = "{HELPER_INSTALLED_AT}" under [admin] in the settings file and restart Hikma'
         return item(
             "Hikma",
             "Root helper",
             None,
             f"version {last} is installed; version {HELPER_VERSION} adds newer model settings and shutting down on UPS battery",
-            "sudo bash root/install.sh",
+            fix,
         )
     return item("Hikma", "Root helper", True, path)
 

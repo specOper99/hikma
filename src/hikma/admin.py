@@ -1,7 +1,7 @@
 """Remote administration for the AI server: model inventory, Hugging Face downloads, removal,
 system updates, reboot and cleanup. Long work runs as background tasks the dashboard can watch.
 
-Root-only steps go through /usr/local/sbin/aictl-root (see root/aictl-root), via `sudo -n`."""
+Root-only steps go through the root helper (see root/hikma-root), via `sudo -n`."""
 
 import contextlib
 import fcntl
