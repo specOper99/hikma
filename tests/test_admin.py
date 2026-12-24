@@ -63,7 +63,7 @@ def test_starting_the_service_reads_the_saved_downloads_and_turns_saving_on(tmp_
     [
         ("mmproj-F16.gguf", "vision"),
         ("nuqta-ocr-4b-mmproj-f16.gguf", "vision"),  # the word is not always first
-        ("Model.heretic.mmproj-f16.gguf", "vision"),
+        ("Model.variant.mmproj-f16.gguf", "vision"),
         ("Ternary-27B-mmproj-BF16.gguf", "vision"),
         ("mtp-Model-Q8_0.gguf", "draft"),
         ("Model-Q8_0.gguf", "model"),
