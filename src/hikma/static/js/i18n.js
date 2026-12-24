@@ -15,8 +15,8 @@ const ATTRS = ["title", "placeholder", "aria-label", "alt"];
 const SKIP = 'script, style, pre, code, textarea, [translate="no"]';
 const NUM = /\d+(?:[.,:]\d+)*/g, NUM_SRC = "(\\d+(?:[.,:]\\d+)*)";
 
-let strings = null, patterns = [], current = "en", where;
-const cache = new Map(), doneText = new WeakMap(), doneAttr = new WeakMap(), missing = new Set();
+let strings = null, base = {}, patterns = [], current = "en", where;
+const cache = new Map(), doneText = new WeakMap(), doneAttr = new WeakMap(), english = new WeakMap(), missing = new Set();
 
 /* "auto" follows the browser; anything unknown falls back to English */
 export const pickLang = (pref, browser = navigator.languages || []) =>
@@ -33,8 +33,8 @@ function compile(key, out) {
   const plain = key.split(/\{\w+\}/);
   return { re: new RegExp("^" + src + "$", "s"), names, out, fixed: plain.reduce((a, b) => b.length > a.length ? b : a, ""), weight: plain.join("").length };
 }
-export function load(dict) {
-  strings = dict; cache.clear(); missing.clear();
+export function load(dict, keepSeen = false) {
+  strings = dict; cache.clear(); if (!keepSeen) missing.clear();
   patterns = Object.entries(dict).filter(([k]) => /\{[a-z]\w*\}/.test(k)).map(([k, v]) => compile(k, v)).sort((a, b) => b.weight - a.weight);
 }
 
@@ -67,7 +67,17 @@ function text(n) {
   if (!n.parentElement || n.parentElement.closest(SKIP)) return;
   const t = tr(v);
   doneText.set(n, t);
-  if (t !== v) n.data = t;
+  if (t !== v) { english.set(n, v); n.data = t; }
+}
+/* after a correction: put the new wording into the text that is already on the page */
+function refresh() {
+  const w = document.createTreeWalker(document.body, 4);  // 4: text
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const src = english.get(n);
+    if (src == null || n.data !== doneText.get(n)) continue;  // never translated, or changed by the page since
+    const t = tr(src);
+    doneText.set(n, t); n.data = t;
+  }
 }
 function attr(el, name, v) {
   const memo = doneAttr.get(el) || {};
@@ -85,13 +95,32 @@ function walk(root) {
   for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? text(n) : attrs(n);
 }
 
+/* A reader's own corrections to the chosen language. They are kept in this browser, win over the language file,
+   and can be saved to a file to send to the project (Customize, "Review this translation"). */
+const OWN = () => "hikma.tr." + current;
+export const holders = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(",");
+export function corrections() { try { return JSON.parse(localStorage.getItem(OWN()) || "{}"); } catch (e) { return {}; } }
+export const phrases = () => base;  // the language file as it was shipped
+export const unseen = () => [...missing].sort();  // phrases the pages showed that have no translation
+/* Keep, change or (with null, or the shipped wording) drop one correction. Returns an error text, or null. */
+export function setCorrection(key, value) {
+  const c = corrections();
+  if (value == null || !String(value).trim() || value === base[key]) delete c[key];
+  else if (holders(key) !== holders(value)) return "The translation must keep the same {…} parts as the English phrase.";
+  else c[key] = String(value);
+  try { localStorage.setItem(OWN(), JSON.stringify(c)); } catch (e) { return "This browser could not save the correction."; }
+  load({ ...base, ...c }, true);
+  refresh();
+  return null;
+}
+
 /* Call once, before the first render. Components keep rendering English; the page shows the translation. */
 export async function initLang(pref) {
   current = pickLang(pref);
   const root = document.documentElement;
   root.lang = current; root.dir = LANGS[current].dir;
   if (current === "en") return current;
-  try { load((await import(`./i18n/${current}.js`)).default); }
+  try { base = (await import(`./i18n/${current}.js`)).default; load({ ...base, ...corrections() }); }
   catch (e) { console.error("Hikma: could not load the language file", e); root.lang = current = "en"; root.dir = "ltr"; return current; }
   where = ((navigator.languages || []).find(l => l.toLowerCase().split("-")[0] === current) || current) + "-u-nu-latn";  // dates in the language, with Western digits
   walk(document.body);

@@ -1,5 +1,5 @@
 /* Hikma dashboard · palette.js */
-import { LANGS, tr } from "./i18n.js";
+import { LANGS, lang, tr } from "./i18n.js";
 import { html, useState, useEffect, useMemo } from "./preact.js";
 import { Modal, Toggle } from "./components.js";
 import { ACCENTS, I, LOOKS, METRICS, PANELS, now } from "./lib.js";
@@ -98,6 +98,8 @@ export function Sheet({ prefs, ui, actions, onClose }) {
           onChange=${(e) => { set({ lang: e.currentTarget.value }); setTimeout(() => location.reload(), 60); }}>
         <option value="auto">Automatic</option>
         ${Object.entries(LANGS).map(([v, l]) => html`<option value=${v} translate="no" lang=${v}>${l.name}</option>`)}</select></div>
+      ${lang() !== "en" && html`<div class="setting"><span>Wording<small>Found a phrase that reads wrong? Correct it, and send your corrections to the project.</small></span>
+        <button class="btn sm trbtn" onClick=${() => { onClose(); setTimeout(() => ui.setReview(true), 50); }}><${I} n="pencil" />Review this translation</button></div>`}
       <div class="setting"><span>Desktop notifications<small>When this page is open: finished videos and problems.</small></span>
         <${Toggle} checked=${notifOn} label="Desktop notifications" onChange=${async (on) => {
           if (!on) return set({ notify: false });

@@ -11,6 +11,7 @@ import { HardwarePage, LogsPage, ProcessesPage, SchedulePage } from "./pages/ops
 import { ChatPage, CreatePage, GalleryPage, StatsPage, Viewer } from "./pages/studio.js";
 import { Palette, Sheet } from "./palette.js";
 import { CutOff } from "./pages/power.js";
+import { TranslateReview } from "./pages/translate.js";
 import { Bell, GO_KEYS, Shortcuts } from "./shell.js";
 
 export const PAGE_VIEWS = { models: ModelsPage, system: SystemPage, processes: ProcessesPage, hardware: HardwarePage, logs: LogsPage, schedule: SchedulePage,
@@ -22,7 +23,7 @@ export function App() {
   const [prefs, setPrefs] = useState(loadPrefs), [busy, setBusy] = useState(new Set());
   const [toasts, setToasts] = useState([]), [ask, setAsk] = useState(null), [logs, setLogs] = useState(null), [media, setMedia] = useState(null);
   const [palette, setPalette] = useState(false), [sheet, setSheet] = useState(false), [stamp, setStamp] = useState(0);
-  const [media2, setMedia2] = useState(null), [keysHelp, setKeysHelp] = useState(false), [more, setMore] = useState(false);
+  const [media2, setMedia2] = useState(null), [keysHelp, setKeysHelp] = useState(false), [more, setMore] = useState(false), [review, setReview] = useState(false);
   const lastEvent = useRef(null), prefsRef = useRef(prefs);
   const viewOf = () => (PAGES.find(p => "#" + p[0] === location.hash) || PAGES[0])[0];
   const [view, setView] = useState(viewOf);
@@ -98,7 +99,7 @@ export function App() {
     setBusy(b => { const n = new Set(b); n.delete(key); return n; });
     refresh();
   }, []);
-  const ui = { act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), toast, setPref, setMedia, setPalette, setSheet, openLogs: setLogs,
+  const ui = { act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), toast, setPref, setMedia, setPalette, setSheet, setReview, openLogs: setLogs,
     togglePin: (id) => setPref({ pins: prefsRef.current.pins.includes(id) ? prefsRef.current.pins.filter(x => x !== id) : [...prefsRef.current.pins, id] }),
     toggleScheme: () => setPref({ scheme: document.documentElement.dataset.scheme === "dark" ? "light" : "dark" }) };
 
@@ -150,6 +151,7 @@ export function App() {
     ${palette && html`<${Palette} actions=${actions} prefs=${prefs} ui=${ui} onClose=${() => setPalette(false)} />`}
     ${sheet && html`<${Sheet} prefs=${prefs} ui=${ui} actions=${actions} onClose=${() => setSheet(false)} />`}
     ${logs && html`<${Logs} name=${logs} services=${S.services} onClose=${() => setLogs(null)} />`}
+    ${review && html`<${TranslateReview} ui=${ui} onClose=${() => setReview(false)} />`}
     ${media && html`<${Media} o=${media} onClose=${() => setMedia(null)} />`}
     ${media2 && html`<${Viewer} it=${media2} ui=${ui} onClose=${() => setMedia2(null)} onChanged=${media2._reload} />`}
     ${keysHelp && html`<${Shortcuts} onClose=${() => setKeysHelp(false)} />`}

@@ -133,6 +133,29 @@ async function pressTheButtons() {
   await fetch(base + "/api/comfy-clear", { method: "POST", headers: { "X-Hikma": "1" }, body: "{}" });
 }
 
+/* a reader corrects a phrase of the Arabic translation: it is kept, used, and can be dropped again */
+async function reviewATranslation() {
+  const where = "translation review";
+  await open({ lang: "ar", scheme: "dark" }, SIZES[0]);
+  errors.length = 0;
+  await evaluate(`document.querySelector('header button:has(use[href$="#sliders-horizontal"])').click()`);
+  await until(`!!document.querySelector("dialog[open] .trbtn")`, "the review button under Customize");
+  await evaluate(`document.querySelector("dialog[open] .trbtn").click()`);
+  await until(`document.querySelectorAll("dialog.trdlg[open] .trrow").length > 20`, "the list of phrases");
+  await type("dialog.trdlg[open] .trbar input", "Overview");
+  await until(`[...document.querySelectorAll("dialog.trdlg[open] .trrow .en")].some(e => e.innerText === "Overview")`, "the search result");
+  const edit = (value) => evaluate(`(() => { const row = [...document.querySelectorAll("dialog.trdlg[open] .trrow")].find(r => r.querySelector(".en").innerText === "Overview");
+    const el = row.querySelector("input"); Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await edit("صفحة البداية");
+  await until(`(localStorage.getItem("hikma.tr.ar") || "").includes("صفحة البداية")`, "the correction saved in the browser");
+  await evaluate(`document.querySelector("dialog.trdlg[open] .dh button").click()`);
+  await evaluate(`location.hash = "#chat"`); await sleep(300); await evaluate(`location.hash = "#overview"`);
+  await until(`document.querySelector("nav.sidenav").innerText.includes("صفحة البداية")`, "the corrected word in the menu");
+  await evaluate(`localStorage.removeItem("hikma.tr.ar")`);
+  for (const e of errors) fail(where, e);
+}
+
 const SHOTS = [
   { name: "overview", hash: "overview", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0] },
   { name: "overview-light", hash: "overview", prefs: { lang: "en", scheme: "light", look: "paper" }, size: SIZES[0] },
@@ -194,6 +217,7 @@ try {
     if (RTL.includes(lang) && !/[\u0600-\u06FF]/.test(menu)) fail(`${lang} ${size.name}`, "the menu is not in Arabic script");
   }
   await pressTheButtons();
+  await reviewATranslation();
   if (shotsDir) await takeShots(shotsDir);
   if (failures.length) { console.error(`${failures.length} problem${failures.length > 1 ? "s" : ""}:`); for (const f of [...new Set(failures)]) console.error("  " + f); }
   else console.log(`${visits} page views in ${OTHER.length + 2} languages, and the main buttons: no errors`);
