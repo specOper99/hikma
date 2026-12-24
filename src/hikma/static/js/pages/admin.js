@@ -1,6 +1,6 @@
 /* Hikma dashboard · pages/admin.js */
 import { html, useState, useEffect, useRef } from "../preact.js";
-import { Modal, Panel, useJSON } from "../components.js";
+import { Modal, Panel, Seg, useJSON } from "../components.js";
 import { GB, I, ago, api, fmtN, liveModel, mname, now } from "../lib.js";
 import { Services } from "../overview.js";
 import { AlertRulesPanel, SessionsPanel } from "./ops.js";
@@ -47,6 +47,61 @@ export function RemoveModel({ p, onDone }) {
   <//>`;
 }
 
+const CTX_SIZES = [4096, 8192, 16384, 32768, 65536, 131072, 262144];
+
+/* Context length, thinking limit, LoRA and chat template of one chat model. onDone gets only what changed. */
+export function ModelSettings({ p, inv, onDone }) {
+  const lora0 = p.files.find(f => f.role === "lora")?.path || "";
+  const think0 = p.thinking == null ? "default" : String(p.thinking) === "0" ? "off" : "limit";
+  const [ctx, setCtx] = useState(String(p.ctx || "")), [think, setThink] = useState(think0);
+  const [limit, setLimit] = useState(think0 === "limit" ? String(p.thinking) : "2000");
+  const [lora, setLora] = useState(lora0), [custom, setCustom] = useState(!!p.template);
+  const [text, setText] = useState(""), [was, setWas] = useState(""), [err, setErr] = useState(null);
+  useEffect(() => {
+    if (!p.template) return;
+    fetch("/api/preset-template?id=" + encodeURIComponent(p.id)).then(r => r.json())
+      .then(d => { setText(d.text || ""); setWas(d.text || ""); }).catch(e => setErr(String(e)));
+  }, []);
+  const loras = inv.chat_files.filter(f => /lora/i.test(f.rel) && (f.path === lora0 || !f.used_by.some(u => u !== p.id)));
+  const sizes = [...new Set([...CTX_SIZES, +p.ctx || 0])].filter(Boolean).sort((a, b) => a - b);
+  const save = () => {
+    const body = {};
+    if (ctx !== String(p.ctx || "")) body.ctx = ctx ? +ctx : null;
+    const th = think === "limit" ? String(Math.round(+limit)) : think;
+    const th0 = think0 === "limit" ? String(p.thinking) : think0;
+    if (th !== th0) body.thinking = th;
+    if (lora !== lora0) body.lora = lora;
+    if (custom ? text !== was : !!p.template) body.template = custom ? text : "";
+    onDone(Object.keys(body).length ? body : null);
+  };
+  const bad = (think === "limit" && !(+limit >= 1 && +limit <= 1000000)) || (custom && !text.trim());
+  return html`<${Modal} cls="confirm ms-wide" onClose=${() => onDone(null)} label=${"Settings: " + p.name}>
+    <div class="body"><h3>Settings</h3><p translate="no">${p.name}</p>
+      <label class="field"><span>Context length</span>
+        <select class="sel" value=${ctx} onChange=${e => setCtx(e.currentTarget.value)}>
+          <option value="">The model's own</option>
+          ${sizes.map(n => html`<option value=${String(n)}>${`${Math.round(n / 1024)}K tokens`}</option>`)}</select></label>
+      <div class="field"><span>Thinking</span>
+        <div class="ms-row"><${Seg} label="Thinking" value=${think} onChange=${setThink} options=${[["default", "The model's own"], ["off", "Off"], ["limit", "Limit"]]} />
+          ${think === "limit" && html`<label class="ms-num"><input class="inp" type="number" min="1" max="1000000" step="100" value=${limit} onInput=${e => setLimit(e.currentTarget.value)} aria-label="Thinking limit in tokens" /><span>tokens</span></label>`}</div>
+        <small class="muted">A limit stops a model that spends its whole answer thinking.</small></div>
+      <label class="field"><span>LoRA (a small add-on file that changes how the model answers)</span>
+        <select class="sel" value=${lora} onChange=${e => setLora(e.currentTarget.value)}>
+          <option value="">None</option>
+          ${loras.map(f => html`<option value=${f.path} translate="no">${f.rel}</option>`)}</select>
+        ${!loras.length && html`<small class="muted">No LoRA file is in the chat model folder. Download one on this page with the target "chat".</small>`}</label>
+      <div class="field"><span>Chat template</span>
+        <div class="ms-row"><${Seg} label="Chat template" value=${custom ? "own" : "builtin"} onChange=${v => setCustom(v === "own")} options=${[["builtin", "Built into the model"], ["own", "My own"]]} /></div>
+        ${custom && html`<textarea class="inp ms-area" translate="no" spellcheck=${false} value=${text} onInput=${e => setText(e.currentTarget.value)}
+          placeholder="Paste a Jinja chat template" aria-label="Chat template text"></textarea>`}
+        <small class="muted">Use your own when the chat server refuses the template that came with the model.</small>
+        ${err && html`<small class="bad-t">${err}</small>`}</div>
+      <p class="pnote nopad ms-note">Changes apply after the chat server restarts.</p></div>
+    <div class="foot"><button class="btn cancel" onClick=${() => onDone(null)}>Cancel</button>
+      <button class="btn primary" disabled=${bad} onClick=${save}>Save</button></div>
+  <//>`;
+}
+
 export function TypeConfirm({ c, onDone }) {
   const [v, setV] = useState("");
   return html`<${Modal} cls="confirm" onClose=${() => onDone(false)} label=${c.title}>
@@ -58,7 +113,7 @@ export function TypeConfirm({ c, onDone }) {
 }
 
 export function ChatPresets({ S, inv, ui, reload }) {
-  const [rm, setRm] = useState(null);
+  const [rm, setRm] = useState(null), [edit, setEdit] = useState(null);
   const live = S.models && liveModel(S);
   const st = Object.fromEntries((S.models || []).map(m => [m.id, m]));
   const sizes = Object.fromEntries(inv.chat_files.map(f => [f.path, f]));
@@ -87,11 +142,17 @@ export function ChatPresets({ S, inv, ui, reload }) {
               live ? { title: `Load ${p.name}?`, text: `This unloads ${mname(live)}.`, yes: "Load" } : null)}>Load</button>`
             : ["loaded", "loading", "sleeping"].includes(s) ? html`<button class="btn sm" disabled=${b} onClick=${() => ui.act("model:" + p.id, "model", { model: p.id, action: "unload" })}>Unload</button>` : null}
           ${!isDef && html`<button class="btn sm icon ghost" title="Make this the model Chat mode loads" aria-label=${"Make default: " + p.name} onClick=${() => ui.act("settings", "settings", { default_model: p.id })}><${I} n="star" /></button>`}
+          <button class="btn sm icon ghost" title=${inv.helper ? "Settings: context, thinking, LoRA, chat template" : "Needs the one-time setup"} aria-label=${"Settings: " + p.name}
+            disabled=${b || !inv.helper} onClick=${() => setEdit(p)}><${I} n="sliders-horizontal" /></button>
           <button class="btn sm icon ghost danger" title=${inv.helper ? "Remove this model" : "Needs the one-time setup"} aria-label=${"Remove " + p.name}
             disabled=${b || !inv.helper || ["loaded", "loading"].includes(s) || isDef} onClick=${() => remove(p)}><${I} n="trash-2" /></button>
         </span></div>`;
     })}</div>
     ${rm && html`<${RemoveModel} p=${rm.p} onDone=${rm.res} />`}
+    ${edit && html`<${ModelSettings} p=${edit} inv=${inv} onDone=${async (body) => {
+      const p = edit; setEdit(null);
+      if (body) { await ui.act("set:" + p.id, "preset-set", { id: p.id, ...body }); reload(); }
+    }} />`}
   <//>`;
 }
 

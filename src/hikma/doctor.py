@@ -45,7 +45,7 @@ def check_path(group: str, name: str, path: Path, fix: str, optional: bool = Fal
     return item(group, name, True if exists else None if optional else False, str(path) if exists else f"{path} not found", fix)
 
 
-HELPER_VERSION = 3  # what this version of Hikma can ask the root helper to do
+HELPER_VERSION = 4  # what this version of Hikma can ask the root helper to do
 HELPER_INSTALLED_AT = "/usr/local/sbin/hikma-root"  # where root/install.sh puts it
 
 

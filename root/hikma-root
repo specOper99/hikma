@@ -9,6 +9,8 @@ passed to a shell. Paths can be changed in /etc/hikma/root.toml, which only root
   install-model <staged file> <dir>   move a verified download from the staging folder into the chat model folder
   remove-files <file>...              delete chat model files that no preset and no service uses
   preset-add <id> <key=value>...      add a chat model preset to the presets file (keys: see KEYS)
+  preset-set <id> <key=value>...      change settings of an existing preset; an empty value removes the setting
+  install-template <staged file> <id> install a chat template (a text file from the staging folder) for a preset
   preset-remove <id>                  remove a preset from the presets file
   apt-update                          refresh package lists and print upgradable packages
   apt-upgrade                         install updates (apt-get upgrade; never removes packages)
@@ -19,14 +21,14 @@ passed to a shell. Paths can be changed in /etc/hikma/root.toml, which only root
 import os, pwd, re, stat, subprocess, sys, time, tomllib
 from pathlib import Path
 
-VERSION = "3"
+VERSION = "4"
 
 
 def _settings():
     """Defaults, overridden by /etc/hikma/root.toml (root-owned, so the dashboard user can't change it)."""
     s = {"models_dir": "/var/lib/llama/models", "presets": "/etc/llama/llama.ini",
          "speech_unit": "/etc/systemd/system/llama-speech.service", "apt_log": "/var/log/hikma-apt.log",
-         "staging_dir": ""}
+         "staging_dir": "", "templates_dir": ""}
     f = Path("/etc/hikma/root.toml")
     if f.exists() and f.stat().st_uid == 0 and not f.stat().st_mode & 0o022:
         with open(f, "rb") as fh:
@@ -42,10 +44,15 @@ STAGING = Path(_S["staging_dir"] or f"{CALLER.pw_dir}/.local/share/hikma/staging
 MODELS = Path(_S["models_dir"])
 INI = Path(_S["presets"])
 SPEECH_UNIT = Path(_S["speech_unit"])
+TEMPLATES = Path(_S["templates_dir"] or INI.parent / "templates")  # root-owned chat templates, one per preset
+TEMPLATE_MAX = 256 * 1024
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,150}\.gguf$")
 DIR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,47}$")
-KEYS = {"model", "mmproj", "spec-draft-model", "ctx-size", "lora", "spec-type", "spec-draft-n-max", "spec-draft-ngl"}
+KEYS = {"model", "mmproj", "spec-draft-model", "ctx-size", "lora", "spec-type", "spec-draft-n-max", "spec-draft-ngl",
+        "chat-template-file", "reasoning-budget"}
+ORDER = ("model", "mmproj", "lora", "ctx-size", "chat-template-file", "reasoning-budget", "spec-type", "spec-draft-model",
+         "spec-draft-ngl", "spec-draft-n-max")
 SPEC_TYPES = {"draft-simple", "draft-mtp", "draft-eagle3", "draft-dflash", "draft-dflash2", "draft-dspark", "draft-lilicorr"}
 APT_LOG = Path(_S["apt_log"])
 os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C.UTF-8")
@@ -148,39 +155,120 @@ def remove_files(paths):
             rp.parent.rmdir()
 
 
+def checked(k, v):
+    """One setting, validated; the value as it goes into the presets file."""
+    if k not in KEYS:
+        die(f"key {k} is not allowed")
+    if k == "ctx-size":
+        if not v.isdigit() or not 1024 <= int(v) <= 1048576:
+            die("ctx-size must be 1024-1048576")
+    elif k == "spec-type":
+        if v not in SPEC_TYPES:
+            die("spec-type must be one of " + ", ".join(sorted(SPEC_TYPES)))
+    elif k == "spec-draft-n-max":
+        if not v.isdigit() or not 0 <= int(v) <= 16:
+            die("spec-draft-n-max must be 0-16")
+    elif k == "spec-draft-ngl":
+        if v != "all" and not (v.isdigit() and int(v) <= 999):
+            die("spec-draft-ngl must be all or a number")
+    elif k == "reasoning-budget":
+        if not re.fullmatch(r"-1|\d{1,7}", v):
+            die("reasoning-budget must be -1 (no limit), 0 (no thinking) or a number of tokens")
+    elif k == "chat-template-file":
+        rp = Path(os.path.realpath(v))
+        if rp.parent != Path(os.path.realpath(TEMPLATES)) or not rp.is_file() or rp.suffix != ".jinja":
+            die(f"{v} is not a chat template in {TEMPLATES}")
+        v = str(rp)
+    else:
+        rp = in_models(v)
+        if not rp.is_file() or not rp.name.endswith(".gguf"):
+            die(f"{v} is not a model file")
+        v = str(rp)
+    return v
+
+
 def preset_add(pid, pairs):
     if not ID_RE.match(pid) or pid == "*":
         die("bad preset name (lowercase letters, digits, . _ -)")
     kv = {}
     for pair in pairs:
         k, _, v = pair.partition("=")
-        if k not in KEYS:
-            die(f"key {k} is not allowed")
-        if k == "ctx-size":
-            if not v.isdigit() or not 1024 <= int(v) <= 1048576:
-                die("ctx-size must be 1024-1048576")
-        elif k == "spec-type":
-            if v not in SPEC_TYPES:
-                die("spec-type must be one of " + ", ".join(sorted(SPEC_TYPES)))
-        elif k == "spec-draft-n-max":
-            if not v.isdigit() or not 0 <= int(v) <= 16:
-                die("spec-draft-n-max must be 0-16")
-        elif k == "spec-draft-ngl":
-            if v != "all" and not (v.isdigit() and int(v) <= 999):
-                die("spec-draft-ngl must be all or a number")
-        else:
-            rp = in_models(v)
-            if not rp.is_file() or not rp.name.endswith(".gguf"):
-                die(f"{v} is not a model file")
-            v = str(rp)
-        kv[k] = v
+        kv[k] = checked(k, v)
     if "model" not in kv:
         die("model= is required")
     text = INI.read_text()
     if any(name == pid for name, _ in ini_sections(text)):
         die(f"preset {pid} already exists")
-    block = f"\n[{pid}]\n" + "".join(f"{k} = {kv[k]}\n" for k in ("model", "mmproj", "lora", "ctx-size", "spec-type", "spec-draft-model", "spec-draft-ngl", "spec-draft-n-max") if k in kv)
+    block = f"\n[{pid}]\n" + "".join(f"{k} = {kv[k]}\n" for k in ORDER if k in kv)
     print("backup:", write_ini(text.rstrip("\n") + "\n" + block))
+
+
+def preset_set(pid, pairs):
+    """Change, add or (with an empty value) remove settings of one preset; every other line stays as it is."""
+    if not ID_RE.match(pid):
+        die("bad preset name")
+    want = {}
+    for pair in pairs:
+        k, _, v = pair.partition("=")
+        if k == "model" and not v:
+            die("a preset needs its model")
+        if k not in KEYS:
+            die(f"key {k} is not allowed")
+        want[k] = checked(k, v) if v else None  # None: take the setting out
+    lines = INI.read_text().split("\n")
+    start = next((i for i, l in enumerate(lines) if l.strip() == f"[{pid}]"), None)
+    if start is None:
+        die(f"no preset {pid}")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("[") and lines[i].strip().endswith("]")), len(lines))
+    body, seen = [], set()
+    for line in lines[start + 1:end]:
+        s = line.strip()
+        k = s.split("=", 1)[0].strip() if "=" in s and not s.startswith((";", "#")) else None
+        if k in want:
+            if want[k] is not None and k not in seen:
+                body.append(f"{k} = {want[k]}")
+            seen.add(k)
+        else:
+            body.append(line)
+    last = max((i for i, l in enumerate(body) if "=" in l and not l.strip().startswith((";", "#"))), default=-1)
+    new = [f"{k} = {want[k]}" for k in ORDER if k in want and k not in seen and want[k] is not None]
+    body[last + 1:last + 1] = new
+    print("backup:", write_ini("\n".join(lines[:start + 1] + body + lines[end:])))
+    if "chat-template-file" in want and want["chat-template-file"] is None:
+        (TEMPLATES / f"{pid}.jinja").unlink(missing_ok=True)
+
+
+def install_template(staged, pid):
+    """A chat template the dashboard user wrote, copied into a root-owned folder the chat server reads."""
+    src = Path(staged)
+    if not src.is_absolute():
+        src = STAGING / src
+    if src.parent != STAGING:
+        die("the file must be in the staging folder")
+    if not ID_RE.match(pid):
+        die("bad preset name")
+    st = os.lstat(src)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != pwd.getpwnam(USER).pw_uid:
+        die("not a plain file owned by the dashboard user")
+    if not 0 < st.st_size <= TEMPLATE_MAX:
+        die(f"a chat template must be 1 byte to {TEMPLATE_MAX // 1024} KB")
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as fh:
+        data = fh.read(TEMPLATE_MAX + 1)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        die("a chat template must be plain text (UTF-8)")
+    if "\0" in text or len(data) > TEMPLATE_MAX:
+        die("a chat template must be plain text")
+    TEMPLATES.mkdir(mode=0o755, parents=True, exist_ok=True)
+    dest = TEMPLATES / f"{pid}.jinja"
+    tmp = TEMPLATES / f".{pid}.jinja.tmp"
+    tmp.write_text(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, dest)
+    os.unlink(src)
+    print(dest)
 
 
 def preset_remove(pid):
@@ -197,6 +285,7 @@ def preset_remove(pid):
     if not found:
         die(f"no preset {pid}")
     print("backup:", write_ini("".join(out).rstrip("\n") + "\n"))
+    (TEMPLATES / f"{pid}.jinja").unlink(missing_ok=True)
 
 
 def apt(args, log):
@@ -217,7 +306,7 @@ def main():
         die(__doc__)
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "status":
-        print("aictl-root", VERSION)
+        print("hikma-root", VERSION)
     elif cmd == "install-model" and len(args) == 2:
         install_model(*args)
     elif cmd == "remove-files" and args:
@@ -226,6 +315,10 @@ def main():
         preset_add(args[0], args[1:])
     elif cmd == "preset-remove" and len(args) == 1:
         preset_remove(args[0])
+    elif cmd == "preset-set" and len(args) >= 2:
+        preset_set(args[0], args[1:])
+    elif cmd == "install-template" and len(args) == 2:
+        install_template(*args)
     elif cmd == "apt-update" and not args:
         rc = apt(["update"], APT_LOG)
         out = subprocess.run(["apt", "list", "--upgradable"], capture_output=True, text=True).stdout

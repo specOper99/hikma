@@ -153,7 +153,7 @@ def inventory(fresh=False):
     presets = []
     for pid, kv in meta.items():
         files = []
-        for key, role in (("model", "model"), ("mmproj", "vision"), ("spec-draft-model", "draft")):
+        for key, role in (("model", "model"), ("mmproj", "vision"), ("spec-draft-model", "draft"), ("lora", "lora")):
             if not kv.get(key):
                 continue
             m = re.match(r"(.*)-\d{5}-of-(\d{5})\.gguf$", kv[key])
@@ -170,6 +170,8 @@ def inventory(fresh=False):
                 "quant": kv.get("quant"),
                 "size": kv.get("size", 0),
                 "ctx": kv.get("ctx-size"),
+                "thinking": kv.get("reasoning-budget"),  # None: the model's own; "0": off; else a token limit
+                "template": bool(kv.get("chat-template-file")),
                 "files": files,
                 "status": st["status"] if st else ("pending restart" if listed else "unknown"),
             }
@@ -265,7 +267,9 @@ def preset_remove(pid, delete_files=False, source="hikma"):
     return msg + ". Restart the chat server to apply."
 
 
-PRESET_EXTRA = ("lora", "spec-type", "spec-draft-n-max", "spec-draft-ngl")
+PRESET_EXTRA = ("lora", "spec-type", "spec-draft-n-max", "spec-draft-ngl", "reasoning-budget")
+SETTINGS_HELPER = 4  # the root helper version that can change a preset and install a chat template
+TEMPLATE_MAX = 256 * 1024
 
 
 def preset_add(pid, model, mmproj=None, draft=None, ctx=None, source="hikma", extra=None):
@@ -286,6 +290,93 @@ def preset_add(pid, model, mmproj=None, draft=None, ctx=None, source="hikma", ex
     _inv["t"] = 0
     events.log_event("action", f"Added chat model {pid} ({Path(model).name})", source)
     return f"Added {pid}. Restart the chat server to use it."
+
+
+def helper_version() -> int:
+    rc, out = run(["sudo", "-n", HELPER, "status"], timeout=10) if os.path.exists(HELPER) else (1, "")
+    last = (out.split() or ["0"])[-1]
+    return int(last) if rc == 0 and last.isdigit() else 0
+
+
+def preset_changes(body: dict) -> tuple[list[str], str | None, list[str]]:
+    """What a settings form asks for, as (helper arguments, new chat template or None, plain-words summary).
+    A key that is absent stays as it is; an empty one goes back to the model's own."""
+    args, said, template = [], [], None
+    if "ctx" in body:
+        ctx = body["ctx"]
+        if ctx in (None, "", 0):
+            args.append("ctx-size=")
+            said.append("context: the model's own")
+        else:
+            if not str(ctx).isdigit() or not 1024 <= int(ctx) <= 1048576:
+                raise HikmaError("context length must be 1024 to 1048576 tokens")
+            args.append(f"ctx-size={int(ctx)}")
+            said.append(f"context {int(ctx)}")
+    if "thinking" in body:
+        th = body["thinking"]
+        if th in (None, "", "default"):
+            args.append("reasoning-budget=")
+            said.append("thinking: the model's own")
+        elif th == "off" or str(th) == "0":
+            args.append("reasoning-budget=0")
+            said.append("thinking off")
+        else:
+            if not str(th).isdigit() or not 1 <= int(th) <= 1000000:
+                raise HikmaError("the thinking limit must be 1 to 1000000 tokens, 'off' or 'default'")
+            args.append(f"reasoning-budget={int(th)}")
+            said.append(f"thinking limited to {int(th)} tokens")
+    if "lora" in body:
+        lora = body["lora"] or ""
+        args.append(f"lora={lora}")
+        said.append(f"LoRA {Path(lora).name}" if lora else "no LoRA")
+    if "template" in body:
+        text = body["template"] or ""
+        if not isinstance(text, str) or len(text.encode()) > TEMPLATE_MAX or "\0" in text:
+            raise HikmaError(f"a chat template must be plain text of at most {TEMPLATE_MAX // 1024} KB")
+        if text.strip():
+            template = text
+            said.append("its own chat template")
+        else:
+            args.append("chat-template-file=")
+            said.append("the model's built-in chat template")
+    if not said:
+        raise HikmaError("nothing to change")
+    return args, template, said
+
+
+def preset_set(pid, body, source="hikma"):
+    """Change a chat model's context length, thinking limit, LoRA or chat template."""
+    if not any(p["id"] == pid for p in inventory(fresh=True)["presets"]):
+        raise HikmaError(f"no chat model named {pid}")
+    args, template, said = preset_changes(body)
+    if helper_version() < SETTINGS_HELPER:
+        raise HikmaError("the root helper is older than this version of Hikma: run  sudo bash root/install.sh  once from the Hikma folder")
+    if template is not None:
+        STAGING.mkdir(parents=True, exist_ok=True)
+        staged = STAGING / f"{pid}.template.jinja"
+        staged.write_text(template)
+        try:
+            dest = root("install-template", str(staged), pid).strip().splitlines()[-1]
+        finally:
+            staged.unlink(missing_ok=True)
+        args.append(f"chat-template-file={dest}")
+    root("preset-set", pid, *args)
+    llm._model_meta.clear()
+    services._detail_cache.clear()
+    _inv["t"] = 0
+    events.log_event("action", f"Changed chat model {pid}: {', '.join(said)}", source)
+    return f"Changed {pid}: {', '.join(said)}. Restart the chat server to apply."
+
+
+def preset_template(pid):
+    """The chat template a preset uses in place of the model's built-in one, for the settings form."""
+    path = llm.model_meta().get(pid or "", {}).get("chat-template-file")
+    if not path:
+        return {"id": pid, "text": ""}
+    try:
+        return {"id": pid, "text": Path(path).read_text()[:TEMPLATE_MAX]}
+    except OSError as e:
+        raise HikmaError(f"could not read the chat template: {e}") from e
 
 
 def comfy_delete(paths, source="hikma"):
@@ -808,6 +899,7 @@ ACTIONS = {
     "preset-add": lambda b, src: preset_add(
         str(b.get("id")), b["model"], b.get("mmproj"), b.get("draft"), b.get("ctx"), src, b.get("extra")
     ),
+    "preset-set": lambda b, src: preset_set(str(b.get("id")), {k: b[k] for k in ("ctx", "thinking", "lora", "template") if k in b}, src),
     "comfy-model-delete": lambda b, src: comfy_delete(b.get("paths") or [], src),
     "updates-check": lambda b, src: updates_check(src),
     "updates-install": lambda b, src: updates_install(src),
@@ -822,4 +914,5 @@ GET = {
     "/api/hf/files": lambda p: hf_files(p.get("repo")),
     "/api/system": lambda p: {**system_info(), "cleanup": cleanup_sizes()},
     "/api/tasks": lambda p: tasks_public(),
+    "/api/preset-template": lambda p: preset_template(p.get("id")),
 }

@@ -31,6 +31,8 @@
                                         download (verified) into the chat models, or a ComfyUI folder;
                                         --as adds it to the chat server's list under that name
   hikma remove-model <id> [--delete-files]   take a chat model off the list (and delete its files)
+  hikma model-set <id> [--ctx N|auto] [--thinking N|off|default] [--lora <file>|none] [--template <file>|none]
+                                        change a chat model's context length, thinking limit, LoRA or chat template
   hikma tasks [cancel <id>]             downloads and updates running in the background
   hikma updates [check|install]         system package updates
   hikma doctor                          is everything set up? shows what's missing and how to fix it
@@ -45,10 +47,12 @@ The same actions are available over HTTP: GET /api/status, POST /api/<action> (s
 """
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 from . import (
     admin,
@@ -141,6 +145,29 @@ def onoff(v):
     if v not in ("on", "off"):
         raise HikmaError("expected on or off")
     return v == "on"
+
+
+def model_set_body(args: list[str]) -> dict:
+    """`hikma model-set` arguments as the body of the preset-set action."""
+    usage = "usage: hikma model-set <id> [--ctx N|auto] [--thinking N|off|default] [--lora <file>|none] [--template <file>|none]"
+    if not args or args[0].startswith("--") or len(args) < 3 or len(args) % 2 == 0:
+        raise HikmaError(usage)
+    body = {"id": args[0]}
+    for flag, value in zip(args[1::2], args[2::2], strict=True):
+        if flag == "--ctx":
+            body["ctx"] = None if value == "auto" else value
+        elif flag == "--thinking":
+            body["thinking"] = value
+        elif flag == "--lora":
+            body["lora"] = "" if value == "none" else os.path.abspath(os.path.expanduser(value))
+        elif flag == "--template":
+            try:
+                body["template"] = "" if value == "none" else Path(value).expanduser().read_text()
+            except OSError as e:
+                raise HikmaError(f"could not read {value}: {e}") from e
+        else:
+            raise HikmaError(usage)
+    return body
 
 
 def dash_post(action, body):
@@ -309,6 +336,8 @@ def main(argv):
             if not args:
                 raise HikmaError("usage: hikma remove-model <id> [--delete-files]")
             print(dash_post("preset-remove", {"id": args[0], "delete_files": "--delete-files" in args}))
+        elif cmd == "model-set":
+            print(dash_post("preset-set", model_set_body(args)))
         elif cmd == "tasks":
             if args[:1] == ["cancel"] and len(args) > 1:
                 print(dash_post("task-cancel", {"id": args[1]}))

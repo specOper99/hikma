@@ -3,6 +3,7 @@
 import importlib.machinery
 import importlib.util
 import os
+import pwd
 from pathlib import Path
 
 import pytest
@@ -22,8 +23,10 @@ def helper(tmp_path, monkeypatch):
     ini.write_text("[*]\nflash-attn = on\n\n[used]\nmodel = %s\n" % (models / "sub/used.gguf"))
     (models / "sub/used.gguf").write_text("x")
     (models / "sub/orphan.gguf").write_text("y")
-    for k, v in {"MODELS": models, "INI": ini, "STAGING": staging, "SPEECH_UNIT": tmp_path / "none"}.items():
+    paths = {"MODELS": models, "INI": ini, "STAGING": staging, "SPEECH_UNIT": tmp_path / "none", "TEMPLATES": tmp_path / "templates"}
+    for k, v in paths.items():
         monkeypatch.setattr(mod, k, v)
+    monkeypatch.setattr(mod, "USER", pwd.getpwuid(os.getuid()).pw_name)  # the tests run without sudo
     return mod
 
 
@@ -67,3 +70,53 @@ def test_install_refuses_symlinks_and_files_outside_staging(helper, tmp_path):
     os.symlink("/etc/passwd", helper.STAGING / "evil.gguf")
     assert refused(helper.install_model, str(helper.STAGING / "evil.gguf"), "dir")
     assert refused(helper.install_model, str(tmp_path / "elsewhere.gguf"), "dir")
+
+
+def test_preset_set_changes_only_the_named_settings(helper):
+    helper.INI.write_text(helper.INI.read_text() + "; my note\nctx-size = 4096\ntemp = 0.7\n\n[other]\nmodel = x\nctx-size = 1\n")
+    helper.preset_set("used", ["ctx-size=32768", "reasoning-budget=1500", f"lora={helper.MODELS / 'sub/orphan.gguf'}"])
+    used = dict(helper.ini_sections(helper.INI.read_text()))["used"]
+    assert used["ctx-size"] == "32768" and used["reasoning-budget"] == "1500" and used["lora"].endswith("orphan.gguf")
+    assert used["temp"] == "0.7" and "; my note" in helper.INI.read_text()  # lines Hikma doesn't manage stay
+    assert dict(helper.ini_sections(helper.INI.read_text()))["other"] == {"model": "x", "ctx-size": "1"}
+    helper.preset_set("used", ["reasoning-budget=", "lora="])  # an empty value takes the setting out
+    used = dict(helper.ini_sections(helper.INI.read_text()))["used"]
+    assert "reasoning-budget" not in used and "lora" not in used and used["ctx-size"] == "32768"
+    assert str(helper.MODELS / "sub/orphan.gguf") not in helper.used_paths()
+
+
+def test_preset_set_refuses(helper):
+    assert refused(helper.preset_set, "missing", ["ctx-size=4096"])
+    assert refused(helper.preset_set, "used", ["model="])  # a preset without a model
+    assert refused(helper.preset_set, "used", ["temp=2"])  # not a setting Hikma may change
+    assert refused(helper.preset_set, "used", ["reasoning-budget=lots"])
+    assert refused(helper.preset_set, "used", ["chat-template-file=/etc/passwd"])
+    assert refused(helper.preset_set, "used", ["lora=/etc/passwd"])
+
+
+def test_a_chat_template_is_installed_checked_and_removed_with_its_preset(helper, tmp_path):
+    staged = helper.STAGING / "t.jinja"
+    staged.write_text("{{ messages[0].content }}")
+    helper.install_template(str(staged), "used")
+    dest = helper.TEMPLATES / "used.jinja"
+    assert dest.read_text() == "{{ messages[0].content }}" and not staged.exists()
+    helper.preset_set("used", [f"chat-template-file={dest}"])
+    assert dict(helper.ini_sections(helper.INI.read_text()))["used"]["chat-template-file"] == str(dest)
+    helper.preset_set("used", ["chat-template-file="])
+    assert not dest.exists() and "chat-template-file" not in helper.INI.read_text()
+
+    (helper.STAGING / "bin.jinja").write_bytes(b"\xff\xfe\x00binary")
+    assert refused(helper.install_template, str(helper.STAGING / "bin.jinja"), "used")
+    (helper.STAGING / "big.jinja").write_text("x" * (helper.TEMPLATE_MAX + 1))
+    assert refused(helper.install_template, str(helper.STAGING / "big.jinja"), "used")
+    os.symlink("/etc/passwd", helper.STAGING / "link.jinja")
+    assert refused(helper.install_template, str(helper.STAGING / "link.jinja"), "used")
+    (tmp_path / "outside.jinja").write_text("x")
+    assert refused(helper.install_template, str(tmp_path / "outside.jinja"), "used")
+    (helper.STAGING / "ok.jinja").write_text("x")
+    assert refused(helper.install_template, str(helper.STAGING / "ok.jinja"), "../evil")
+
+    (helper.STAGING / "again.jinja").write_text("x")
+    helper.install_template(str(helper.STAGING / "again.jinja"), "used")
+    helper.preset_remove("used")
+    assert not dest.exists()

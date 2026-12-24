@@ -138,3 +138,45 @@ def test_a_download_gives_up_when_the_internet_stays_away_or_the_file_is_gone(mo
     assert (
         admin.TASKS["offline"]["detail"].endswith("could not reach Hugging Face: timed out") and not admin.TASKS["offline"]["interrupted"]
     )
+
+
+def test_a_settings_form_becomes_helper_arguments():
+    args, template, said = admin.preset_changes({"ctx": 32768, "thinking": 1500, "lora": "/m/x/x-lora.gguf", "template": "{{ x }}"})
+    assert args == ["ctx-size=32768", "reasoning-budget=1500", "lora=/m/x/x-lora.gguf"] and template == "{{ x }}"
+    assert said == ["context 32768", "thinking limited to 1500 tokens", "LoRA x-lora.gguf", "its own chat template"]
+    # an empty value goes back to the model's own, and a key that is absent is left alone
+    args, template, _said = admin.preset_changes({"ctx": None, "thinking": "default", "lora": "", "template": "  "})
+    assert args == ["ctx-size=", "reasoning-budget=", "lora=", "chat-template-file="] and template is None
+    assert admin.preset_changes({"thinking": "off"})[0] == ["reasoning-budget=0"]
+
+
+@pytest.mark.parametrize("body", [{}, {"ctx": 12}, {"ctx": "big"}, {"thinking": "lots"}, {"thinking": -5}, {"template": "x" * 300000}])
+def test_a_settings_form_with_bad_values_is_refused(body):
+    with pytest.raises(HikmaError):
+        admin.preset_changes(body)
+
+
+def test_changing_a_model_installs_its_template_first_and_needs_the_newer_helper(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(admin, "STAGING", tmp_path / "staging")
+    monkeypatch.setattr(admin, "inventory", lambda fresh=False: {"presets": [{"id": "fanar"}]})
+    monkeypatch.setattr(admin.events, "log_event", lambda *a, **k: None)
+    monkeypatch.setattr(admin, "helper_version", lambda: 3)
+    with pytest.raises(HikmaError, match="older"):
+        admin.preset_set("fanar", {"thinking": "off"})
+    monkeypatch.setattr(admin, "helper_version", lambda: 4)
+
+    def root(*args, **_k):
+        calls.append(args)
+        if args[0] == "install-template":
+            assert (tmp_path / "staging/fanar.template.jinja").read_text() == "{{ bos_token }}"
+            return "/etc/llama/templates/fanar.jinja\n"
+        return "backup: x"
+
+    monkeypatch.setattr(admin, "root", root)
+    msg = admin.preset_set("fanar", {"template": "{{ bos_token }}", "thinking": 2000})
+    assert calls[0][0] == "install-template" and calls[0][2] == "fanar"
+    assert calls[1] == ("preset-set", "fanar", "reasoning-budget=2000", "chat-template-file=/etc/llama/templates/fanar.jinja")
+    assert "Restart the chat server" in msg and not (tmp_path / "staging/fanar.template.jinja").exists()
+    with pytest.raises(HikmaError, match="no chat model"):
+        admin.preset_set("missing", {"thinking": "off"})

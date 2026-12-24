@@ -81,6 +81,7 @@ API_HELP = {
     "GET /api/hf/files?repo=<owner/name>": "model files in a Hugging Face repository (split GGUFs grouped)",
     "GET /api/system": "versions, update state, background tasks, cleanup sizes",
     "GET /api/tasks": "background tasks (downloads, updates) with progress",
+    "GET /api/preset-template?id=": "the chat template a model uses in place of its built-in one (empty if none)",
     "POST /api/download": {
         "repo": "owner/name",
         "files": ["path/in/repo.gguf"],
@@ -92,6 +93,13 @@ API_HELP = {
     "POST /api/task-clear": {},
     "POST /api/preset-add": {"id": "newmodel", "model": "/var/lib/llama/models/x/x.gguf", "mmproj": None, "draft": None, "ctx": 65536},
     "POST /api/preset-remove": {"id": "<model id>", "delete_files": False},
+    "POST /api/preset-set": {
+        "id": "<model id>",
+        "ctx": 65536,
+        "thinking": "default | off | <tokens>",
+        "lora": "/var/lib/llama/models/x/x-lora.gguf or empty",
+        "template": "<chat template text, or empty for the model's own>",
+    },
     "POST /api/chat-files-delete": {"paths": ["/var/lib/llama/models/..."]},
     "POST /api/comfy-model-delete": {"paths": ["/home/.../ComfyUI/models/loras/x.safetensors"]},
     "POST /api/updates-check": {},

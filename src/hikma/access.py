@@ -56,6 +56,7 @@ GET_ROLES = {
     "/api/backups": "admin",
     "/api/webhooks": "admin",
     "/api/tokens": "admin",
+    "/api/preset-template": "admin",
     "/api/logs": "operator",
     "/api/crashes": "operator",
     "/api/container-logs": "operator",

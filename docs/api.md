@@ -20,6 +20,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/hf/files?repo=<owner/name>` | viewer | model files in a Hugging Face repository (split GGUFs grouped) |
 | `/api/system` | viewer | versions, update state, background tasks, cleanup sizes |
 | `/api/tasks` | viewer | background tasks (downloads, updates) with progress |
+| `/api/preset-template?id=` | admin | the chat template a model uses in place of its built-in one (empty if none) |
 | `/api/crashes` | operator | sudden stops: likely cause, last readings and last log lines of each |
 | `/api/planner` | viewer | memory each chat model needs at each context length, and whether it fits |
 | `/api/doctor` | viewer | setup check: what is installed, what is missing and how to fix it |
@@ -69,6 +70,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/task-clear` | admin | none |
 | `/api/preset-add` | admin | `{"id": "newmodel", "model": "/var/lib/llama/models/x/x.gguf", "mmproj": null, "draft": null, "ctx": 65536}` |
 | `/api/preset-remove` | admin | `{"id": "<model id>", "delete_files": false}` |
+| `/api/preset-set` | admin | `{"id": "<model id>", "ctx": 65536, "thinking": "default \| off \| <tokens>", "lora": "/var/lib/llama/models/x/x-lora.gguf or empty", "template": "<chat template text, or empty for the model's own>"}` |
 | `/api/chat-files-delete` | admin | `{"paths": ["/var/lib/llama/models/..."]}` |
 | `/api/comfy-model-delete` | admin | `{"paths": ["/home/.../ComfyUI/models/loras/x.safetensors"]}` |
 | `/api/updates-check` | admin | none |
