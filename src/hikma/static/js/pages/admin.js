@@ -156,6 +156,34 @@ export function ChatPresets({ S, inv, ui, reload }) {
   <//>`;
 }
 
+/* what each chat model is for and how much it is used, with a line of the owner's own words, and what could go */
+export function LibraryPanel({ S, ui }) {
+  const [L, reload] = useJSON("library", [], 60000);
+  if (!L) return null;
+  const admin = S.me?.role === "admin", t = L.tidy;
+  const when = (m) => m.days_ago == null ? "never used" : m.days_ago === 0 ? "used today" : m.days_ago === 1 ? "used yesterday" : `used ${m.days_ago} days ago`;
+  const facts = (m) => [when(m), m.requests_30 ? `${fmtN(m.requests_30)} requests in 30 days` : null,
+    m.speed ? `${m.speed} tok/s` : m.tested ? `${m.tested} tok/s in a test` : null].filter(Boolean).join(" · ");
+  const save = (m, note) => { if (note.trim() !== m.note) ui.act("note:" + m.id, "model-note", { id: m.id, note }).then(reload); };
+  return html`<${Panel} id="m-lib" span=${12} title="Which model for what" icon="list-ordered">
+    <p class="pnote">Your own note for each model, with how recently and how much it is used. Most recently used first.</p>
+    <div class="lib">${L.models.map(m => html`<div class="librow" key=${m.id}>
+      <div class="nm"><b translate="no">${m.name}</b><small>${facts(m)}</small></div>
+      ${admin ? html`<input class="inp" dir="auto" translate="no" maxlength="200" value=${m.note} placeholder="What is it good for?" aria-label=${"Note for " + m.name}
+          onChange=${e => save(m, e.currentTarget.value)} />`
+        : html`<span class="muted" translate="no" dir="auto">${m.note}</span>`}</div>`)}</div>
+    ${(t.stale.length > 0 || t.unused_files.n > 0 || t.staging > 1e9) && html`<div class="side-sub pad">Could be tidied away</div><div class="rows libtidy">
+      ${t.stale.length > 0 && html`<div><div class="nm"><b>${`Models not used for ${t.stale_days} days or more`}</b>
+        <small class="wrap" translate="no">${t.stale.map(x => `${x.name} (${GB(x.frees)})`).join(", ")}</small></div>
+        <span class="num">${GB(t.stale.reduce((a, x) => a + x.frees, 0))}</span></div>`}
+      ${t.unused_files.n > 0 && html`<div><div class="nm"><b>Files that no model uses</b><small class="wrap">${`${t.unused_files.n} in Files on disk, under Unused.`}</small></div>
+        <span class="num">${GB(t.unused_files.bytes)}</span></div>`}
+      ${t.staging > 1e9 && html`<div><div class="nm"><b>Downloads that were never installed</b>
+        <small class="wrap">Unfinished or leftover files in the staging folder. Clean them up on the System page when no download is running.</small></div>
+        <span class="num">${GB(t.staging)}</span></div>`}</div>`}
+  <//>`;
+}
+
 export function Files({ inv, ui, reload }) {
   const [only, setOnly] = useState(false), [open, setOpen] = useState(null);
   const unused = inv.chat_files.filter(f => !f.used_by.length);
@@ -257,6 +285,7 @@ export function ModelsPage({ S, ui }) {
     <${GetModels} S=${S} inv=${inv} ui=${ui} />
     <${Panel} id="m-tasks" span=${12} title="Downloads" icon="hourglass" acts=${(S.tasks || []).some(t => t.status !== "running") && html`<button class="btn sm ghost" onClick=${() => ui.act("task-clear", "task-clear", {})}>Clear finished</button>`}>
       <div class="padded"><${TaskList} tasks=${S.tasks} ui=${ui} kinds=${["download"]} /></div><//>
+    <${LibraryPanel} S=${S} ui=${ui} />
     <${PlannerPanel} S=${S} />
     <${Files} inv=${inv} ui=${ui} reload=${reload} />
   </div>`;

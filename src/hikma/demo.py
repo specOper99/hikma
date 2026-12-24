@@ -104,6 +104,7 @@ class World:
         self.notify_on = True
         self.jobs: list[dict] = []  # queued by Create: {id, tpl, start, secs}
         self.extra_events: list[dict] = []
+        self.notes: dict[str, str] = {}
         self.lock = threading.Lock()
 
     # ---------- pieces ----------
@@ -596,6 +597,42 @@ class World:
                 }
             )
         return out
+
+    def library(self) -> dict:
+        notes = [
+            "everyday questions, sees pictures",
+            "long documents in Arabic",
+            "writing and reviewing code",
+            "reading scans and receipts",
+        ]
+        rows = [
+            {
+                "id": m["id"],
+                "name": m["name"],
+                "quant": m["quant"],
+                "size": m["size"],
+                "ctx": str(m["ctx"]),
+                "can": m["extras"],
+                "note": self.notes.get(m["id"], notes[i]),
+                "last_day": None,
+                "days_ago": [0, 2, 9, 41][i],
+                "requests": [900, 240, 96, 12][i],
+                "requests_30": [400, 110, 31, 0][i],
+                "speed": m["speed"],
+                "tested": None,
+                "status": "loaded" if m["id"] == self.loaded else "unloaded",
+            }
+            for i, m in enumerate(MODELS)
+        ]
+        return {
+            "models": rows,
+            "tidy": {
+                "stale": [{"id": "qalam", "name": "Qalam-OCR-4B", "frees": 6_400_000_000, "days_ago": 41}],
+                "stale_days": 30,
+                "unused_files": {"n": 1, "bytes": 74_000_000},
+                "staging": 3_100_000_000,
+            },
+        }
 
     def create_fit(self, tid: str | None) -> dict:
         t = next((x for x in TEMPLATES if x[0] == tid), None)
@@ -1148,6 +1185,7 @@ class World:
             "/api/planner": self.planner,
             "/api/fit": self.fit,
             "/api/tasks": self.tasks,
+            "/api/library": self.library,
             "/api/log-search": lambda: self.log_search(p),
             "/api/hf/files": lambda: {
                 "repo": p.get("repo"),
@@ -1236,6 +1274,11 @@ class World:
                     self.jobs.append({"id": f"demo{len(self.jobs)}{int(self.now() * 10) % 100000}", "tpl": tpl, "start": start, "secs": 30})
             self.say("action", f"Queued {count} {TEMPLATES[tpl][2]} job{'s' if count > 1 else ''} from template {TEMPLATES[tpl][1]}")
             return f"Queued {count} job{'s' if count > 1 else ''}"
+        if name == "model-note":
+            if not self.model(b.get("id")):
+                raise ValueError("no such model")
+            self.notes[b["id"]] = " ".join(str(b.get("note", "")).split())[:200]
+            return "Saved"
         if name in ("comfy-cancel", "comfy-clear"):
             with self.lock:
                 self.jobs = [] if name == "comfy-clear" else self.jobs[1:]

@@ -468,6 +468,13 @@ dialog::backdrop { background: rgba(5,5,6,.55); backdrop-filter: blur(2px); }
 .table .num { font: 13px var(--num); text-align: end; white-space: nowrap; }
 .table .end { display: flex; gap: 4px; justify-content: flex-end; }
 .table.files .tr { grid-template-columns: minmax(0, 1fr) 80px minmax(0, 220px) 40px; }
+.lib { display: grid; margin: 0 var(--pad) var(--pad); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.librow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 16px; align-items: center; padding: 8px 14px; }
+.librow + .librow { border-top: 1px solid var(--line); }
+.librow .nm { display: grid; min-width: 0; } .librow .nm b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.librow .nm small { color: var(--muted); font-size: 12.5px; } .librow .inp { width: 100%; min-height: 32px; }
+.libtidy .num { font: 13px var(--num); white-space: nowrap; }
+@media (max-width: 700px) { .librow { grid-template-columns: 1fr; } }
 .table.files .used { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .table.results .tr { grid-template-columns: minmax(0, 1fr) 90px 60px 16px; cursor: pointer; }
 .table.results .tr:hover, .table.pickt .tr:hover, .fh:hover { background: var(--panel2); }

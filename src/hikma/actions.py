@@ -7,6 +7,7 @@ from . import (
     comfy,
     doctor,
     health,
+    library,
     llm,
     modes,
     notify,
@@ -39,10 +40,19 @@ ACTIONS = {
 }
 
 ACTIONS.update(
-    {**admin.ACTIONS, **ops.ACTIONS, **health.ACTIONS, **studio.ACTIONS, **access.ACTIONS, **webhooks.ACTIONS, **recovery.ACTIONS}
+    {
+        **admin.ACTIONS,
+        **ops.ACTIONS,
+        **health.ACTIONS,
+        **studio.ACTIONS,
+        **access.ACTIONS,
+        **webhooks.ACTIONS,
+        **recovery.ACTIONS,
+        **library.ACTIONS,
+    }
 )
 GET_ROUTES = {"/api/planner": lambda p: llm.planner()}
-for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox):
+for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library):
     GET_ROUTES.update(_m.GET)
 
 
@@ -77,6 +87,8 @@ API_HELP = {
     "POST /api/jobs-rerun": {"ids": ["<optional: only these cut-off jobs>"], "_": "queue jobs a sudden stop cut off"},
     "POST /api/jobs-dismiss": {},
     "GET /api/inventory": "chat model presets, every model file and who uses it, ComfyUI model folders, disk space",
+    "GET /api/library": "per chat model: your note, last use, requests, speed; and what could be tidied away",
+    "POST /api/model-note": {"id": "<model id>", "note": "what this model is good for (empty removes it)"},
     "GET /api/hf/search?q=<text>&kind=gguf|all": "search Hugging Face",
     "GET /api/hf/files?repo=<owner/name>": "model files in a Hugging Face repository (split GGUFs grouped)",
     "GET /api/system": "versions, update state, background tasks, cleanup sizes",

@@ -16,6 +16,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/output?f=<path>` | viewer | a file from ~/Pictures/AI |
 | `/api/fit` | viewer | for each chat model: estimated memory need and whether loading it now leaves enough free |
 | `/api/inventory` | viewer | chat model presets, every model file and who uses it, ComfyUI model folders, disk space |
+| `/api/library` | viewer | per chat model: your note, last use, requests, speed; and what could be tidied away |
 | `/api/hf/search?q=<text>&kind=gguf\|all` | admin | search Hugging Face |
 | `/api/hf/files?repo=<owner/name>` | admin | model files in a Hugging Face repository (split GGUFs grouped) |
 | `/api/system` | viewer | versions, update state, background tasks, cleanup sizes |
@@ -67,6 +68,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/settings` | admin | `{"default_model": "qwen4", "recovery": {"restore": true, "rerun": false, "_": "after a sudden stop: load the same model, start cut-off jobs"}, "ups_minutes": 3}` |
 | `/api/jobs-rerun` | operator | `{"ids": ["<optional: only these cut-off jobs>"], "_": "queue jobs a sudden stop cut off"}` |
 | `/api/jobs-dismiss` | operator | none |
+| `/api/model-note` | admin | `{"id": "<model id>", "note": "what this model is good for (empty removes it)"}` |
 | `/api/download` | admin | `{"repo": "owner/name", "files": ["path/in/repo.gguf"], "target": "chat \| comfy:<folder>", "folder": "<subfolder for chat models>", "preset": {"id": "newmodel", "ctx": 65536}}` |
 | `/api/task-cancel` | operator | `{"id": "<task id>"}` |
 | `/api/task-clear` | admin | none |
