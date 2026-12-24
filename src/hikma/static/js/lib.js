@@ -141,6 +141,9 @@ export const PAGES = [["overview", "Overview", "layout-dashboard", "Use"], ["cha
   ["logs", "Logs", "scroll-text", "Watch"], ["activity", "Activity", "history", "Watch"]];
 
 /* services turned off in the config are not in the status; hide what depends on them */
+const hh = (h) => String(h).padStart(2, "0") + ":00";
+/* a sentence for before long work, when the power often goes at this hour of the day (null otherwise) */
+export const riskText = (S) => S.power_risk ? `The power went ${S.power_risk.n} times around this hour of the day (${hh(S.power_risk.from)} to ${hh(S.power_risk.to)}) in the last 30 days.` : null;
 export const hasService = (S, name) => (S.services || []).some(v => v.name === name);
 export const pagesFor = (S) => PAGES.filter(p => p[0] !== "create" || hasService(S, "comfyui"));
 export const modesFor = (S) => MODES.filter(m => m[0] !== "video" || hasService(S, "comfyui"));

@@ -1,7 +1,7 @@
 /* Hikma dashboard · pages/admin.js */
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, Panel, Seg, useJSON } from "../components.js";
-import { GB, I, ago, api, fmtN, liveModel, mname, now } from "../lib.js";
+import { GB, I, ago, api, fmtN, liveModel, mname, now, riskText } from "../lib.js";
 import { Services } from "../overview.js";
 import { AlertRulesPanel, SessionsPanel } from "./ops.js";
 import { PlannerPanel, SetupPanel, VersionRow } from "./setup.js";
@@ -208,7 +208,7 @@ export function GetModels({ S, inv, ui }) {
   const start = async () => {
     const body = { repo: repo.repo, files: chosen.flatMap(g => g.files.map(f => f.path)), target };
     if (target === "chat" && hasMain && asId) body.preset = { id: asId, ctx: +ctx || null };
-    await ui.act("download", "download", body, { title: `Download ${GB(total)}?`, text: `${chosen.map(g => g.name).join(", ")} from ${repo.repo}${target === "chat" ? body.preset ? `, added to the chat models as "${asId}"` : ", into the chat model folder" : ` into ComfyUI's ${target.slice(6)} folder`}. Every file is checked against its published checksum.`, yes: "Download" });
+    await ui.act("download", "download", body, { title: `Download ${GB(total)}?`, text: `${chosen.map(g => g.name).join(", ")} from ${repo.repo}${target === "chat" ? body.preset ? `, added to the chat models as "${asId}"` : ", into the chat model folder" : ` into ComfyUI's ${target.slice(6)} folder`}. Every file is checked against its published checksum.${riskText(S) ? " " + riskText(S) + " A download that is cut off continues afterwards." : ""}`, yes: "Download" });
     setPick(new Set());
   };
   return html`<${Panel} id="m-get" span=${12} title="Get models from Hugging Face" icon="download">

@@ -22,6 +22,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/tasks` | viewer | background tasks (downloads, updates) with progress |
 | `/api/preset-template?id=` | admin | the chat template a model uses in place of its built-in one (empty if none) |
 | `/api/crashes` | operator | sudden stops: likely cause, last readings and last log lines of each |
+| `/api/power-calendar` | operator | power cuts in the last 30 days: per hour of the day, weekday and day, and how long the power stayed off |
 | `/api/planner` | viewer | memory each chat model needs at each context length, and whether it fits |
 | `/api/doctor` | viewer | setup check: what is installed, what is missing and how to fix it |
 | `/api/release` | viewer | this version and the newest one on GitHub (checked at most once a day) |

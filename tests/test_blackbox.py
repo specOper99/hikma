@@ -1,6 +1,7 @@
 """Sudden stops: reading the kernel's reset reason, naming a cause, and keeping the evidence."""
 
 import json
+import time
 
 import pytest
 
@@ -142,3 +143,36 @@ def test_the_ups_state_is_recorded():
     m = {"ram": {"total": GIB, "used": 0}}
     assert bb.reading(m, {"ups": {"status": "battery"}}, "", 5)["ups"] == "battery"
     assert "ups" not in bb.reading(m, {"ups": None}, "", 5)
+
+
+def at(day, hour, minute=0):
+    """Local time on a day of December 2026, as a timestamp."""
+    return time.mktime((2026, 12, day, hour, minute, 0, 0, 0, -1))
+
+
+def test_the_calendar_counts_power_cuts_by_hour_weekday_and_day():
+    stops = [
+        {"ended": at(20, 2, 10), "off": 20, "cause": "power"},
+        {"ended": at(21, 3, 5), "off": 70, "cause": "power"},
+        {"ended": at(22, 2, 40), "off": 30, "cause": "cut"},
+        {"ended": at(22, 14, 0), "off": 600, "cause": "power"},
+        {"ended": at(22, 15, 0), "off": 5, "cause": "heat"},  # not the mains
+        {"ended": at(1, 2, 0) - 40 * 86400, "off": 9, "cause": "power"},  # older than the window
+    ]
+    cal = bb.calendar(stops, at(23, 2, 30))
+    assert cal["total"] == 4 and cal["last7"] == 4 and cal["last"] == at(22, 14, 0)
+    assert cal["hours"][2] == 2 and cal["hours"][3] == 1 and cal["hours"][14] == 1 and sum(cal["hours"]) == 4
+    assert sum(cal["weekdays"]) == 4 and cal["weekdays"][1] == 2  # 22 December 2026 is a Tuesday
+    assert len(cal["by_day"]) == 30 and cal["by_day"][-1] == {"day": "2026-12-23", "n": 0}
+    assert cal["by_day"][-2] == {"day": "2026-12-22", "n": 2}
+    assert cal["off_median"] == 50 and cal["off_longest"] == 600
+    assert cal["risk"] == {"n": 3, "from": 1, "to": 4}  # it is 02:30, and three cuts fell between 01:00 and 04:00
+
+
+def test_an_hour_is_risky_only_with_several_cuts_around_it():
+    hours = [0] * 24
+    hours[23], hours[0] = 2, 1
+    assert bb.risk(hours, 0) == {"n": 3, "from": 23, "to": 2}  # the window wraps around midnight
+    assert bb.risk(hours, 12) is None and bb.risk([0] * 24, 3) is None
+    empty = bb.calendar([], at(23, 2, 30))
+    assert empty["total"] == 0 and empty["off_median"] is None and empty["risk"] is None and empty["last"] is None

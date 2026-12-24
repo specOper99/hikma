@@ -1,7 +1,7 @@
 /* Hikma dashboard · pages/power.js: battery backup, and what happens after a sudden stop */
 import { html } from "../preact.js";
-import { Panel, Toggle, bar } from "../components.js";
-import { I } from "../lib.js";
+import { Panel, Stat, Toggle, bar, useJSON } from "../components.js";
+import { dur, I, loc } from "../lib.js";
 
 const UPS_WORD = { online: ["ok", "on mains power"], battery: ["warn", "on battery"], low: ["bad", "battery almost empty"] };
 const SHUT = [[0, "Never"], [2, "2 min left"], [3, "3 min left"], [5, "5 min left"], [10, "10 min left"]];
@@ -18,6 +18,30 @@ export function CutOff({ S, ui }) {
     <button class="btn sm ghost" disabled=${ui.busy.has("jobs-dismiss")} onClick=${() => ui.act("jobs-dismiss", "jobs-dismiss", {})}>Dismiss</button></div></div>`;
 }
 
+/* when the power went in the last 30 days: per hour of the day and per day */
+function CutCalendar() {
+  const [C] = useJSON("power-calendar", [], 0);
+  if (!C || !C.total) return null;
+  const top = Math.max(...C.hours), nowH = new Date().getHours();
+  const hour = (h) => String(h).padStart(2, "0") + ":00";
+  const cuts = (n) => n === 1 ? "1 cut" : `${n} cuts`;
+  const dayName = (d) => new Date(d + "T12:00:00").toLocaleDateString(loc(), { weekday: "short", day: "numeric", month: "short" });
+  return html`<div class="pc">
+    <div class="pc-stats"><${Stat} k=${`Cuts in ${C.days} days`} v=${C.total} sub=${`${C.last7} in the last 7 days`} />
+      ${C.off_median != null && html`<${Stat} k="Usually off for" v=${dur(Math.round(C.off_median))} sub=${`longest ${dur(Math.round(C.off_longest))}`} />`}</div>
+    <figure class="pc-fig"><figcaption>By hour of the day</figcaption>
+      <div class="pc-bars" role="img" aria-label=${`Power cuts by hour of the day. Most: ${cuts(top)} at ${hour(C.hours.indexOf(top))}.`}>
+        ${C.hours.map((n, h) => html`<span key=${h} class=${h === nowH ? "now" : ""} title=${`${hour(h)} to ${hour((h + 1) % 24)}: ${n ? cuts(n) : "no cuts"}`}>
+          ${n > 0 && html`<b class="num">${n}</b>`}<i style=${{ height: (n / top * 100) + "%" }}></i></span>`)}</div>
+      <div class="pc-axis" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></figure>
+    <figure class="pc-fig"><figcaption>By day</figcaption>
+      <div class="pc-days" role="img" aria-label=${`Power cuts per day in the last ${C.days} days`}>
+        ${C.by_day.map(d => html`<span key=${d.day} data-n=${Math.min(d.n, 4)} title=${`${dayName(d.day)}: ${d.n ? cuts(d.n) : "no cuts"}`}></span>`)}</div>
+      <div class="pc-axis" aria-hidden="true"><span>${dayName(C.by_day[0].day)}</span><span>${dayName(C.by_day[C.by_day.length - 1].day)}</span></div></figure>
+    ${C.risk && html`<p class="pc-risk warn-t"><${I} n="triangle-alert" />${`The power went ${C.risk.n} times around this hour of the day (${hour(C.risk.from)} to ${hour(C.risk.to)}) in the last 30 days.`} Long jobs and big downloads are safer at another time.</p>`}
+  </div>`;
+}
+
 export function PowerPanel({ S, ui }) {
   const u = S.ups, r = S.settings.recovery || {}, locked = S.me?.role !== "admin" || ui.busy.has("settings");
   const set = (body) => ui.act("settings", "settings", body);
@@ -25,6 +49,7 @@ export function PowerPanel({ S, ui }) {
   const facts = u && [u.name, u.charge != null ? `${Math.round(u.charge)}% charged` : null,
     u.runtime != null ? `about ${Math.max(1, Math.round(u.runtime / 60))} min on battery` : null, u.watts != null ? `${u.watts} W load` : null].filter(Boolean);
   return html`<${Panel} id="h-power" span=${12} title="Power cuts" icon="plug" acts=${u && html`<span class=${"tag " + cls}>${word}</span>`}>
+    ${["operator", "admin"].includes(S.me?.role) && html`<${CutCalendar} />`}
     <div class="rows">
       <div><div class="nm"><b>Battery backup (UPS)</b>${u ? html`<small class="wrap" translate="no">${facts.join(" · ")}</small>`
         : html`<small class="wrap">None found. With a UPS connected through NUT or apcupsd, Hikma shows its battery, tells your phone when the power goes out, and shuts down before the battery is empty.</small>`}</div>

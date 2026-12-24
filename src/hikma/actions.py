@@ -106,6 +106,7 @@ API_HELP = {
     "POST /api/updates-install": {},
     "POST /api/reboot": {"confirm": "restart"},
     "GET /api/crashes": "sudden stops: likely cause, last readings and last log lines of each",
+    "GET /api/power-calendar": "power cuts in the last 30 days: per hour of the day, weekday and day, and how long the power stayed off",
     "GET /api/planner": "memory each chat model needs at each context length, and whether it fits",
     "GET /api/doctor": "setup check: what is installed, what is missing and how to fix it",
     "GET /api/release": "this version and the newest one on GitHub (checked at most once a day)",

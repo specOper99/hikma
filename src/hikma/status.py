@@ -115,6 +115,9 @@ def status(full=True):
             "ups_minutes": settings.ups_minutes(),
         }
         s["interrupted"] = recovery.pending()
+        from . import blackbox  # imported here: the black box imports this module
+
+        s["power_risk"] = None if s["ups"] else blackbox.risk_now()  # a UPS rides through a cut
         s["tasks"] = admin.tasks_public()
     return s
 

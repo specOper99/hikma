@@ -376,6 +376,14 @@ def main(argv):
                 if x:
                     print(f"    last reading: GPU {x['gpu']}% {x['gpu_c']}°C {x['watts']} W, {x['free_gib']} GiB free")
             print(c["pattern"] or ("No sudden stops." if not c["reports"] else ""))
+            cal = blackbox.power_calendar()
+            if cal["total"]:
+                busy = sorted(range(24), key=lambda h: -cal["hours"][h])[:3]
+                when = ", ".join(f"{h:02d}:00 ({cal['hours'][h]})" for h in sorted(busy) if cal["hours"][h])
+                off = f"; the power usually stayed off for about {int(cal['off_median'])} s" if cal["off_median"] is not None else ""
+                print(
+                    f"Power cuts in the last {cal['days']} days: {cal['total']} ({cal['last7']} in the last 7). Most often at {when}{off}."
+                )
         elif cmd == "cut-off":
             if args and args[0] in ("run", "dismiss"):
                 print(dash_post("jobs-rerun" if args[0] == "run" else "jobs-dismiss", {}))

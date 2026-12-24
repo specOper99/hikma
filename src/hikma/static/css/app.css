@@ -503,6 +503,25 @@ dialog .field { margin-top: 14px; } dialog .field .inp { width: 100%; }
 .confirm.ms-wide { width: 560px; }
 .ms-note { margin-top: 14px; }
 .memwarn { margin: 0 var(--pad) 12px; }
+/* power-cut calendar */
+.pc { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) minmax(0, 2fr); gap: 16px 24px; padding: 4px var(--pad) 16px; align-items: end; }
+.pc-stats { display: grid; gap: 8px; align-self: stretch; align-content: start; }
+.pc-fig { margin: 0; min-width: 0; } .pc-fig figcaption { color: var(--muted); font: 600 12px var(--head); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+.pc-bars { display: flex; align-items: flex-end; gap: 2px; height: 84px; border-bottom: 1px solid var(--line2); }
+.pc-bars span { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; min-width: 0; }
+.pc-bars i { width: 100%; max-width: 14px; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 0; }
+.pc-bars b { font-size: 11px; font-weight: 500; color: var(--muted); line-height: 1; }
+.pc-bars span.now { box-shadow: inset 0 -3px 0 var(--line2); }
+.pc-bars span:hover i, .pc-days span:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
+.pc-days { display: flex; gap: 2px; height: 22px; }
+.pc-days span { flex: 1; border-radius: 3px; background: var(--inset); border: 1px solid var(--line); }
+.pc-days span[data-n="1"] { background: color-mix(in oklab, var(--accent) 35%, var(--panel)); border-color: transparent; }
+.pc-days span[data-n="2"] { background: color-mix(in oklab, var(--accent) 58%, var(--panel)); border-color: transparent; }
+.pc-days span[data-n="3"] { background: color-mix(in oklab, var(--accent) 80%, var(--panel)); border-color: transparent; }
+.pc-days span[data-n="4"] { background: var(--accent); border-color: transparent; }
+.pc-axis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--faint); font: 11px var(--mono); direction: ltr; }
+.pc-risk { grid-column: 1 / -1; margin: 0; display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+@media (max-width: 900px) { .pc { grid-template-columns: 1fr; } .pc-stats { grid-template-columns: 1fr 1fr; } }
 .ms-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .ms-num { display: flex; align-items: center; gap: 6px; } dialog .field .ms-num .inp { width: 110px; }
 .ms-area { min-height: 160px; padding: 8px 10px; font: 12px/1.5 var(--mono); resize: vertical; direction: ltr; text-align: left; white-space: pre; }

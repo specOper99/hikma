@@ -2,7 +2,7 @@
 import { tr } from "../i18n.js";
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, Panel, Seg, Stat, bar, useJSON } from "../components.js";
-import { ago, api, cap, dur, GB, go, I, KIND_ICON, liveModel, loc, lsGet, lsSet, mname, modeConfirm, now, takeGoto } from "../lib.js";
+import { ago, api, cap, dur, GB, go, I, KIND_ICON, liveModel, loc, lsGet, lsSet, mname, modeConfirm, riskText, now, takeGoto } from "../lib.js";
 
 /* ---------------- studio pages: chat, create, gallery, stats ---------------- */
 /* message text: paragraphs and ``` code blocks, no HTML injection */
@@ -183,6 +183,7 @@ export function CreatePage({ S, ui }) {
       <p class="pnote">${[t.models.join(", "), t.loras.length ? "LoRA: " + t.loras.join(", ") : null, t.source ? "from " + t.source : null].filter(Boolean).join(" · ")}</p>
       ${tight && html`<div class="alert warn memwarn"><${I} n="triangle-alert" /><span>${fit.text}</span>
         ${liveModel(S) && html`<button class="btn sm" onClick=${() => ui.act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"))}>Video mode</button>`}</div>`}
+      ${t.kind === "video" && riskText(S) && html`<p class="pnote warn-t">${riskText(S)} A long job may be cut off.</p>`}
       <div class="createform">
         ${main && html`<label class="field"><span>${main.label}</span><textarea class="inp ta big" rows="5" value=${val(main.key, main.value)} onInput=${e => setV({ ...v, [main.key]: e.currentTarget.value })}></textarea></label>`}
         ${f.images.map(x => html`<${ImageField} key=${x.key} f=${x} ui=${ui} up=${up} value=${v[x.key]} onChange=${n => setV(o => ({ ...o, [x.key]: n }))} />`)}

@@ -391,4 +391,86 @@ def crashes(fresh: bool = False) -> dict:
     return _cache["v"]
 
 
-GET = {"/api/crashes": lambda p: crashes()}
+# ---------- when the power goes ----------
+
+POWER = ("power", "cut")  # causes that mean the mains went, not the computer
+RISK_AT = 3  # this many cuts around one hour of the day make it a risky hour
+
+
+def all_stops() -> list[dict]:
+    """Every sudden stop Hikma knows of: those still in the system log, and the reports saved before the log expired."""
+    seen = {r["id"]: {"ended": r["ended"], "off": r.get("off"), "cause": r["verdict"]["cause"]} for r in crashes()["reports"]}
+    for f in (folder() / "reports").glob("*.json"):
+        if f.stem in seen:
+            continue
+        try:
+            r = json.loads(f.read_text())
+            cause = verdict(r.get("reasons") or [], r.get("can_tell", True), r.get("last"))["cause"]
+            seen[f.stem] = {"ended": r["ended"], "off": r.get("off"), "cause": cause}
+        except (OSError, ValueError, KeyError):
+            continue
+    return sorted(seen.values(), key=lambda s: s["ended"])
+
+
+def risk(hours: list[int], hour: int) -> dict | None:
+    """Cuts in the three hours around this hour of the day; None while that is too few to call it a pattern."""
+    n = hours[(hour - 1) % 24] + hours[hour] + hours[(hour + 1) % 24]
+    return {"n": n, "from": (hour - 1) % 24, "to": (hour + 2) % 24} if n >= RISK_AT else None
+
+
+def calendar(stops: list[dict], now: float, days: int = 30) -> dict:
+    """When the power went in the last `days` days: per hour of the day, per weekday and per day, and how long it stayed off."""
+    cuts = [s for s in stops if s.get("cause") in POWER and now - days * 86400 <= s["ended"] <= now]
+    hours, weekdays, per_day = [0] * 24, [0] * 7, {}
+    for s in cuts:
+        lt = time.localtime(s["ended"])
+        hours[lt.tm_hour] += 1
+        weekdays[lt.tm_wday] += 1
+        day = time.strftime("%Y-%m-%d", lt)
+        per_day[day] = per_day.get(day, 0) + 1
+    by_day = []
+    for back in range(days - 1, -1, -1):
+        day = time.strftime("%Y-%m-%d", time.localtime(now - back * 86400))
+        by_day.append({"day": day, "n": per_day.get(day, 0)})
+    offs = sorted(s["off"] for s in cuts if s.get("off") is not None and s["off"] >= 0)
+    return {
+        "days": days,
+        "total": len(cuts),
+        "last7": sum(1 for s in cuts if s["ended"] >= now - 7 * 86400),
+        "last": max((s["ended"] for s in cuts), default=None),
+        "hours": hours,
+        "weekdays": weekdays,
+        "by_day": by_day,
+        "off_median": statistics.median(offs) if offs else None,
+        "off_longest": offs[-1] if offs else None,
+        "risk": risk(hours, time.localtime(now).tm_hour),
+    }
+
+
+_cal: dict = {"t": 0.0, "v": None}
+
+
+def power_calendar(fresh: bool = False) -> dict:
+    if fresh or _cal["v"] is None or time.time() - _cal["t"] > 600:
+        _cal.update(t=time.time(), v=calendar(all_stops(), time.time()))
+    return _cal["v"]
+
+
+def risk_now() -> dict | None:
+    """For a warning before long work: is this an hour of the day in which the power often goes? Never slow: it
+    only answers from a calendar that is already worked out."""
+    if time.time() - _cal["t"] > 600 and not _cal.get("busy"):
+        _cal["busy"] = True
+
+        def work():
+            try:
+                power_calendar(fresh=True)
+            finally:
+                _cal["busy"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+    v = _cal["v"]
+    return risk(v["hours"], time.localtime().tm_hour) if v else None
+
+
+GET = {"/api/crashes": lambda p: crashes(), "/api/power-calendar": lambda p: power_calendar()}

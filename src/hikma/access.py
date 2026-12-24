@@ -59,6 +59,7 @@ GET_ROLES = {
     "/api/preset-template": "admin",
     "/api/logs": "operator",
     "/api/crashes": "operator",
+    "/api/power-calendar": "operator",
     "/api/container-logs": "operator",
     "/api/log-search": "operator",
 }
