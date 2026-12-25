@@ -192,7 +192,7 @@ def file_path(spec, f: dict) -> Path:
         raise HikmaError(f"{label}: choose a file")
     if spec.get("upload"):
         uid = str(spec["upload"])
-        found = sorted(UPLOADS.glob(f"{uid}-*")) if re.fullmatch(r"[0-9a-f]{12}", uid) else []
+        found = sorted(f for f in (UPLOADS / uid).glob("*") if f.is_file()) if re.fullmatch(r"[0-9a-f]{12}", uid) else []
         if not found:
             raise HikmaError(f"{label}: that upload is no longer here; send the file again")
         path = found[0]
@@ -228,7 +228,7 @@ def build(tool: dict, values: dict) -> tuple[list[str], dict]:
         if s is None:
             continue
         if f["kind"] == "file":  # the file's own name, without the folder or the upload's number
-            shown[f["name"]] = Path(s).name.split("-", 1)[-1] if Path(s).parent == UPLOADS else Path(s).name
+            shown[f["name"]] = Path(s).name
         else:
             shown[f["name"]] = s[:300]
         flag = f.get("flag")
@@ -261,7 +261,7 @@ def upload(stream, length: int, name: str, source: str = "hikma") -> dict:
     if shutil.disk_usage(UPLOADS).free < length + 2 * 2**30:
         raise HikmaError("not enough free disk space for this file")
     uid = uuid.uuid4().hex[:12]
-    path, part = UPLOADS / f"{uid}-{name}", UPLOADS / f".{uid}.part"
+    path, part = UPLOADS / uid / name, UPLOADS / f".{uid}.part"  # a folder of its own, so the tool sees the file's own name
     left = length
     try:
         with open(part, "wb") as f:
@@ -273,6 +273,7 @@ def upload(stream, length: int, name: str, source: str = "hikma") -> dict:
                 left -= len(chunk)
         if left:
             raise HikmaError("the upload was cut short; send the file again")
+        path.parent.mkdir(mode=0o700)
         part.replace(path)
     finally:
         part.unlink(missing_ok=True)
@@ -288,7 +289,7 @@ def prune_uploads(now: float | None = None) -> int:
     for f in UPLOADS.glob("*") if UPLOADS.is_dir() else []:
         try:
             if now - f.stat().st_mtime > UPLOAD_DAYS * 86400 and not any(str(f) in a for a in used):
-                f.unlink()
+                shutil.rmtree(f) if f.is_dir() else f.unlink()
                 n += 1
         except OSError:
             pass

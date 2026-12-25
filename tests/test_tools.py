@@ -204,8 +204,9 @@ def test_files_come_from_an_upload_or_the_outputs_folder_only(box):
 def test_upload_then_use(box):
     got = tools.upload(io.BytesIO(b"RIFF" * 1000), 4000, "../../My recording (1).wav")
     assert got["name"] == "My recording (1).wav" and got["size"] == 4000
-    saved = list(tools.UPLOADS.glob("*.wav"))
-    assert len(saved) == 1 and saved[0].read_bytes() == b"RIFF" * 1000 and saved[0].parent == tools.UPLOADS
+    saved = list(tools.UPLOADS.glob("*/*.wav"))
+    assert len(saved) == 1 and saved[0].read_bytes() == b"RIFF" * 1000 and saved[0].parent.parent == tools.UPLOADS
+    assert saved[0].name == "My recording (1).wav"  # the tool sees the file under its own name
     argv, shown = tools.build(tools.TOOLS["film"], {"idea": "x", "source": {"upload": got["upload"]}})
     assert f"--file={saved[0]}" in argv and shown["source"] == "My recording (1).wav"
 
@@ -229,10 +230,10 @@ def test_bad_uploads_leave_nothing_behind(box, data, length, name, why):
 def test_old_uploads_are_removed_but_not_one_in_use(box):
     a = tools.upload(io.BytesIO(b"a"), 1, "old.wav")
     b = tools.upload(io.BytesIO(b"b"), 1, "used.wav")
-    used = next(tools.UPLOADS.glob(f"{b['upload']}-*"))
+    used = next((tools.UPLOADS / b["upload"]).iterdir())
     tools.RUNS["r"] = {"id": "r", "status": "running", "argv": ["x", f"--file={used}"]}
     assert tools.prune_uploads(now=time.time() + 20 * 86400) == 1
-    assert used.exists() and not list(tools.UPLOADS.glob(f"{a['upload']}-*"))
+    assert used.exists() and not (tools.UPLOADS / a["upload"]).exists()
 
 
 # ---------- a run ----------
