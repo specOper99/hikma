@@ -178,7 +178,7 @@ export function ScheduleEditor({ S, spec, item, onSave, onCancel }) {
     <div class="erow"><div class="field"><span>On</span><div class="days">${spec.days.map((d, i) => html`<button type="button" class="day" aria-pressed=${String(it.days.includes(i))} onClick=${() => day(i)}>${d}</button>`)}
       <button type="button" class="btn sm ghost" onClick=${() => setIt({ ...it, days: [0, 1, 2, 3, 4, 5, 6] })}>Every day</button>
       <button type="button" class="btn sm ghost" onClick=${() => setIt({ ...it, days: [0, 1, 2, 3, 4] })}>Weekdays</button></div></div></div>
-    <div class="erow"><label class="chk"><input type="checkbox" checked=${it.when_idle} onChange=${() => setIt({ ...it, when_idle: !it.when_idle })} />Skip it if a video job or chat request is running</label>
+    <div class="erow"><label class="chk"><input type="checkbox" checked=${it.when_idle} onChange=${() => setIt({ ...it, when_idle: !it.when_idle })} />Skip it if a job, a tool or a chat request is running</label>
       <span class="grow"></span><button class="btn ghost" onClick=${onCancel}>Cancel</button><button class="btn primary" onClick=${() => onSave(it)}>Save</button></div>
     ${it.action === "reboot" && html`<p class="pnote nopad warn-t">The computer restarts at this time. It is still refused while a job, download or update runs.</p>`}
   </div>`;

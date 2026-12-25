@@ -298,6 +298,8 @@ dialog::backdrop { background: rgba(5,5,6,.55); backdrop-filter: blur(2px); }
 .confirm .body { padding: 20px var(--pad) 8px; }
 .confirm h3 { margin: 0 0 6px; font: 600 18px var(--head); }
 .confirm p { margin: 0; color: var(--muted); }
+.confirm p + p { margin-top: 8px; }
+.confirm .foot { flex-wrap: wrap; }
 .confirm .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 16px var(--pad) var(--pad); }
 .logs { width: 1000px; height: min(720px, 86vh); }
 .logs[open] { display: flex; flex-direction: column; }
@@ -508,6 +510,12 @@ dialog::backdrop { background: rgba(5,5,6,.55); backdrop-filter: blur(2px); }
 .task + .task { border-top: 1px solid var(--line); }
 .task .t1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .task .t1 b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task .t1 .num, .task .t1 .muted { flex: none; white-space: nowrap; }
+@media (max-width: 600px) {
+  .task .t1.wraps { flex-wrap: wrap; row-gap: 4px; }
+  .task .t1.wraps b { flex: 1 1 calc(100% - 30px); }  /* the name gets a line of its own; what can be done with the run sits under it */
+  .chip { white-space: normal; border-radius: var(--r-sm); }  /* a long remark wraps instead of being cut off */
+}
 .task .i.ok { color: var(--ok); } .task .i.bad { color: var(--bad); } .task .i.warn { color: var(--warn); }
 .task.running .t1 > .i { color: var(--accent); animation: spin 1.2s linear infinite; }
 .task small { font-size: 12px; overflow-wrap: anywhere; }

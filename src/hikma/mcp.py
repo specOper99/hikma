@@ -235,10 +235,15 @@ TOOLS: dict[str, dict] = {
         STOPS,
     ),
     "mode": tool(
-        lambda a: act("mode", {"mode": a.get("mode")}, a),
-        "Switch the server: chat (chat model loaded, ComfyUI's memory freed), video (chat model unloaded), on, off. "
-        "It unloads models other people may be using: check status first, and ask the user when unsure.",
-        {"mode": {"type": "string", "enum": ["chat", "video", "on", "off"]}, "over": OVER},
+        lambda a: act("mode", {"mode": a.get("mode"), **({"unload": True} if a.get("unload") else {})}, a),
+        "Switch the server: chat (chat model loaded, ComfyUI's memory freed), video (ComfyUI ready; the chat model is unloaded "
+        "only when the largest video job measured here would not fit beside it, or with unload), on, off. "
+        "It can unload a model other people are using: check status first, and ask the user when unsure.",
+        {
+            "mode": {"type": "string", "enum": ["chat", "video", "on", "off"]},
+            "unload": {"type": "boolean", "description": "video only: unload the chat model even when video jobs fit beside it"},
+            "over": OVER,
+        },
         ("mode",),
         STOPS,
     ),

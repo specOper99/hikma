@@ -77,7 +77,7 @@ function Run({ r, ui, reload, onLog }) {
   const act = (name, confirm) => ui.act("tool:" + r.id, name, { id: r.id }, confirm).then(reload);
   const open = (x) => ["image", "video"].includes(x.type) ? ui.setMedia({ path: x.rel, name: x.name, size: x.size || 0, mtime: x.mtime || now(), type: x.type }) : window.open("/api/output?f=" + encodeURIComponent(x.rel), "_blank", "noopener");
   return html`<div class=${"task " + r.status}>
-    <div class="t1"><svg class=${"i " + tone} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + icon} /></svg>
+    <div class="t1 wraps"><svg class=${"i " + tone} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + icon} /></svg>
       <b translate="no">${r.label}</b><span class="grow"></span>
       ${live && r.progress != null && html`<span class="num">${r.progress}%</span>`}
       ${!live && !waits && r.ended && html`<span class="muted sm">${ago(r.ended)}</span>`}
@@ -224,7 +224,7 @@ export function ToolsPage({ S, ui }) {
         <span class="muted sm">Each tool works on what the one before it made. Choose the next tool above and fill in its form.</span><span class="grow"></span>
         <button class="btn sm ghost" onClick=${() => setChain([])}><${I} n="x" />Start over</button></div>`}
       ${t.detail && html`<p class="pnote" translate="no" dir="auto">${t.detail}</p>`}
-      ${usualText(t.usual) && html`<p class="pnote">${usualText(t.usual)}${t.usual.wh ? ` · ${t.usual.wh < 1000 ? Math.round(t.usual.wh) + " Wh" : (t.usual.wh / 1000).toFixed(2) + " kWh"}` : ""}</p>`}
+      ${usualText(t.usual) && html`<p class="pnote">${usualText(t.usual)}${t.usual.wh >= 0.5 ? ` · ${t.usual.wh < 1000 ? Math.round(t.usual.wh) + " Wh" : (t.usual.wh / 1000).toFixed(2) + " kWh"}` : ""}</p>`}
       ${t.gpu && riskText(S) && html`<p class="pnote warn-t">${riskText(S)} ${t.resume ? "If the power goes, this tool carries on by itself afterwards." : "A long run may be cut off."}</p>`}
       ${t.gpu && S.gpu?.claim && html`<p class="pnote warn-t">The GPU is booked by <span translate="no">${S.gpu.claim.by}</span> until ${clock(S.gpu.claim.until)}. A tool added to the queue starts when the booking ends.</p>`}
       <div class="createform">

@@ -51,7 +51,7 @@ def alerts(s):
                 "level": "warn",
                 "key": "job-and-chat",
                 "text": f"A ComfyUI job is running while chat model {llm.model_label(live[0])} is loaded. "
-                "If memory runs short, one of them can crash. Video mode unloads the chat model.",
+                "If memory runs short, one of them can crash. Unloading the chat model frees its memory.",
                 "action": "video",
             }
         )

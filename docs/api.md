@@ -14,6 +14,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/history?range=3600` | viewer | GPU memory, load, temperatures, power; range 900-21600 s (at most 360 points) |
 | `/api/logs?name=<service>&n=100` | operator | recent log lines |
 | `/api/output?f=<path>` | viewer | a file from ~/Pictures/AI |
+| `/api/mode-plan` | viewer | what Video mode would do with the loaded chat model now (keep it or unload it), and why |
 | `/api/fit` | viewer | for each chat model: estimated memory need and whether loading it now leaves enough free |
 | `/api/inventory` | viewer | chat model presets, every model file and who uses it, ComfyUI model folders, disk space |
 | `/api/library` | viewer | per chat model: your note, last use, requests, speed; and what could be tidied away |
@@ -60,7 +61,8 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 
 | Route | Role | Body |
 |---|---|---|
-| `/api/mode` | operator | `{"mode": "chat\|video\|on\|off"}` |
+| `/api/mode` | operator | `{"mode": "chat\|video\|on\|off", "unload": "optional, video: unload the chat model even when the largest video job measured here fits beside it"}` |
+| `/api/job-fit` | operator | `{"graph": "a ComfyUI job in API format; answers whether it fits in memory now, from past runs of the same nodes and models"}` |
 | `/api/service` | operator | `{"name": "chat\|speech\|comfyui\|openwebui\|comfy-idle\|all", "action": "start\|stop\|restart"}` |
 | `/api/boot` | admin | `{"name": "comfyui\|comfy-idle\|openwebui", "on": true}` |
 | `/api/model` | operator | `{"model": "<id from status.models>", "action": "load\|unload", "force": "optional; load even if the memory check says it does not fit"}` |

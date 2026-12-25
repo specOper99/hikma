@@ -104,28 +104,41 @@ def finished(job_id: str, signature: str | None, ok: bool, took: int | None) -> 
 
 
 def need(signature: str | None) -> dict | None:
-    """The largest peak among the remembered runs of a workflow, or None if it never ran here."""
+    """The largest peak among the remembered runs of a workflow, or None if it never ran here.
+
+    A workflow that has not run under this output name takes the largest peak of the same nodes and models under
+    any name (`like`): a tool names every job's output differently, and its tenth film needs what its first did."""
     runs = _data().get(signature or "")
-    return {"peak": max(r["peak"] for r in runs), "runs": len(runs)} if runs else None
+    if runs:
+        return {"peak": max(r["peak"] for r in runs), "runs": len(runs)}
+    family = (signature or "").rpartition("|")[0]
+    if not family.strip("|"):
+        return None
+    like = [r for sig, rs in _data().items() if sig.rpartition("|")[0] == family for r in rs]
+    return {"peak": max(r["peak"] for r in like), "runs": len(like), "like": True} if like else None
+
+
+def room(peak: int, pid: int | None, available: int | None = None, held: int | None = None) -> dict:
+    """What would be left if ComfyUI grew to `peak` now. It often still holds the models of its last job, so
+    only what it would have to add counts against the free memory."""
+    available = system.meminfo().get("MemAvailable", 0) if available is None else available
+    held = footprint(pid) if held is None else held
+    extra = max(0, peak - held)
+    return {
+        "fits": available - extra >= RESERVE,
+        "peak": peak,
+        "available": available,
+        "held": held,
+        "extra": extra,
+        "left": available - extra,
+    }
 
 
 def fit(signature: str | None, pid: int | None, available: int | None = None, held: int | None = None) -> dict:
     """Would another job of this workflow fit now? ComfyUI often still holds the models from the last
     job, so only what it would have to add counts against the free memory."""
     n = need(signature)
-    available = system.meminfo().get("MemAvailable", 0) if available is None else available
-    held = footprint(pid) if held is None else held
     if not n:
-        return {"known": False, "fits": True, "available": available, "held": held}
-    extra = max(0, n["peak"] - held)
-    left = available - extra
-    return {
-        "known": True,
-        "fits": left >= RESERVE,
-        "peak": n["peak"],
-        "runs": n["runs"],
-        "available": available,
-        "held": held,
-        "extra": extra,
-        "left": left,
-    }
+        available = system.meminfo().get("MemAvailable", 0) if available is None else available
+        return {"known": False, "fits": True, "available": available, "held": footprint(pid) if held is None else held}
+    return {"known": True, "runs": n["runs"], "like": bool(n.get("like")), **room(n["peak"], pid, available, held)}

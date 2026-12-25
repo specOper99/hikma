@@ -730,6 +730,9 @@ def _busy():
         return "a ComfyUI job is running"
     if s.get("chat_jobs"):
         return "a chat request is running"
+    live = (s.get("tools") or {}).get("running") or []
+    if live:
+        return f"{live[0].get('label') or 'a tool'} is running"
     return booking.standing()
 
 

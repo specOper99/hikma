@@ -291,7 +291,7 @@ export function CreatePage({ S, ui }) {
     <div class="pagehead"><h1>Create</h1><p class="muted">Make images and videos from your saved workflows, from any device.</p></div>
     ${!up && html`<div class="alert warn" data-span="12"><${I} n="triangle-alert" /><span>ComfyUI is stopped, so new jobs can't start.</span>
       <button class="btn sm" onClick=${() => ui.act("svc:comfyui", "service", { name: "comfyui", action: "start" })}>Start ComfyUI</button>
-      <button class="btn sm" onClick=${() => ui.act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"))}>Video mode</button></div>`}
+      <button class="btn sm" onClick=${ui.videoMode}>Video mode</button></div>`}
     <div class="tplrow" data-span="12" role="tablist" aria-label="Templates">${Tp.map(x => html`<button role="tab" aria-selected=${String(x.id === t?.id)} class="tpl" key=${x.id} onClick=${() => setSel(x.id)}>
       <${I} n=${KIND_ICON[x.kind] || "image"} /><span><b>${x.name}</b><small>${x.models[0] || ""}</small></span>${x.favorite && html`<${I} n="star" />`}</button>`)}</div>
     ${t && html`<section class="panel" data-span="12">
@@ -301,7 +301,7 @@ export function CreatePage({ S, ui }) {
         <button class="btn sm icon ghost danger" title="Delete template" aria-label="Delete template" onClick=${() => tplAct({ delete: true }, { title: "Delete this template?", text: t.name + ". Your images and videos are not touched.", yes: "Delete", danger: true })}><${I} n="trash-2" /></button></div></div>
       <p class="pnote">${[t.models.join(", "), t.loras.length ? "LoRA: " + t.loras.join(", ") : null, t.source ? "from " + t.source : null].filter(Boolean).join(" · ")}</p>
       ${tight && html`<div class="alert warn memwarn"><${I} n="triangle-alert" /><span>${fit.text}</span>
-        ${liveModel(S) && html`<button class="btn sm" onClick=${() => ui.act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"))}>Video mode</button>`}</div>`}
+        ${liveModel(S) && html`<button class="btn sm" onClick=${() => ui.act("mode", "mode", { mode: "video", unload: true }, modeConfirm(S, "video"))}>Unload the chat model</button>`}</div>`}
       ${t.kind === "video" && riskText(S) && html`<p class="pnote warn-t">${riskText(S)} A long job may be cut off.</p>`}
       <div class="createform">
         ${main && html`<label class="field"><span>${main.label}</span><textarea class="inp ta big" rows="5" value=${val(main.key, main.value)} onInput=${e => setV({ ...v, [main.key]: e.currentTarget.value })}></textarea></label>`}

@@ -84,7 +84,11 @@ export function App() {
   }, [S]);
 
   const act = useCallback(async (key, path, body, confirmSpec) => {
-    if (confirmSpec && !(await new Promise(res => setAsk({ ...confirmSpec, res })))) return;
+    if (confirmSpec) {
+      const go = await new Promise(res => setAsk({ ...confirmSpec, res }));
+      if (!go) return;
+      if (go === "alt") body = { ...(body || {}), ...confirmSpec.alt.body };  // the dialog's second button: the same action, done the other way
+    }
     setBusy(b => new Set(b).add(key));
     try {
       let d = await api(path, body || {});
@@ -108,7 +112,15 @@ export function App() {
     setBusy(b => { const n = new Set(b); n.delete(key); return n; });
     refresh();
   }, []);
-  const ui = { act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), toast, setPref, setMedia, setPalette, setSheet, setReview, openLogs: setLogs,
+  /* Video mode keeps the chat model when video jobs fit beside it: say which it will be, and offer the other */
+  const videoMode = async () => {
+    const p = await api("mode-plan").catch(() => null);
+    if (!p || !p.model) return act("mode", "mode", { mode: "video" });
+    return act("mode", "mode", { mode: "video" }, p.unload
+      ? { title: "Switch to Video mode?", text: p.text, more: "The next chat message loads a model again (about 30 s).", yes: "Switch" }
+      : { title: "Switch to Video mode?", text: p.text, yes: "Keep it loaded", alt: { label: "Unload anyway", body: { unload: true } } });
+  };
+  const ui = { videoMode, act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), toast, setPref, setMedia, setPalette, setSheet, setReview, openLogs: setLogs,
     togglePin: (id) => setPref({ pins: prefsRef.current.pins.includes(id) ? prefsRef.current.pins.filter(x => x !== id) : [...prefsRef.current.pins, id] }),
     toggleScheme: () => setPref({ scheme: document.documentElement.dataset.scheme === "dark" ? "light" : "dark" }) };
 
@@ -147,7 +159,7 @@ export function App() {
       ${(S.alerts || []).length > 0 && html`<div class="alerts" aria-live="polite">${S.alerts.map(a => html`<div class="alert ${a.level}" key=${a.key || a.text}>
         <${I} n="triangle-alert" /><span>${a.text}</span>
         ${a.key && html`<button class="btn sm ghost" title="No phone alerts for this for 4 hours" onClick=${() => act("mute", "mute", { key: a.key, hours: 4 })}><${I} n="bell-off" />Mute 4 h</button>`}
-        ${a.action === "video" && html`<button class="btn sm" onClick=${() => act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"))}>Video mode</button>`}
+        ${a.action === "video" && html`<button class="btn sm" onClick=${() => act("mode", "mode", { mode: "video", unload: true }, modeConfirm(S, "video"))}>Unload the chat model</button>`}
         ${a.service && html`<button class="btn sm" onClick=${() => setLogs(a.service)}>Logs</button>`}</div>`)}</div>`}
       <${CutOff} S=${S} ui=${ui} />
       ${S.demo && html`<div class="alerts"><div class="alert" role="note"><${I} n="info" /><span>${S.static ? "This is the demo in your browser: the machine, its models and its jobs are made up, and buttons only answer with a message."

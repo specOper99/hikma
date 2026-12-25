@@ -32,7 +32,7 @@ export function Console({ S, ui, span }) {
       <div class="lbl"><span>Mode</span></div>
       <div class="modes" role="group" aria-label="Mode">
         ${modesFor(S).map(([id, label, icon, desc]) => html`<button class="mode" aria-pressed=${String(S.mode === id)} disabled=${ui.busy.has("mode")}
-            aria-label=${`${label} mode: ${desc}`} onClick=${() => ui.act("mode", "mode", { mode: id }, modeConfirm(S, id))}>
+            aria-label=${`${label} mode: ${desc}`} onClick=${() => id === "video" ? ui.videoMode() : ui.act("mode", "mode", { mode: id }, modeConfirm(S, id))}>
           <span class="led"></span><b><${I} n=${icon} />${label}</b><small>${desc}</small></button>`)}
       </div>
       <div class="power"><span>Power</span>
@@ -325,7 +325,7 @@ export function Network({ S, ui, span }) {
     <div class="rows">${(S.devices || []).map(d => html`<div key=${d.name}>
       <span class="led ${d.online ? "ok" : ""}"></span><${I} n=${OS_ICON[d.os] || "monitor"} />
       <div class="nm"><b>${d.name}</b><small>${d.os}</small></div>
-      <span class="tag ${d.online ? "ok" : ""}">${d.online ? "online" : d.last_seen && !d.last_seen.startsWith("0001") ? "seen " + ago(Date.parse(d.last_seen) / 1000) : "offline"}</span></div>`)}</div>
+      <span class="tag ${d.online ? "ok" : ""}">${d.online ? "online" : Date.parse(d.last_seen) > 0 ? "seen " + ago(Date.parse(d.last_seen) / 1000) : "offline"}</span></div>`)}</div>
   <//>`;
 }
 

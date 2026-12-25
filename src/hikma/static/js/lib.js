@@ -109,7 +109,7 @@ export function svcState(v) {
 }
 export const MODES = [
   ["chat", "Chat", "message-square", "Chat, speech & Open WebUI; video memory freed"],
-  ["video", "Video", "film", "ComfyUI gets the memory; chat model unloaded"],
+  ["video", "Video", "film", "ComfyUI ready; chat model unloaded only if needed"],
   ["on", "All on", "power", "Start every AI service"],
   ["off", "All off", "circle-stop", "Stop everything, free all AI memory"],
 ];
@@ -117,7 +117,7 @@ export const mname = (x) => (x && (x.name || x.id)) || "";
 export const liveModel = (S) => (S.models || []).find(x => ["loaded", "loading", "sleeping"].includes(x.status));
 export function modeConfirm(S, m) {
   const live = liveModel(S);
-  if (m === "video" && live) return { title: "Switch to Video mode?", text: `This unloads ${mname(live)} so ComfyUI gets the memory. The next chat message reloads a model (about 30 s).`, yes: "Switch" };
+  if (m === "video" && live) return { title: "Switch to Video mode?", text: `This unloads ${mname(live)} so ComfyUI gets the memory. The next chat message reloads a model (about 30 s).`, yes: "Unload" };
   if (m === "off") return { title: "Stop all AI services?", text: "Chat, speech, ComfyUI and Open WebUI stop and free their memory. Phone alerts and this dashboard stay on.", yes: "Stop all", danger: true };
   if (m === "chat" && S.comfy.running) return { title: "Switch to Chat mode?", text: "A ComfyUI job is running; its memory stays in use until it finishes, and a chat model loads next to it.", yes: "Switch" };
   return null;

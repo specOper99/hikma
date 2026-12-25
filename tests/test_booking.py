@@ -197,3 +197,25 @@ def test_a_booking_shows_at_once_also_when_the_status_is_a_few_seconds_old(gpu, 
     assert now.view(old)["gpu"]["claim"]["by"] == "a session"
     booking.gpu_release({"id": c["id"]}, "a session")
     assert actions.GET_ROUTES["/api/gpu"]({})["claim"] is None and actions.GET_ROUTES["/api/gpu"]({})["free"]
+
+
+def test_a_restart_of_the_computer_and_a_scheduled_action_wait_for_a_booking_and_a_running_tool(gpu, monkeypatch):
+    from hikma import admin, status
+
+    s = {"comfy": {}, "chat_jobs": [], "tools": {"running": [{"label": "Make a film"}]}}
+    done = []
+    monkeypatch.setattr(status, "cached_status", lambda: s)
+    monkeypatch.setattr(admin.comfy, "comfy", lambda: {})
+    monkeypatch.setattr(admin, "TASKS", {})
+    monkeypatch.setattr(admin, "root", lambda *a: done.append(a))
+    assert ops._busy() == "Make a film is running"  # a scheduled mode change does not take the chat model from a tool
+    with pytest.raises(HikmaError, match="Make a film is running; wait for it"):
+        admin.reboot({"confirm": "restart"}, "me")
+    s["tools"] = {"running": []}
+    assert ops._busy() is None
+    booking.gpu_claim({"minutes": 30, "why": "a long job", "as": "someone"}, "someone")
+    with pytest.raises(booking.Booked, match="booked by someone"):
+        admin.reboot({"confirm": "restart"}, "me")
+    assert ops._busy().startswith("the GPU is booked by someone") and not done
+    booking.gpu_release({"as": "someone"}, "someone")
+    assert admin.reboot({"confirm": "restart"}, "me").startswith("Restarting now") and done == [("reboot",)]

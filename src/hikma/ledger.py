@@ -118,6 +118,13 @@ def usual(kind: str, name: str) -> dict | None:
     }
 
 
+def largest(what: str) -> dict | None:
+    """The finished ComfyUI job of this kind ("image", "video") that held the most memory."""
+    rows = [r for r in _rows() if r.get("kind") == "comfy" and r.get("what") == what and r.get("ok") and r.get("peak")]
+    top = max(rows, key=lambda r: r["peak"], default=None)
+    return top and {"peak": top["peak"], "name": top.get("label") or "a tool's job"}
+
+
 def view(p: dict | None = None) -> dict:
     """The newest rows first. The ComfyUI jobs a tool queued are its steps: left out unless asked for."""
     p = p or {}

@@ -34,6 +34,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **`hikma mcp`**: the dashboard as tools for AI assistants (Model Context Protocol). See [docs/mcp.md](docs/mcp.md).
 
 ### Changed
+- **Video mode unloads the chat model only when it has to.** It keeps the model loaded when the largest video job
+  measured on this machine fits beside it with the usual 12 GiB to spare, says which it will be and why before it
+  switches, and offers the other choice (`hikma mode video --unload`, `{"mode": "video", "unload": true}`). Where
+  nothing has been measured yet it unloads as before. `GET /api/mode-plan` is the decision, with its figures.
+- A job's memory need is also learned from past runs of the same nodes and models under another output name, so a
+  tool that names every job's output differently is checked against what its earlier jobs needed.
+  `POST /api/job-fit {graph}` answers for a job a tool is about to queue itself.
 - Stopping or restarting the chat server or ComfyUI, switching modes, loading and unloading models, freeing
   ComfyUI's memory and queuing jobs now ask the booking first. Scripts that call these while somebody else has
   booked the GPU get a refusal that says who has it and until when.

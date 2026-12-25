@@ -18,7 +18,7 @@ from http.client import HTTPConnection  # not `import http.client`: util.http be
 from pathlib import Path
 
 from . import booking, comfy, events, jobmem, ledger, llm, preview, settings, status
-from .config import CHAT_UNIT, COMFY, DATA, LLAMA, OUTPUT_TYPES, OUTPUTS
+from .config import CHAT_UNIT, COMFY, DATA, LIVE_MODEL, LLAMA, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, http, run
 
 
@@ -684,8 +684,46 @@ def memory_refusal(fits: dict) -> str:
     short = f"That is {gib(-fits['left'])} short." if fits["left"] < 0 else f"That would leave only {gib(fits['left'])}."
     return (
         f"Not enough free memory: this template used up to {gib(fits['peak'])} before, ComfyUI holds {gib(fits['held'])} now and "
-        f"{gib(fits['available'])} is free. {short} Switch to Video mode to unload the chat model, or queue it anyway."
+        f"{gib(fits['available'])} is free. {short} Unload the chat model to make room, or queue it anyway."
     )
+
+
+def video_need():
+    """The most memory a video job has held here: among the video templates that have run, and the finished jobs."""
+    found = [ledger.largest("video")]
+    for t in templates():
+        if t.get("kind", comfy.describe_graph(t["graph"])["kind"]) == "video":
+            n = jobmem.need(_signature(t["graph"]))
+            found.append(n and {"peak": n["peak"], "name": t["name"]})
+    return max((f for f in found if f), key=lambda f: f["peak"], default=None)
+
+
+def video_plan():
+    """What switching to Video mode would do with the loaded chat model: it stays when the largest video job
+    measured here fits beside it, and goes when that would not fit or when nothing has been measured yet."""
+    live = [m for m in llm.models() or [] if m["status"] in LIVE_MODEL]
+    if not live:
+        return {"model": None, "unload": False, "text": "No chat model is loaded."}
+    gib = lambda n: f"{n / 2**30:.0f} GiB"
+    label, need = llm.model_label(live[0]["id"]), video_need()
+    out = {"model": live[0]["id"], "label": label, "need": need and need["peak"], "name": need and need["name"]}
+    if not need:
+        return {**out, "unload": True, "text": f"No video job has been measured here yet, so {label} makes room to be safe."}
+    r = jobmem.room(need["peak"], comfy.comfy_pid())
+    out.update(available=r["available"], left=r["left"], unload=not r["fits"])
+    seen = f"the largest video job measured here, {need['name']}, needed {gib(need['peak'])}"
+    if r["fits"]:
+        return {**out, "text": f"{label} can stay loaded: {seen} and {gib(r['available'])} is free beside it."}
+    return {**out, "text": f"{label} has to make room: {seen} and only {gib(r['available'])} is free beside it."}
+
+
+def job_fit(body, source="hikma"):
+    """Whether this ComfyUI job would fit in memory now, from past runs of the same nodes and models (for tools
+    that queue their own jobs and want to know whether the chat model can stay loaded)."""
+    graph = body.get("graph")
+    if not isinstance(graph, dict) or not graph:
+        raise HikmaError("give the job as ComfyUI's API-format graph")
+    return jobmem.fit(_signature(graph), comfy.comfy_pid())
 
 
 def create_fit(template_id):
@@ -942,6 +980,7 @@ ACTIONS = {
     "held-cancel": lambda b, src: held_cancel(b, src),
     "comfy-upload": lambda b, src: comfy_upload(b, src),
     "energy-price": lambda b, src: energy_price(b, src),
+    "job-fit": lambda b, src: job_fit(b, src),
 }
 
 
@@ -950,6 +989,7 @@ GET = {
     "/api/media-info": lambda p: media_info(p.get("f", "")),
     "/api/templates": lambda p: templates_view(),
     "/api/create-fit": lambda p: create_fit(p.get("template")),
+    "/api/mode-plan": lambda p: video_plan(),
     "/api/held": lambda p: held_view(),
     "/api/stats": lambda p: stats(p),
     "/api/speedtests": lambda p: _jload(DATA / "speedtests.json", [])[::-1],

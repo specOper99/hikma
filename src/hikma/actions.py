@@ -36,7 +36,7 @@ ACTIONS = {
     "share": lambda b, src: tailscale.share_action(b["name"], bool(b["on"]), source=src),
     "ssh": lambda b, src: tailscale.ssh_action(bool(b["on"]), src),
     "power": lambda b, src: system.set_power(b["profile"]),
-    "mode": lambda b, src: modes.mode(b["mode"], src),
+    "mode": lambda b, src: modes.mode(b["mode"], src, bool(b.get("unload"))),
     "notify": lambda b, src: notify.notify_set(b, src),
     "notify-test": lambda b, src: notify.notify_test(src),
     "comfy-cancel": lambda b, src: comfy.comfy_cancel(str(b.get("id", "current")), src),
@@ -70,7 +70,14 @@ API_HELP = {
     "GET /api/history?range=3600": "GPU memory, load, temperatures, power; range 900-21600 s (at most 360 points)",
     "GET /api/logs?name=<service>&n=100": "recent log lines",
     "GET /api/output?f=<path>": "a file from ~/Pictures/AI",
-    "POST /api/mode": {"mode": "chat|video|on|off"},
+    "POST /api/mode": {
+        "mode": "chat|video|on|off",
+        "unload": "optional, video: unload the chat model even when the largest video job measured here fits beside it",
+    },
+    "GET /api/mode-plan": "what Video mode would do with the loaded chat model now (keep it or unload it), and why",
+    "POST /api/job-fit": {
+        "graph": "a ComfyUI job in API format; answers whether it fits in memory now, from past runs of the same nodes and models"
+    },
     "POST /api/service": {"name": "chat|speech|comfyui|openwebui|comfy-idle|all", "action": "start|stop|restart"},
     "POST /api/boot": {"name": "comfyui|comfy-idle|openwebui", "on": True},
     "POST /api/model": {

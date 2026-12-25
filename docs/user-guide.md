@@ -10,8 +10,13 @@ What each page is for, and how to do the common things. Press `?` in the dashboa
 | Mode | What happens |
 |---|---|
 | Chat | starts chat, speech and Open WebUI, loads your default model, frees ComfyUI's memory |
-| Video | starts ComfyUI and unloads the chat model, so images and video get the memory |
+| Video | starts ComfyUI; the chat model is unloaded only if the largest video job measured here would not fit beside it |
 | All on / All off | starts or stops every AI service |
+
+Video mode says what it will do before it does it: "can stay loaded" with the figures, or "has to make room". On a
+machine where nothing has been measured yet it unloads, to be safe. **Unload anyway** (`hikma mode video --unload`)
+is there for a job larger than any before: a job's need is learned from past runs of the same workflow, not from its
+size or length.
 
 "Now running" shows chat on the left and images and video on the right, with progress, a Stop button and the queue.
 The sliders icon in the header changes the look, the spacing, the charts and which panels you see.
@@ -33,7 +38,7 @@ at a time, so the other model is loaded in place of the current one, which takes
 **Memory check for Create.** GPU memory is ordinary system memory on these machines, so a job that needs more than
 is free can freeze the computer. While a ComfyUI job runs, Hikma notes the most memory ComfyUI held, and keeps that
 peak for the workflow. Before you queue another job of that workflow, Create compares the peak with what is free now.
-If it will not fit, it says by how much, offers Video mode (which unloads the chat model), and asks before queuing
+If it will not fit, it says by how much, offers to unload the chat model, and asks before queuing
 anyway. A workflow that has never run here is not checked.
 
 **Later.** *Later* on Create keeps the request and queues it when the clock next shows the time you choose, also
@@ -72,7 +77,7 @@ next to its original, or an edit next to the picture it started from.
   Changes apply when the chat server restarts.
 - After adding or removing a model, press **Apply changes** to restart the chat server.
 
-**Schedule.** Switch modes at night, check for updates, back up settings. By default an action is skipped while a job
+**Schedule.** Switch modes at night, check for updates, back up settings. By default an action is skipped while a job, a tool
 or chat is running.
 
 **System.** Updates, restart, clean-up, alert thresholds, who is connected, access roles and API tokens, and the setup

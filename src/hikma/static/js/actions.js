@@ -7,7 +7,7 @@ export function buildActions(S, ui) {
   const add = (a) => A.push(a);
   for (const [id, label, icon, desc] of modesFor(S))
     add({ id: "mode:" + id, group: "Modes", icon, title: `${label} mode`, hint: desc, on: S.mode === id,
-          run: () => ui.act("mode", "mode", { mode: id }, modeConfirm(S, id)) });
+          run: () => id === "video" ? ui.videoMode() : ui.act("mode", "mode", { mode: id }, modeConfirm(S, id)) });
   for (const x of S.models || []) {
     const loaded = x.status !== "unloaded";
     const other = liveModel(S);

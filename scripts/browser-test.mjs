@@ -197,6 +197,14 @@ async function pressTheButtons() {
   await until(`document.querySelector("main .ph .tog input").checked`, "live preview turned on");
   await evaluate(`document.querySelector("main .ph .tog input").click()`);
 
+  /* Video mode says what it will do with the chat model before it does it */
+  await evaluate(`location.hash = "#overview"`);
+  await until(`document.querySelectorAll("main button.mode").length > 1`, "the mode buttons");
+  await evaluate(`document.querySelectorAll("main button.mode")[1].click()`);
+  await until(`(document.querySelector(".confirm")?.innerText || "").includes("the largest video job measured here")`, "what Video mode would do with the chat model");
+  await evaluate(`document.querySelector(".confirm .cancel").click()`);
+  await until(`!document.querySelector(".confirm")`, "the Video mode question closed");
+
   /* the Gallery: two pictures, one over the other */
   await evaluate(`location.hash = "#gallery"`);
   await until(`document.querySelectorAll("main .cards > *").length > 2`, "the Gallery's cards");

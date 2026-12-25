@@ -145,6 +145,8 @@ class World:
     def mode(self) -> str:
         if {"chat", "comfyui"} <= self.off:
             return "off"
+        if self.loaded and "comfyui" not in self.off and getattr(self, "chosen", None) == "video":
+            return "video"  # chosen, and the chat model stayed because video jobs fit beside it
         return "chat" if self.loaded else "video"
 
     def job(self) -> dict | None:
@@ -442,7 +444,13 @@ class World:
             "devices": [
                 {"name": "laptop", "os": "macOS", "online": True, "ips": ["100.64.0.2"], "last_seen": ""},
                 {"name": "phone", "os": "android", "online": True, "ips": ["100.64.0.3"], "last_seen": ""},
-                {"name": "desktop", "os": "windows", "online": False, "ips": ["100.64.0.4"], "last_seen": "2 days ago"},
+                {
+                    "name": "desktop",
+                    "os": "windows",
+                    "online": False,
+                    "ips": ["100.64.0.4"],
+                    "last_seen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.now() - 2 * 86400)),
+                },
             ],
             "outputs": self.outputs(),
             "storage": [
@@ -667,6 +675,34 @@ class World:
             },
         }
 
+    def mode_plan(self) -> dict:
+        m = self.model(self.loaded) if "chat" not in self.off else None
+        if not m:
+            return {"model": None, "unload": False, "text": "No chat model is loaded."}
+        t = max((x for x in TEMPLATES if x[2] == "video"), key=lambda x: x[6])
+        ram = self.machine()["ram"]
+        available = ram["total"] - ram["used"]
+        held = 0 if "comfyui" in self.off else int(2.5 * GIB)
+        left = available - max(0, t[6] - held)
+        gib = lambda n: f"{n / GIB:.0f} GiB"
+        seen = f"the largest video job measured here, {t[1]}, needed {gib(t[6])}"
+        fits = left >= 12 * GIB
+        text = (
+            f"{m['name']} can stay loaded: {seen} and {gib(available)} is free beside it."
+            if fits
+            else f"{m['name']} has to make room: {seen} and only {gib(available)} is free beside it."
+        )
+        return {
+            "model": m["id"],
+            "label": m["name"],
+            "need": t[6],
+            "name": t[1],
+            "available": available,
+            "left": left,
+            "unload": not fits,
+            "text": text,
+        }
+
     def create_fit(self, tid: str | None) -> dict:
         t = next((x for x in TEMPLATES if x[0] == tid), None)
         if not t:
@@ -683,7 +719,7 @@ class World:
             None
             if fits
             else f"Not enough free memory: this template used up to {gib(t[6])} before, ComfyUI holds {gib(held)} now and {gib(available)} is "
-            f"free. {short} Switch to Video mode to unload the chat model, or queue it anyway."
+            f"free. {short} Unload the chat model to make room, or queue it anyway."
         )
         return {
             "known": True,
@@ -1205,6 +1241,7 @@ class World:
             "/api/inventory": self.inventory,
             "/api/templates": self.templates,
             "/api/create-fit": lambda: self.create_fit(p.get("template")),
+            "/api/mode-plan": self.mode_plan,
             "/api/gallery": lambda: self.gallery(int(p.get("limit", 60))),
             "/api/media-info": lambda: next((g for g in self.gallery(60)["items"] if g["rel"] == p.get("f")), {}),
             "/api/checks": self.checks,
@@ -1431,13 +1468,17 @@ class World:
     def post(self, name: str, b: dict) -> str:
         """Carry out an action on the invented machine. Most only say that the demo changes nothing."""
         if name == "mode":
-            mode = b.get("mode")
+            mode = self.chosen = b.get("mode")
             if mode == "chat":
                 self.off -= {"chat"}
                 self.loaded = self.default_model
             elif mode == "video":
-                self.loaded = None
+                plan = self.mode_plan()
                 self.off -= {"comfyui"}
+                if plan["model"] and not plan["unload"] and not b.get("unload"):
+                    self.say("mode", f"Switched to video mode: {plan['label']} stays loaded, video jobs fit beside it")
+                    return plan["text"]
+                self.loaded = None
             elif mode == "on":
                 self.off.clear()
                 self.loaded = self.loaded or self.default_model

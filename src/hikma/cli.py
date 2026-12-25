@@ -3,7 +3,8 @@
   hikma status [--json]                 everything at a glance, with alerts
   hikma mode chat|video|on|off          one-click setups:
                                           chat  = chat, speech, Open WebUI on; default model loaded; ComfyUI memory freed
-                                          video = ComfyUI on; chat model unloaded so video gets the memory
+                                          video = ComfyUI on; the chat model is unloaded only when the largest video job
+                                                  measured here would not fit beside it (--unload: always)
                                           on    = start everything        off = stop everything (frees all AI memory)
   hikma start|stop|restart <service>    chat, speech, comfyui, openwebui, comfy-idle, or all
   hikma boot <service> on|off           start at boot (comfyui, comfy-idle, openwebui)
@@ -294,7 +295,8 @@ def main(argv):
             s = status.status()
             print(json.dumps(s, indent=1)) if "--json" in args else print_status(s)
         elif cmd == "mode":
-            print(modes.mode(args[0], src))
+            unload = "--unload" in args
+            print(modes.mode(next((a for a in args if a != "--unload"), ""), src, unload))
         elif cmd in ("start", "stop", "restart"):
             if not args:
                 raise HikmaError(f"usage: hikma {cmd} <{'|'.join(SERVICES)}|all>")

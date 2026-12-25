@@ -48,6 +48,7 @@ OPERATOR_ACTIONS = {
     "create-later",
     "held-cancel",
     "comfy-upload",
+    "job-fit",
     "template",
     "speedtest",
     "notify-test",

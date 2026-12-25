@@ -66,8 +66,9 @@ export function Confirm({ c, onDone }) {
   const yes = useRef();
   useEffect(() => { setTimeout(() => yes.current?.parentElement.querySelector(".cancel")?.focus(), 0); }, []);
   return html`<${Modal} cls="confirm" onClose=${() => onDone(false)} label=${c.title}>
-    <div class="body"><h3>${c.title}</h3><p>${c.text}</p></div>
+    <div class="body"><h3>${c.title}</h3><p>${c.text}</p>${c.more && html`<p>${c.more}</p>`}</div>
     <div class="foot"><button class="btn cancel" onClick=${() => onDone(false)}>Cancel</button>
+      ${c.alt && html`<button class="btn" onClick=${() => onDone("alt")}>${c.alt.label}</button>`}
       <button ref=${yes} class=${"btn " + (c.danger ? "danger solid" : "primary")} onClick=${() => onDone(true)}>${c.yes || "Confirm"}</button></div>
   <//>`;
 }

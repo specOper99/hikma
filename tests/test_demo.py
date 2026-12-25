@@ -62,7 +62,7 @@ def test_buttons_change_the_invented_machine_only(world):
 def test_a_job_that_will_not_fit_is_refused_in_the_demo_too(world):
     assert world.create_fit("t-image")["fits"]
     fit = world.create_fit("t-upscale")  # 77 GiB next to a loaded 51 GB chat model
-    assert not fit["fits"] and "Video mode" in fit["text"]
+    assert not fit["fits"] and "Unload the chat model" in fit["text"]
     with pytest.raises(ValueError, match="Not enough free memory"):
         world.post("create", {"template": "t-upscale"})
     assert world.post("create", {"template": "t-upscale", "force": True}) == "Queued 1 job"

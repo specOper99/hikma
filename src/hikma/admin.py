@@ -845,9 +845,15 @@ def updates_install(source="hikma"):
 def reboot(body, source="hikma"):
     if (body or {}).get("confirm") != "restart":
         raise HikmaError('type "restart" to confirm')
+    from . import booking, status  # here: both need this module's tasks
+
+    booking.check("Restarting the computer", source)
     c = comfy.comfy()
     if c.get("running") and not body.get("force"):
         raise HikmaError("a ComfyUI job is running; wait for it, or stop it first")
+    live = (status.cached_status().get("tools") or {}).get("running") or []
+    if live and not body.get("force"):
+        raise HikmaError(f"{live[0].get('label') or 'a tool'} is running; wait for it, or stop it first")
     if any(t["status"] == "running" and t["kind"] in ("updates", "download") for t in TASKS.values()) and not body.get("force"):
         raise HikmaError("an update or download is still running")
     events.log_event("action", "Restarted the computer", source)
