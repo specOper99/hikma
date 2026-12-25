@@ -106,6 +106,8 @@ class World:
         self.extra_events: list[dict] = []
         self.notes: dict[str, str] = {}
         self.held: list[dict] = []  # Create requests waiting for their time
+        self.claim: dict | None = None  # the booking of the GPU
+        self.preview_on = False
         # runs of the owner's tools: {id, tool, start, secs, shown, state (None: by the clock), results}
         self.tool_runs: list[dict] = [
             {
@@ -481,6 +483,7 @@ class World:
             "power_risk": None,
             "tasks": self.tasks(),
             "tools": self.tools_summary(),
+            "gpu": self.gpu(),
             "me": {"role": "admin", "who": "demo"},
             "demo": True,
         }
@@ -623,6 +626,7 @@ class World:
                     },
                     "favorite": i == 0,
                     "mem": {"peak": peak, "runs": 3},
+                    "usual": usual(_secs, _secs * 0.02, peak, _secs / 20),
                 }
             )
         return out
@@ -1217,6 +1221,17 @@ class World:
             "/api/library": self.library,
             "/api/held": lambda: [{k: h[k] for k in ("id", "title", "due", "added", "count")} for h in self.held],
             "/api/tools": self.tools,
+            "/api/gpu": self.gpu,
+            "/api/now": self.now_view,
+            "/api/ledger": lambda: {"rows": self.ledger()[: int(p.get("n", 60))], "total": len(self.ledger())},
+            "/api/preview": lambda: {"on": self.preview_on, "t": None, "job": None},
+            "/api/tool-editor": lambda: {
+                "enabled": True,
+                "dirs": [f"{HOME}/bin"],
+                "programs": [f"{HOME}/bin/{x}" for x in ("ai-dub", "ai-film", "ai-minutes", "ai-voiceover")],
+                "made": [],
+                "kinds": ["text", "number", "choice", "check", "file"],
+            },
             "/api/tool-log": lambda: {"id": p.get("id", ""), "text": TOOL_LOG},
             "/api/log-search": lambda: self.log_search(p),
             "/api/hf/files": lambda: {
@@ -1241,8 +1256,8 @@ class World:
         """One run of a tool as the Tools page shows it; its progress follows the clock."""
         tool = next(t for t in TOOLS if t["name"] == r["tool"])
         gone = self.now() - r["start"]
-        state = r.get("state") or ("done" if gone >= r["secs"] else "running")
-        pct = 100 if state == "done" else r.get("at", int(min(97, 100 * gone / r["secs"])))
+        state = r.get("state") or ("queued" if gone < 0 else "done" if gone >= r["secs"] else "running")
+        pct = None if state == "queued" else 100 if state == "done" else r.get("at", int(min(97, 100 * gone / r["secs"])))
         steps = TOOL_STEPS[r["tool"]]
         files = [g for g in self.gallery(60)["items"] if g["rel"] in r.get("results", [])] if state == "done" else []
         return {
@@ -1252,10 +1267,11 @@ class World:
             "icon": tool["icon"],
             "status": state,
             "started": r["start"],
-            "ended": None if state == "running" else r["start"] + min(gone, r["secs"]) * (pct / 100 if state != "done" else 1),
+            "ended": None if state in ("running", "queued") else r["start"] + min(gone, r["secs"]) * (pct / 100 if state != "done" else 1),
             "by": "dashboard (phone)",
             "progress": pct,
-            "text": "Done" if state == "done" else steps[min(len(steps) - 1, pct * len(steps) // 100)],
+            "text": "" if state == "queued" else "Done" if state == "done" else steps[min(len(steps) - 1, pct * len(steps) // 100)],
+            **{k: r[k] for k in ("after", "at") if r.get(k)},
             "shown": r["shown"],
             "detail": {"interrupted": "it was cut off", "cancelled": "you stopped it"}.get(state, ""),
             "resumes": r.get("resumes", 0),
@@ -1275,11 +1291,140 @@ class World:
 
     def tools(self) -> dict:
         runs = [self.tool_run(r) for r in self.tool_runs]
-        return {"tools": TOOLS, "runs": runs, "problems": [], "upload_max": 4 * 2**30, "survives_restart": True}
+        tools = [
+            {**t, "usual": usual(TOOL_SECS[t["name"]], TOOL_SECS[t["name"]] * 0.021 if t["gpu"] else 0.4), "made": False} for t in TOOLS
+        ]
+        return {"tools": tools, "runs": runs, "problems": [], "upload_max": 4 * 2**30, "survives_restart": True, "editor": True}
 
     def tools_summary(self) -> dict:
-        live = [r for r in self.tools()["runs"] if r["status"] == "running"]
-        return {"n": len(TOOLS), "running": [{k: r[k] for k in ("id", "label", "icon", "progress", "text", "started")} for r in live]}
+        runs = self.tools()["runs"]
+        gpu = {t["name"]: t["gpu"] for t in TOOLS}
+        running = [
+            {**{k: r[k] for k in ("id", "tool", "label", "icon", "progress", "text", "started", "by")}, "gpu": gpu[r["tool"]]}
+            for r in runs
+            if r["status"] == "running"
+        ]
+        queued = [{k: r.get(k) for k in ("id", "tool", "label", "icon", "at", "after")} for r in reversed(runs) if r["status"] == "queued"]
+        return {"n": len(TOOLS), "running": running, "queued": queued}
+
+    # ---------- what is running, and who has the GPU ----------
+
+    def gpu(self) -> dict:
+        now = self.now()
+        if self.claim and self.claim["until"] <= now:
+            self.claim = None
+        using = []
+        c = self.comfy()
+        if c.get("running"):
+            using.append(
+                {"kind": "comfy", "text": f"a ComfyUI job ({c['model']}), step {c['progress']['step']} of {c['progress']['total']}"}
+            )
+        if c.get("pending"):
+            using.append({"kind": "queue", "text": f"{c['pending']} queued ComfyUI job{'s' if c['pending'] > 1 else ''}"})
+        using += [{"kind": "tool", "text": f"the tool {r['label']}"} for r in self.tools_summary()["running"] if r["gpu"]]
+        claim = {**self.claim, "left": int(self.claim["until"] - now)} if self.claim else None
+        m = self.machine()["ram"]
+        return {
+            "claim": claim,
+            "using": using,
+            "free": not using and not claim,
+            "chat_idle": 420 if self.loaded else None,
+            "ram_free": m["total"] - m["used"],
+        }
+
+    def chat_busy(self) -> bool:
+        return False  # the invented chat model is never in the middle of an answer
+
+    def ledger(self) -> list[dict]:
+        now, rows = self.now(), []
+        made = [
+            ("tool", "film", "Idea to film", 2460),
+            ("comfy", "t-video", "Paper boat (video)", 410),
+            ("tool", "minutes", "Recording to minutes", 610),
+        ]
+        made += [
+            ("comfy", "t-image", "Sketchbook XL (image)", 14),
+            ("comfy", "t-upscale", "Upscale ×2", 95),
+            ("tool", "model3d", "Picture to 3D", 330),
+        ]
+        for i, (kind, name, label, took) in enumerate(made * 2):
+            gpu = kind == "comfy" or name != "minutes"
+            rows.append(
+                {
+                    "t": now - 1500 - i * 5200,
+                    "kind": kind,
+                    "name": name,
+                    "label": label,
+                    "what": "tool" if kind == "tool" else "video" if "video" in name else "image",
+                    "ok": i != 7,
+                    "status": "failed" if i == 7 else "done",
+                    "took": int(took * (1 + (i % 3) * 0.06)),
+                    "wh": round(took * (0.021 if gpu else 0.004), 1),
+                    "peak": int((31 if "video" in name or name == "film" else 12) * GIB) if gpu else None,
+                }
+            )
+        return rows
+
+    def now_view(self) -> dict:
+        s, now = self.status(), self.now()
+        c, job = s["comfy"], None
+        if c.get("running"):
+            j = self.job()
+            t = TEMPLATES[j["tpl"]]
+            before = usual(t[5], t[5] * 0.02, t[6], t[5] / 20)
+            job = {
+                "id": c["job_id"],
+                "label": t[1],
+                "kind": t[2],
+                "progress": c["progress"],
+                "elapsed": c["elapsed"],
+                "quiet": False,
+                "held": int(t[6] * 0.93),
+                "peak": t[6],
+                "wh": round(c["elapsed"] * 0.02, 2),
+                "step_s": round(t[5] / 20, 1),
+                "usual": before,
+                "left": max(0, t[5] - c["elapsed"]),
+                "of_tool": False,
+            }
+        tools = []
+        for r in s["tools"]["running"]:
+            took = TOOL_SECS[r["tool"]]
+            gone = now - r["started"]
+            tools.append(
+                {
+                    **r,
+                    "wh": round(gone * (0.021 if r["gpu"] else 0.004), 1),
+                    "free_low": int(58 * GIB),
+                    "usual": usual(took, took * 0.02),
+                    "left": max(0, int(took - gone)),
+                }
+            )
+        waiting = [{"kind": "comfy", "id": j["id"], "label": TEMPLATES[j["tpl"]][1]} for j in self.jobs[1:]]
+        waiting += [{"kind": "tool", **q} for q in s["tools"]["queued"]]
+        waiting += [{"kind": "held", "id": h["id"], "label": h["title"], "due": h["due"]} for h in self.held]
+        both = c.get("running") and self.loaded
+        slow = (
+            [{"key": "profile", "text": f"The power profile is {self.power}. The performance profile is faster."}]
+            if self.power != "performance" and (job or tools)
+            else []
+        )
+        ram = s["machine"]["ram"]
+        return {
+            "t": now,
+            "gpu": s["gpu"],
+            "memory": {"total": ram["total"], "used": ram["used"], "owners": s["gpu_breakdown"]},
+            "watts": s["machine"]["gpu"].get("power"),
+            "chat": [],
+            "job": job,
+            "tools": tools,
+            "tasks": [t for t in s["tasks"] if t.get("status") == "running"],
+            "waiting": waiting,
+            "slow": slow + ([{"key": "both", "text": BOTH}] if both and self.chat_busy() else []),
+            "recent": self.ledger()[:12],
+            "price": 0.2,
+            "preview": {"on": self.preview_on, "t": None, "job": None},
+        }
 
     # ---------- POST ----------
 
@@ -1380,33 +1525,67 @@ class World:
                 raise ValueError("no such model")
             self.notes[b["id"]] = " ".join(str(b.get("note", "")).split())[:200]
             return "Saved"
-        if name == "tool-run":
-            tool = next((t for t in TOOLS if t["name"] == b.get("tool")), None)
-            if not tool:
-                raise ValueError("no such tool")
-            if any(r["tool"] == tool["name"] for r in self.tools()["runs"] if r["status"] == "running"):
-                raise ValueError(f"{tool['label']} is already running; wait for it or cancel it")
-            values = b.get("values") if isinstance(b.get("values"), dict) else {}
-            for f in tool["fields"]:
-                if f["required"] and values.get(f["name"]) in (None, ""):
-                    raise ValueError(f"{f['label']}: this is needed")
-            shown = {
-                k: (v.get("name") or v.get("output") or "file") if isinstance(v, dict) else v if v is True else str(v)[:300]
-                for k, v in values.items()
-                if v not in (None, "", False)
-            }
-            rid = f"run{len(self.tool_runs) + 1}{int(self.now()) % 1000}"
-            self.tool_runs.insert(
-                0,
-                {
-                    "id": rid,
-                    "tool": tool["name"],
-                    "start": self.now(),
-                    "secs": 20,
-                    "shown": shown,
-                    "results": ["video/paper_boat_00002_.mp4"],
-                },
+        if name == "gpu-claim":
+            minutes = float(b.get("minutes") or 30)
+            if not 1 <= minutes <= 720:
+                raise ValueError("book the GPU for 1 to 720 minutes")
+            self.claim = {"id": "demo1", "by": "you", "why": " ".join(str(b.get("why", "")).split())[:120], "since": self.now()}
+            self.claim["until"] = self.now() + minutes * 60
+            when = time.strftime("%H:%M", time.localtime(self.claim["until"]))
+            self.say("action", f"GPU booked by you until {when}")
+            return f"The GPU is booked by you until {when}"
+        if name == "gpu-release":
+            self.claim = None
+            return "The GPU is free to book again"
+        if name == "live-preview":
+            self.preview_on = bool(b.get("on"))
+            return (
+                "Live preview is on for the jobs you queue from now on. Each step takes a little longer."
+                if self.preview_on
+                else "Live preview is off"
             )
+        if name == "tool-run":
+            steps = [b, *(b.get("then") if isinstance(b.get("then"), list) else [])][:6]
+            tools = [next((t for t in TOOLS if t["name"] == x.get("tool")), None) if isinstance(x, dict) else None for x in steps]
+            if not all(tools):
+                raise ValueError("no such tool")
+            tool, wait = tools[0], bool(b.get("queue") or b.get("at"))
+            live = [r for r in self.tools()["runs"] if r["status"] in ("running", "queued")]
+            if not wait and any(r["tool"] == tool["name"] for r in live if r["status"] == "running"):
+                raise ValueError(f"{tool['label']} is already running; wait for it or cancel it")
+            start = max([self.now()] + [r["started"] + TOOL_SECS[r["tool"]] / 45 for r in live]) if wait else self.now()
+            before = None
+            for i, (x, t) in enumerate(zip(steps, tools, strict=True)):
+                values = x.get("values") if isinstance(x.get("values"), dict) else {}
+                into = None
+                if i:
+                    files = [f["name"] for f in t["fields"] if f["kind"] == "file"]
+                    into = x.get("into") if x.get("into") in files else files[0] if len(files) == 1 else None
+                    if not into:
+                        raise ValueError(
+                            f"{t['label']} takes no file"
+                            if not files
+                            else f"{t['label']}: say which of its files is the result of the step before"
+                        )
+                for f in t["fields"]:
+                    if f["required"] and f["name"] != into and values.get(f["name"]) in (None, ""):
+                        raise ValueError(f"{f['label']}: this is needed")
+                shown = {
+                    k: (v.get("name") or v.get("output") or "file") if isinstance(v, dict) else v if v is True else str(v)[:300]
+                    for k, v in values.items()
+                    if v not in (None, "", False)
+                }
+                if into:
+                    shown[into] = "the result of the step before"
+                rid = f"run{len(self.tool_runs) + 1}{int(self.now()) % 1000}"
+                run = {"id": rid, "tool": t["name"], "start": start, "secs": 20, "shown": shown, "results": ["video/paper_boat_00002_.mp4"]}
+                if before:
+                    run["after"] = before
+                self.tool_runs.insert(0, run)
+                before, start = rid, start + 20
+            if wait:
+                self.say("action", f"{tool['label']} added to the queue")
+                return f"{tool['label']} waits in the queue"
             self.say("job", f"{tool['label']} started")
             return f"{tool['label']} started"
         if name in ("tool-cancel", "tool-resume", "tool-forget"):
@@ -1418,8 +1597,9 @@ class World:
             if not r:
                 raise ValueError("no such run")
             if name == "tool-cancel":
-                r.update(state="cancelled", at=self.tool_run(r)["progress"])
-                return f"{self.tool_run(r)['label']} stopped"
+                waited = self.tool_run(r)["status"] == "queued"
+                r.update(state="cancelled", at=self.tool_run(r)["progress"] or 0)
+                return "Taken off the queue" if waited else f"{self.tool_run(r)['label']} stopped"
             done = r.pop("at", 0)
             r.pop("state", None)
             r.update(
@@ -1480,6 +1660,23 @@ TOOLS = [  # what an owner might list in the settings: scripts that chain severa
         ],
     },
 ]
+BOTH = "A chat request and a ComfyUI job are running at once. They share the GPU, so both are slower."
+TOOL_SECS = {"film": 2460, "minutes": 610, "model3d": 330}  # what a run of each takes on the real machine
+
+
+def usual(took: float, wh: float, peak: int | None = None, step: float | None = None) -> dict:
+    """What "past runs" of something took, as the ledger reports it."""
+    return {
+        "runs": 3,
+        "took": int(took),
+        "took_min": int(took * 0.92),
+        "took_max": int(took * 1.12),
+        "wh": round(wh, 1),
+        "step_s": step,
+        "peak": peak,
+    }
+
+
 TOOL_STEPS = {
     "film": [
         "Writing the story",

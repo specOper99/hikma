@@ -28,8 +28,8 @@ export function Bell({ S }) {
   </div>`;
 }
 export const SHORTCUTS = [["/ or Ctrl K", "Search actions"], ["?", "This list"], ["g o", "Overview"], ["g c", "Chat"], ["g n", "Create"], ["g y", "Gallery"], ["g m", "Models"],
-  ["g p", "Processes"], ["g w", "Hardware"], ["g h", "Health"], ["g t", "Stats"], ["g l", "Logs"], ["g a", "Activity"], ["g s", "Schedule"], ["g x", "System"], ["g u", "Tools"]];
-export const GO_KEYS = { o: "overview", c: "chat", n: "create", y: "gallery", m: "models", p: "processes", w: "hardware", h: "health", t: "stats", l: "logs", a: "activity", s: "schedule", x: "system", u: "tools" };
+  ["g p", "Processes"], ["g w", "Hardware"], ["g h", "Health"], ["g t", "Stats"], ["g l", "Logs"], ["g a", "Activity"], ["g s", "Schedule"], ["g x", "System"], ["g u", "Tools"], ["g r", "Now"]];
+export const GO_KEYS = { o: "overview", c: "chat", n: "create", y: "gallery", m: "models", p: "processes", w: "hardware", h: "health", t: "stats", l: "logs", a: "activity", s: "schedule", x: "system", u: "tools", r: "now" };
 export function Shortcuts({ onClose }) {
   return html`<${Modal} cls="confirm" onClose=${onClose} label="Keyboard shortcuts"><div class="body"><h3>Keyboard shortcuts</h3>
     <div class="keys">${SHORTCUTS.map(([k, t]) => html`<div key=${k}><span>${k.split(" ").map(x => html`<kbd>${x}</kbd> `)}</span><span>${t}</span></div>`)}</div></div>

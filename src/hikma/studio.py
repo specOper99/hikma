@@ -17,7 +17,7 @@ from datetime import datetime
 from http.client import HTTPConnection  # not `import http.client`: util.http below would hide it
 from pathlib import Path
 
-from . import comfy, events, jobmem, llm, settings, status
+from . import booking, comfy, events, jobmem, ledger, llm, preview, settings, status
 from .config import CHAT_UNIT, COMFY, DATA, LLAMA, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, http, run
 
@@ -142,6 +142,7 @@ SPEED_PROMPT = "Explain in about 200 words how a modern GPU runs a large languag
 def speedtest(body, source="hikma"):
     model = str(body.get("model", ""))
     _model_ready(model)
+    booking.check("A speed test", source)
     if status.cached_status()["comfy"].get("running") and not body.get("force"):
         raise HikmaError("a ComfyUI job is running, which would slow the test and can run short of memory; try again when it's done")
     req = {
@@ -390,8 +391,7 @@ def _tpl_path():
 
 
 def _signature(graph):
-    d = comfy.describe_graph(graph)
-    return "|".join(sorted({n.get("class_type", "") for n in graph.values()})) + "|" + ",".join(d["models"]) + "|" + (d["output"] or "")
+    return comfy.signature(graph)
 
 
 def _nice_name(d, fallback):
@@ -480,6 +480,7 @@ def templates_view():
                 "fields": fields(t["graph"]),
                 "favorite": t.get("favorite", False),
                 "mem": jobmem.need(_signature(t["graph"])),  # peak memory of past runs, or None
+                "usual": ledger.usual("comfy", ledger.short(_signature(t["graph"]))),  # time and energy of past runs, or None
             }
         )
     out.sort(key=lambda t: (not t["favorite"], -t["created"]))
@@ -535,6 +536,7 @@ def create(body, source="hikma"):
     t = next((x for x in templates() if x["id"] == body.get("template")), None)
     if not t:
         raise HikmaError("choose a template")
+    booking.check("Queuing a job", source)
     g = json.loads(json.dumps(t["graph"]))
     fits = jobmem.fit(_signature(g), comfy.comfy_pid())
     if not fits["fits"] and not body.get("force"):
@@ -576,7 +578,7 @@ def create(body, source="hikma"):
             for s in f["seeds"]:
                 if seeds.get(s["key"], "random") == "random":
                     put(s["key"], random.randrange(2**50))
-        r = http(COMFY + "/prompt", {"prompt": g, "client_id": "hikma"}, timeout=20)
+        r = http(COMFY + "/prompt", {"prompt": g, "client_id": preview.CLIENT, **preview.extra()}, timeout=20)
         if not isinstance(r, dict) or not r.get("prompt_id"):
             detail = r.get("error", r) if isinstance(r, dict) else r
             nodes = r.get("node_errors") if isinstance(r, dict) else None
@@ -648,7 +650,7 @@ def held_cancel(body, source="hikma"):
 def run_held(now=None, wait=False):
     """Sampler hook: queue the held jobs whose time has come. One that cannot start is reported, not retried."""
     now = now or time.time()
-    if not any(h["due"] <= now for h in held()):
+    if not any(h["due"] <= now for h in held()) or booking.standing():  # a held job waits for a booking to end
         return
     up = bool(comfy.comfy().get("up"))
     with _held_lock:
@@ -759,17 +761,20 @@ def tick(status):
         _use["dirty"] = True
 
 
-def job_finished(job_id, status, took):
-    """detect_changes hook: count a finished ComfyUI job by kind."""
-    kind, sig = "image", None
+def job_finished(job_id, status, took, step_of=False):
+    """detect_changes hook: count a finished ComfyUI job by kind, and keep what it cost. `step_of`: a tool queued it."""
+    kind, sig, label = "image", None, "ComfyUI job"
     try:
         hh = http(f"{COMFY}/history/{job_id}", timeout=5)
         g = (hh or {}).get(job_id, {}).get("prompt", [None, None, {}])[2]
-        kind = comfy.describe_graph(g)["kind"]
+        d = comfy.describe_graph(g)
+        kind, label = d["kind"], _nice_name(d, "ComfyUI job")
         sig = _signature(g)
     except Exception:
         pass
     jobmem.finished(job_id, sig, status == "success", took)
+    row = {"kind": "comfy", "name": ledger.short(sig), "label": label, "what": kind, "ok": status == "success", "took": took}
+    ledger.finished("comfy:" + job_id, {**row, "step_of": bool(step_of)})
     with _use["lock"]:
         j = _bucket()["jobs"].setdefault(kind, {"n": 0, "secs": 0, "failed": 0})
         if status == "success":

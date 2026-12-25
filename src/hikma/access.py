@@ -32,6 +32,9 @@ ROLES = ("viewer", "operator", "admin")
 
 # actions an operator may run; every other action needs admin
 OPERATOR_ACTIONS = {
+    "live-preview",
+    "gpu-claim",
+    "gpu-release",
     "mode",
     "model",
     "service",
@@ -65,6 +68,7 @@ GET_ROLES = {
     "/api/preset-template": "admin",
     "/api/logs": "operator",
     "/api/tool-log": "operator",
+    "/api/tool-editor": "admin",  # the programs in the owner's folders
     "/api/crashes": "operator",
     "/api/power-calendar": "operator",
     "/api/container-logs": "operator",

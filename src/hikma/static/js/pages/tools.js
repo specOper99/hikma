@@ -1,15 +1,17 @@
 /* Hikma dashboard · pages/tools.js: the owner's own programs, with a form, progress and results */
 import { html, useState, useEffect } from "../preact.js";
-import { Seg, TextModal, Toggle, useJSON } from "../components.js";
-import { GB, I, KIND_ICON, ago, api, dur, lsGet, lsSet, now, riskText } from "../lib.js";
+import { Modal, Seg, TextModal, Toggle, useJSON } from "../components.js";
+import { GB, I, KIND_ICON, ago, api, clock, dur, lsGet, lsSet, now, riskText } from "../lib.js";
+import { usualText } from "./now.js";
 
 const STATE = {
   running: ["loader-circle", ""], cancelling: ["loader-circle", ""], done: ["circle-check", "ok"], failed: ["circle-x", "bad"],
-  cancelled: ["octagon-x", "warn"], interrupted: ["unplug", "warn"],
+  cancelled: ["octagon-x", "warn"], interrupted: ["unplug", "warn"], queued: ["hourglass", ""],
 };
+const ICONS = ["workflow", "film", "image", "images", "mic", "file-text", "box", "wand-sparkles", "sparkles", "bot", "terminal", "layers", "zap", "download", "upload", "message-square"];
 
 /* a file for a tool: sent from this device, or one that is already in the Gallery */
-function FileField({ f, value, onChange, ui, max }) {
+function FileField({ f, value, onChange, ui, max, follows }) {
   const [pct, setPct] = useState(null), [pick, setPick] = useState(false);
   const [G] = useJSON(pick ? "gallery?limit=120" : null, [pick], 0);
   const fits = (name) => !f.accept.length || f.accept.some(a => name.toLowerCase().endsWith(a));
@@ -38,11 +40,13 @@ function FileField({ f, value, onChange, ui, max }) {
     <label class=${"drop" + (pct != null ? " off" : "")} onDragOver=${e => e.preventDefault()} onDrop=${e => { e.preventDefault(); send(e.dataTransfer.files[0]); }}>
       <${I} n=${pct != null ? "loader-circle" : value ? "circle-check" : "upload"} s=${22} />
       ${pct != null ? html`<span>${`Sending… ${pct}%`}</span>`
+        : value?.prev ? html`<span><b>The result of the step before</b></span>`
         : value ? html`<span><b translate="no">${value.name || value.output}</b>${value.size ? html` <span class="muted">${GB(value.size)}</span>` : ""}</span>`
         : html`<span>Choose a file, or drop one here${f.accept.length ? html` <span class="muted mono" translate="no">${f.accept.join(" ")}</span>` : ""}</span>`}
       <input type="file" class="sr" accept=${f.accept.join(",")} disabled=${pct != null} onChange=${e => { send(e.currentTarget.files[0]); e.currentTarget.value = ""; }} />
     </label>
     <div class="filealt">
+      ${follows && !value?.prev && html`<button class="btn sm" onClick=${() => onChange({ prev: true })}><${I} n="arrow-right" />The result of the step before</button>`}
       <button class="btn sm ghost" aria-expanded=${String(pick)} onClick=${() => setPick(!pick)}><${I} n="images" />From the Gallery</button>
       ${value && html`<button class="btn sm ghost" onClick=${() => onChange(null)}><${I} n="x" />Remove</button>`}
       ${pick && (!G ? html`<span class="muted sm">Loading…</span>` : !outputs.length ? html`<span class="muted sm">Nothing in the Gallery fits this field.</span>`
@@ -52,10 +56,10 @@ function FileField({ f, value, onChange, ui, max }) {
     ${f.hint && html`<small class="muted" translate="no">${f.hint}</small>`}</div>`;
 }
 
-function Field({ f, value, onChange, ui, max }) {
+function Field({ f, value, onChange, ui, max, follows }) {
   const label = html`<span translate="no">${f.label}${f.required ? " *" : ""}</span>`;
   const hint = f.hint && html`<small class="muted" translate="no">${f.hint}</small>`;
-  if (f.kind === "file") return html`<${FileField} f=${f} value=${value} onChange=${onChange} ui=${ui} max=${max} />`;
+  if (f.kind === "file") return html`<${FileField} f=${f} value=${value} onChange=${onChange} ui=${ui} max=${max} follows=${follows} />`;
   if (f.kind === "check") return html`<div class="field checkf"><span class="row"><${Toggle} checked=${!!value} onChange=${onChange} label=${f.label} />${label}</span>${hint}</div>`;
   if (f.kind === "choice") return html`<div class="field">${label}
     ${f.options.length <= 4 ? html`<span translate="no"><${Seg} value=${value ?? ""} options=${f.options.map(o => [o, o])} onChange=${v => onChange(v === value && !f.required ? null : v)} label=${f.label} /></span>`
@@ -68,7 +72,7 @@ function Field({ f, value, onChange, ui, max }) {
 }
 
 function Run({ r, ui, reload, onLog }) {
-  const [icon, tone] = STATE[r.status] || STATE.running, live = r.status === "running";
+  const [icon, tone] = STATE[r.status] || STATE.running, live = r.status === "running", waits = r.status === "queued";
   const said = Object.entries(r.shown || {}).map(([k, v]) => v === true ? k : String(v)).join(" · ");
   const act = (name, confirm) => ui.act("tool:" + r.id, name, { id: r.id }, confirm).then(reload);
   const open = (x) => ["image", "video"].includes(x.type) ? ui.setMedia({ path: x.rel, name: x.name, size: x.size || 0, mtime: x.mtime || now(), type: x.type }) : window.open("/api/output?f=" + encodeURIComponent(x.rel), "_blank", "noopener");
@@ -76,60 +80,165 @@ function Run({ r, ui, reload, onLog }) {
     <div class="t1"><svg class=${"i " + tone} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + icon} /></svg>
       <b translate="no">${r.label}</b><span class="grow"></span>
       ${live && r.progress != null && html`<span class="num">${r.progress}%</span>`}
-      ${!live && r.ended && html`<span class="muted sm">${ago(r.ended)}</span>`}
+      ${!live && !waits && r.ended && html`<span class="muted sm">${ago(r.ended)}</span>`}
       ${live && html`<button class="btn sm ghost" disabled=${ui.busy.has("tool:" + r.id)} onClick=${() => act("tool-cancel", { title: "Stop this tool?", text: r.label + ". What it has made so far is kept.", yes: "Stop", danger: true })}>Stop</button>`}
       ${r.can_resume && html`<button class="btn sm" disabled=${ui.busy.has("tool:" + r.id)} title="Start again from the work it kept" onClick=${() => act("tool-resume")}><${I} n="play" />Carry on</button>`}
-      <button class="btn sm icon ghost" title="What it printed" aria-label="Log" onClick=${() => onLog(r)}><${I} n="file-text" /></button>
-      ${!live && r.status !== "cancelling" && html`<button class="btn sm icon ghost" title="Remove from this list (its files stay)" aria-label="Remove from this list" onClick=${() => act("tool-forget")}><${I} n="x" /></button>`}</div>
+      ${waits && html`<button class="btn sm ghost" disabled=${ui.busy.has("tool:" + r.id)} onClick=${() => act("tool-cancel")}>Take off the queue</button>`}
+      ${!waits && html`<button class="btn sm icon ghost" title="What it printed" aria-label="Log" onClick=${() => onLog(r)}><${I} n="file-text" /></button>`}
+      ${!live && !waits && r.status !== "cancelling" && html`<button class="btn sm icon ghost" title="Remove from this list (its files stay)" aria-label="Remove from this list" onClick=${() => act("tool-forget")}><${I} n="x" /></button>`}</div>
     ${live && r.progress != null && html`<div class="track"><i style=${{ width: r.progress + "%" }}></i></div>`}
     ${said && html`<small class="muted runsaid" translate="no" dir="auto">${said}</small>`}
     <small class=${r.status === "failed" ? "bad-t" : "muted"}>${live ? html`<span translate="no">${r.text || ""}</span>${r.text ? " · " : ""}${`Running for ${dur(now() - r.started)}`}`
       : r.status === "done" ? `Finished in ${dur(r.ended - r.started)}`
       : r.status === "failed" ? html`Failed: <span translate="no">${r.detail}</span>`
       : r.status === "interrupted" ? (r.can_resume ? "It was cut off. It can carry on from the work it kept." : "It was cut off.")
-      : r.status === "cancelling" ? "Stopping…" : "You stopped it."}${r.resumes > 0 ? ` · carried on ${r.resumes}×` : ""}</small>
+      : waits ? (r.after ? "Waits for the step before it." : r.at ? `Waits until ${clock(r.at)}.` : "Waits in the queue.")
+      : r.status === "cancelling" ? "Stopping…" : !r.detail || r.detail === "you stopped it" ? "You stopped it." : `Not started: ${r.detail}`}${r.resumes > 0 ? ` · carried on ${r.resumes}×` : ""}</small>
     ${r.results.length > 0 && html`<div class="chips">${r.results.map(x => x.rel && !x.missing
       ? html`<button class="chip link" key=${x.path} translate="no" title=${x.rel} onClick=${() => open(x)}><${I} n=${KIND_ICON[x.type] || "file-text"} />${x.name}</button>`
       : html`<span class="chip" key=${x.path} translate="no" title=${x.path}><${I} n="file-text" />${x.name}</span>`)}</div>`}
   </div>`;
 }
 
+/* a field of a tool, in the form that adds or changes one */
+function FieldRow({ f, set, remove }) {
+  const up = (k) => (e) => set({ ...f, [k]: e.currentTarget.value });
+  return html`<div class="fldrow">
+    <input class="inp" translate="no" dir="ltr" placeholder="name" aria-label="Field name" value=${f.name || ""} onInput=${up("name")} />
+    <input class="inp" dir="auto" placeholder="Label on the form" aria-label="Label on the form" value=${f.label || ""} onInput=${up("label")} />
+    <select class="sel" aria-label="Kind" value=${f.kind} onChange=${up("kind")}>${[["text", "Text"], ["number", "Number"], ["choice", "Choice"], ["check", "On/off switch"], ["file", "File"]].map(([v, t]) => html`<option value=${v} key=${v}>${t}</option>`)}</select>
+    <input class="inp mono" dir="ltr" placeholder=${f.kind === "check" ? "--flag (needed)" : "--flag (or none: placed last)"} aria-label="Flag" value=${f.flag || ""} onInput=${up("flag")} />
+    ${f.kind === "choice" && html`<input class="inp wide" dir="auto" placeholder="Options, separated by commas" aria-label="Options" value=${f.options || ""} onInput=${up("options")} />`}
+    ${f.kind === "file" && html`<input class="inp wide mono" dir="ltr" placeholder="Endings it takes, such as .mp4 .mkv" aria-label="Endings it takes" value=${f.accept || ""} onInput=${up("accept")} />`}
+    ${f.kind === "number" && html`<input class="inp" type="number" placeholder="Smallest" aria-label="Smallest" value=${f.min ?? ""} onInput=${up("min")} /><input class="inp" type="number" placeholder="Largest" aria-label="Largest" value=${f.max ?? ""} onInput=${up("max")} />`}
+    ${!["file", "check"].includes(f.kind) && html`<input class="inp" dir="auto" placeholder="Starting value" aria-label="Starting value" value=${f.default ?? ""} onInput=${up("default")} />`}
+    <input class="inp wide" dir="auto" placeholder="A hint under the field" aria-label="Hint" value=${f.hint || ""} onInput=${up("hint")} />
+    <span class="row">${f.kind !== "check" && html`<label class="row sm"><${Toggle} checked=${!!f.required} onChange=${v => set({ ...f, required: v })} label="Needed" />Needed</label>`}
+      ${f.kind === "text" && html`<label class="row sm"><${Toggle} checked=${!!f.long} onChange=${v => set({ ...f, long: v })} label="Several lines" />Several lines</label>`}
+      <span class="grow"></span><button class="btn sm icon ghost" title="Remove this field" aria-label="Remove this field" onClick=${remove}><${I} n="trash-2" /></button></span>
+  </div>`;
+}
+const lines = (t) => String(t || "").split("\n").map(x => x.trim()).filter(Boolean);
+const num = (v) => v === "" || v == null ? undefined : +v;
+/* the form's fields as the settings write them */
+const toField = (f) => {
+  const o = { name: f.name, kind: f.kind, label: f.label, flag: f.flag, hint: f.hint, required: f.kind !== "check" && !!f.required || undefined };
+  if (f.kind === "text") o.long = !!f.long || undefined;
+  if (f.kind === "number") { o.min = num(f.min); o.max = num(f.max); }
+  if (f.kind === "choice") o.options = String(f.options || "").split(",").map(x => x.trim()).filter(Boolean);
+  if (f.kind === "file") o.accept = String(f.accept || "").split(/[\s,]+/).filter(Boolean);
+  if (!["file", "check"].includes(f.kind) && f.default !== "" && f.default != null) o.default = f.kind === "number" ? +f.default : f.default;
+  return o;
+};
+const fromTool = (t) => ({ name: t.name, label: t.label || "", detail: t.detail || "", icon: t.icon || "workflow", gpu: !!t.gpu, program: t.command[0], args: t.command.slice(1).join("\n"), resume: (t.resume || []).join("\n"),
+  fields: (t.fields || []).map(f => ({ ...f, options: (f.options || []).join(", "), accept: (f.accept || []).join(" ") })) });
+
+/* add a tool from the dashboard, or change one that was added here */
+function ToolEditor({ name, ui, onClose }) {
+  const [E] = useJSON("tool-editor", [], 0);
+  const [d, setD] = useState(null);
+  useEffect(() => { if (E && !d) { const t = E.made.find(x => x.name === name); setD(t ? fromTool(t) : { name: "", label: "", detail: "", icon: "workflow", gpu: false, program: E.programs[0] || "", args: "", resume: "", fields: [] }); } }, [E]);
+  const up = (k) => (e) => setD({ ...d, [k]: e.currentTarget.value });
+  const save = async () => {
+    const tool = { name: d.name.trim(), label: d.label.trim(), detail: d.detail.trim(), icon: d.icon, gpu: d.gpu, command: [d.program, ...lines(d.args)], resume: lines(d.resume), fields: d.fields.map(toField) };
+    const r = await api("tool-save", { tool });
+    ui.toast(r.message || r.error || "Failed", !r.ok);
+    if (r.ok) onClose(true);
+  };
+  const remove = async () => {
+    if (!(await ui.ask({ title: "Remove this tool?", text: "It leaves the Tools page. Its program and the files it made stay where they are.", yes: "Remove", danger: true }))) return;
+    const r = await api("tool-delete", { name });
+    ui.toast(r.message || r.error || "Failed", !r.ok);
+    if (r.ok) onClose(true);
+  };
+  return html`<${Modal} cls="tooled" onClose=${() => onClose(false)} label=${name ? "Change a tool" : "Add a tool"}>
+    <div class="ph"><h2><${I} n="pencil" />${name ? "Change a tool" : "Add a tool"}</h2><div class="acts"><button class="btn sm icon ghost" aria-label="Close" onClick=${() => onClose(false)}><${I} n="x" /></button></div></div>
+    ${!E || !d ? html`<div class="pagemsg">Loading…</div>` : html`<div class="createform">
+      <p class="pnote nopad">A tool is a program that runs on this computer with what people type into its form. Only programs in the folders the settings name can be chosen: <span class="mono" translate="no" dir="ltr">${E.dirs.join(" ")}</span></p>
+      <div class="duo2"><label class="field"><span>Name</span><input class="inp mono" translate="no" dir="ltr" disabled=${!!name} maxlength="24" placeholder="short-name" value=${d.name} onInput=${up("name")} /></label>
+        <label class="field"><span>Title on the page</span><input class="inp" dir="auto" maxlength="60" value=${d.label} onInput=${up("label")} /></label></div>
+      <label class="field"><span>What it does</span><input class="inp" dir="auto" maxlength="300" value=${d.detail} onInput=${up("detail")} /></label>
+      <div class="duo2"><label class="field"><span>Program</span><select class="sel mono" translate="no" dir="ltr" value=${d.program} onChange=${up("program")}>
+          ${!E.programs.includes(d.program) && html`<option value=${d.program}>${d.program || "–"}</option>`}${E.programs.map(x => html`<option value=${x} key=${x}>${x}</option>`)}</select></label>
+        <label class="field"><span>Icon</span><select class="sel" translate="no" value=${d.icon} onChange=${up("icon")}>${ICONS.map(x => html`<option value=${x} key=${x}>${x}</option>`)}</select></label></div>
+      <div class="duo2"><label class="field"><span>Words always given to it, one a line</span><textarea class="inp ta mono" translate="no" dir="ltr" rows="2" value=${d.args} onInput=${up("args")}></textarea></label>
+        <label class="field"><span>Words to carry on after a cut, one a line</span><textarea class="inp ta mono" translate="no" dir="ltr" rows="2" placeholder=${"--job\n{job}"} value=${d.resume} onInput=${up("resume")}></textarea></label></div>
+      <label class="row"><${Toggle} checked=${d.gpu} onChange=${v => setD({ ...d, gpu: v })} label="It uses the GPU" />It uses the GPU: one such tool runs at a time, and it respects a booking</label>
+      <div class="side-sub">The form</div>
+      ${d.fields.map((f, i) => html`<${FieldRow} key=${i} f=${f} set=${x => setD({ ...d, fields: d.fields.map((y, j) => j === i ? x : y) })} remove=${() => setD({ ...d, fields: d.fields.filter((_, j) => j !== i) })} />`)}
+      <div><button class="btn sm" onClick=${() => setD({ ...d, fields: [...d.fields, { name: "", kind: "text", label: "" }] })}><${I} n="plus" />Add a field</button></div>
+      <div class="gobar">${name && html`<button class="btn ghost danger" onClick=${remove}><${I} n="trash-2" />Remove the tool</button>`}<span class="grow"></span>
+        <button class="btn ghost" onClick=${() => onClose(false)}>Cancel</button><button class="btn primary" disabled=${!d.name.trim() || !d.program} onClick=${save}>Save</button></div>
+    </div>`}<//>`;
+}
+
+/* only one file of a tool is "the result of the step before": choosing it for one field takes it from the others */
+const f_one = (t, name, x, old) => { if (x?.prev && old) for (const k of Object.keys(old)) if (k !== name && old[k]?.prev) old[k] = null; return x; };
+
 export function ToolsPage({ S, ui }) {
-  const live = (S.tools?.running || []).length > 0;
+  const live = (S.tools?.running || []).length > 0 || (S.tools?.queued || []).length > 0;
   const [T, reload] = useJSON("tools", [live], live ? 2500 : 15000);
   const [sel, setSel] = useState(() => lsGet("hikma.tool", null)), [vals, setVals] = useState({}), [log, setLog] = useState(null);
+  const [chain, setChain] = useState([]), [at, setAt] = useState(""), [edit, setEdit] = useState(null);
   const t = T?.tools.find(x => x.name === sel) || T?.tools[0];
   useEffect(() => { if (t) lsSet("hikma.tool", t.name); }, [t?.name]);
   if (!T) return html`<div class="pagemsg">Loading…</div>`;
+  const admin = !S.me || S.me.role === "admin";
   const v = vals[t?.name] || {};
   const val = (f) => f.name in v ? v[f.name] : f.default ?? null;
-  const set = (name, x) => setVals(o => ({ ...o, [t.name]: { ...(o[t.name] || {}), [name]: x } }));
+  const set = (name, x) => setVals(o => ({ ...o, [t.name]: { ...(o[t.name] || {}), [name]: f_one(t, name, x, o[t.name]) } }));
   const missing = t ? t.fields.filter(f => f.required && (val(f) == null || val(f) === "" || val(f) === false)) : [];
-  const running = T.runs.find(r => r.status === "running" && (r.tool === t?.name || (t?.gpu && T.tools.find(x => x.name === r.tool)?.gpu)));
-  const start = async () => {
+  const follows = chain.length > 0, takes = t ? t.fields.filter(f => f.kind === "file") : [];
+  const handed = takes.find(f => val(f)?.prev);
+  const first = follows ? T.tools.find(x => x.name === chain[0].tool) : t;
+  const running = first && T.runs.find(r => r.status === "running" && (r.tool === first.name || (first.gpu && T.tools.find(x => x.name === r.tool)?.gpu)));
+  const step = () => {
     const values = {};
-    for (const f of t.fields) { const x = val(f); if (x != null && x !== "") values[f.name] = f.kind === "file" ? (x.upload ? { upload: x.upload } : { output: x.output }) : x; }
-    await ui.act("tool-run", "tool-run", { tool: t.name, values });
+    for (const f of t.fields) { const x = val(f); if (x != null && x !== "" && !x.prev) values[f.name] = f.kind === "file" ? (x.upload ? { upload: x.upload } : { output: x.output }) : x; }
+    return { tool: t.name, label: t.label, values, into: handed?.name };
+  };
+  const ready = !missing.length && (!follows || handed);
+  const then = () => { setChain([...chain, step()]); setVals(o => ({ ...o, [t.name]: {} })); };
+  const start = async (queue) => {
+    const steps = [...chain, step()];
+    if (!queue && first.gpu && S.gpu?.chat_idle != null && S.gpu.chat_idle < 180 && !(await ui.ask({ title: "The chat model was in use a moment ago",
+      text: "A tool that uses the GPU may unload the chat model to make room. Start it now, or add it to the queue for later.", yes: "Start now" }))) return;
+    await ui.act("tool-run", "tool-run", { tool: steps[0].tool, values: steps[0].values, then: steps.slice(1).map(x => ({ tool: x.tool, values: x.values, into: x.into })), queue: queue || undefined, at: queue && at ? at : undefined });
+    setChain([]); setAt("");
     reload();
   };
-  const finished = T.runs.filter(r => !["running", "cancelling"].includes(r.status)).length;
+  const finished = T.runs.filter(r => !["running", "cancelling", "queued"].includes(r.status)).length;
   return html`<div class="grid page">
-    <div class="pagehead"><h1>Tools</h1><p class="muted">Your own programs, started from any device. Hikma runs them, shows how far they are, keeps what they make and tells your phone when they end.</p></div>
+    <div class="pagehead withact"><div><h1>Tools</h1><p class="muted">Your own programs, started from any device. Hikma runs them, shows how far they are, keeps what they make and tells your phone when they end.</p></div>
+      ${T.editor && admin && html`<button class="btn" onClick=${() => setEdit({ name: null })}><${I} n="plus" />Add a tool</button>`}</div>
     ${T.problems.map(p => html`<div class="alert warn" data-span="12" key=${p}><${I} n="triangle-alert" /><span>A tool in the settings was left out: <span translate="no">${p}</span></span></div>`)}
     ${!T.tools.length ? html`<section class="panel" data-span="12"><div class="empty"><${I} n="workflow" /><span>No tools yet. List a program in the settings file and it appears here with a form.</span>
       <a class="doclink" href="/docs/tools.md" target="_blank" rel="noopener noreferrer">How to add a tool</a></div></section>` : html`
     <div class="tplrow" data-span="12" role="tablist" aria-label="Tools">${T.tools.map(x => html`<button role="tab" aria-selected=${String(x.name === t.name)} class="tpl" key=${x.name} onClick=${() => setSel(x.name)}>
       <${I} n=${x.icon} /><span><b translate="no">${x.label}</b><small>${T.runs.some(r => r.tool === x.name && r.status === "running") ? "running" : x.gpu ? "uses the GPU" : ""}</small></span></button>`)}</div>
     <section class="panel" data-span="12">
-      <div class="ph"><h2><${I} n=${t.icon} /><span translate="no">${t.label}</span></h2></div>
+      <div class="ph"><h2><${I} n=${t.icon} /><span translate="no">${t.label}</span></h2>
+        ${t.made && admin && html`<div class="acts"><button class="btn sm ghost" onClick=${() => setEdit({ name: t.name })}><${I} n="pencil" />Change</button></div>`}</div>
+      ${follows && html`<div class="chainbar"><${I} n="list-ordered" />${chain.map((c, i) => html`<span class="tag" key=${i} translate="no">${i + 1} · ${c.label}</span>`)}
+        <span class="tag acc">${`${chain.length + 1} · `}<span translate="no">${t.label}</span></span>
+        <span class="muted sm">Each tool works on what the one before it made. Choose the next tool above and fill in its form.</span><span class="grow"></span>
+        <button class="btn sm ghost" onClick=${() => setChain([])}><${I} n="x" />Start over</button></div>`}
       ${t.detail && html`<p class="pnote" translate="no" dir="auto">${t.detail}</p>`}
+      ${usualText(t.usual) && html`<p class="pnote">${usualText(t.usual)}${t.usual.wh ? ` · ${t.usual.wh < 1000 ? Math.round(t.usual.wh) + " Wh" : (t.usual.wh / 1000).toFixed(2) + " kWh"}` : ""}</p>`}
       ${t.gpu && riskText(S) && html`<p class="pnote warn-t">${riskText(S)} ${t.resume ? "If the power goes, this tool carries on by itself afterwards." : "A long run may be cut off."}</p>`}
+      ${t.gpu && S.gpu?.claim && html`<p class="pnote warn-t">The GPU is booked by <span translate="no">${S.gpu.claim.by}</span> until ${clock(S.gpu.claim.until)}. A tool added to the queue starts when the booking ends.</p>`}
       <div class="createform">
-        ${t.fields.map(f => html`<${Field} key=${t.name + f.name} f=${f} value=${val(f)} onChange=${x => set(f.name, x)} ui=${ui} max=${T.upload_max} />`)}
-        <div class="gobar"><span class="muted sm">${running ? (running.tool !== t.name ? `${running.label} is running and uses the GPU too. Wait for it or stop it.` : `${running.label} is running. Wait for it or stop it.`)
-            : missing.length ? html`Still needed: <span translate="no">${missing.map(f => f.label).join(", ")}</span>` : t.gpu ? "It uses the GPU: one such tool runs at a time." : ""}</span><span class="grow"></span>
-          ${Object.keys(v).length > 0 && html`<button class="btn ghost" onClick=${() => setVals(o => ({ ...o, [t.name]: {} }))}>Reset</button>`}
-          <button class="btn primary" disabled=${!!running || missing.length > 0 || ui.busy.has("tool-run")} onClick=${start}><${I} n="play" />${ui.busy.has("tool-run") ? "Starting…" : "Start"}</button></div>
+        ${t.fields.map(f => html`<${Field} key=${t.name + f.name} f=${f} value=${val(f)} onChange=${x => set(f.name, x)} ui=${ui} max=${T.upload_max} follows=${follows} />`)}
+        <div class="gobar"><span class="muted sm">${follows && !takes.length ? "This tool takes no file, so it cannot follow another. Choose a different one."
+            : missing.length ? html`Still needed: <span translate="no">${missing.map(f => f.label).join(", ")}</span>`
+            : follows && !handed ? "Choose which file is the result of the step before."
+            : running ? (running.tool !== first.name ? `${running.label} is running and uses the GPU too. Wait for it, stop it, or add this to the queue.` : `${running.label} is running. Wait for it, stop it, or add this to the queue.`)
+            : first.gpu ? "It uses the GPU: one such tool runs at a time." : ""}</span><span class="grow"></span>
+          ${(Object.keys(v).length > 0 || follows) && html`<button class="btn ghost" onClick=${() => { setVals(o => ({ ...o, [t.name]: {} })); }}>Reset</button>`}
+          <button class="btn ghost" disabled=${!ready || chain.length >= 5} title="Add another tool that works on what this one makes" onClick=${then}><${I} n="arrow-right" />Then…</button>
+          <label class="field attime"><span>Not before</span><input class="inp" type="time" value=${at} onInput=${e => setAt(e.currentTarget.value)} /></label>
+          <button class="btn" disabled=${!ready || ui.busy.has("tool-run")} title="It starts by itself when the tool and the GPU are free" onClick=${() => start(true)}><${I} n="hourglass" />Add to queue</button>
+          <button class="btn primary" disabled=${!!running || !ready || ui.busy.has("tool-run")} onClick=${() => start(false)}><${I} n="play" />${ui.busy.has("tool-run") ? "Starting…" : "Start"}</button></div>
       </div>
     </section>`}
     ${(T.runs.length > 0 || T.tools.length > 0) && html`<section class="panel" data-span="12">
@@ -140,5 +249,6 @@ export function ToolsPage({ S, ui }) {
         : "On this machine a running tool stops when the dashboard restarts."}</p>`}
     </section>`}
     ${log && html`<${TextModal} title=${log.label} onClose=${() => setLog(null)} load=${async () => (await api("tool-log?id=" + log.id)).text} />`}
+    ${edit && html`<${ToolEditor} name=${edit.name} ui=${ui} onClose=${(changed) => { setEdit(null); if (changed) reload(); }} />`}
   </div>`;
 }

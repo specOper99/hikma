@@ -8,7 +8,26 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import access, actions, admin, blackbox, events, health, llm, metrics, ops, recovery, services, status, studio, tailscale, tools, ups
+from . import (
+    access,
+    actions,
+    admin,
+    blackbox,
+    booking,
+    events,
+    health,
+    llm,
+    metrics,
+    ops,
+    preview,
+    recovery,
+    services,
+    status,
+    studio,
+    tailscale,
+    tools,
+    ups,
+)
 from .config import DASH_PORT, DATA, HERE, OUTPUTS, TAILSCALE
 from .util import HikmaError
 
@@ -90,6 +109,9 @@ class Handler(BaseHTTPRequestHandler):
         ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or None
         who = ident.get("who")
         device = tailscale.device_name(ip)
+        client = self.headers.get("X-Hikma-Client") or ""
+        if not ip and re.fullmatch(r"[\w .-]{1,40}", client):  # a program on this machine that says what it is, such as `hikma mcp`
+            return f"{client} ({device})"
         return f"dashboard ({device}{', ' + who if who and who not in ('this machine', device) else ''})"
 
     def identity(self):
@@ -315,9 +337,12 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(body, dict) and body.get("force") and not access.allows(self.ident["role"], "admin"):
                 # "force" skips a memory check that keeps the computer from freezing
                 return self.send(403, {"ok": False, "error": "only an admin can do this past the memory check"})
-            msg = actions.ACTIONS[name](body, self.source())
+            with booking.allowing(body):
+                msg = actions.ACTIONS[name](body, self.source())
             status._status_cache["t"] = 0
             return self.send(200, {"ok": True, **msg} if isinstance(msg, dict) else {"ok": True, "message": msg})
+        except (booking.Booked, booking.InUse) as e:  # not an error: a question the page puts to the person
+            return self.send(400, {"ok": False, "error": str(e), "booked" if isinstance(e, booking.Booked) else "in_use": True})
         except HikmaError as e:
             events.log_event("error", str(e), self.source())
             return self.send(400, {"ok": False, "error": str(e)})
@@ -328,12 +353,14 @@ class Handler(BaseHTTPRequestHandler):
 def serve(port=DASH_PORT):
     # background work runs only inside the dashboard service, never in a CLI call
     recovery.start()  # first: it sets aside what the previous run left, before anything overwrites it
+    booking.start()
     ops.start_scheduler()
     studio.start()
     admin.start()
     blackbox.start()
     ups.start()
     tools.start()
+    preview.start()
     tailscale.tailscale_info()
     DATA.mkdir(parents=True, exist_ok=True)
     events.trim_events()

@@ -6,7 +6,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import comfy, events, status, system
+from . import booking, comfy, events, status, system
 from .config import CHAT_UNIT, LIVE_MODEL, LLAMA, LLAMA_INI
 from .util import HikmaError, http, read, run
 
@@ -308,6 +308,13 @@ def model_action(model, action, source="hikma", force=False):
         if not plan["ok"]:
             events.log_event("action", f"Refused to load {model_label(model)}: not enough free memory", source)
             raise HikmaError(plan["reason"])
+    booking.check(f"{'Loading' if action == 'load' else 'Unloading'} {model_label(model)}", source)
+    leaving = [m for m in ms if m["status"] == "loaded" and (m["id"] == model) == (action == "unload")]
+    if leaving and not booking.over() and chat_jobs(leaving):
+        doing = "unload it" if action == "unload" else f"load {model_label(model)} in its place"
+        raise booking.InUse(
+            f"{model_label(leaving[0]['id'])} is answering a request right now. Wait for it, or add --over to {doing} anyway."
+        )
     status.note_action("model:" + model)
     for m in ms:  # loading one model unloads the current one
         if action == "load" and m["status"] in LIVE_MODEL and m["id"] != model:

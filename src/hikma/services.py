@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 
-from . import comfy, events, llm, status, tailscale
+from . import booking, comfy, events, llm, status, tailscale
 from .config import ALL, COMFY_LOG, DASH_UNIT, SERVICES, SHARES
 from .util import HikmaError, http, run, tail_text
 
@@ -136,6 +136,8 @@ def _service_action(name, action):
 def service_action(name, action, source="hikma"):
     if action not in ("start", "stop", "restart"):
         raise HikmaError("action must be start, stop or restart")
+    if action != "start" and name in ("all", "chat", "comfyui"):
+        booking.check(f"{'Stopping' if action == 'stop' else 'Restarting'} {'the AI services' if name == 'all' else name}", source)
     if name == "all":
         order = ALL if action == "stop" else list(reversed(ALL))
         msgs = []

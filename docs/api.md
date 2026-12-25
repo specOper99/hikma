@@ -49,6 +49,11 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/held` | viewer | Create requests that wait for their time: id, title, when they are due |
 | `/api/tools` | viewer | your own tools (from the settings) with their forms, and their runs with progress and results |
 | `/api/tool-log?id=<run id>` | operator | what a tool printed |
+| `/api/ledger?n=60&steps=` | viewer | finished jobs and tool runs, newest first: time, peak memory, GPU energy (steps=1: tools' jobs too) |
+| `/api/now` | viewer | everything that runs (chat, ComfyUI, tools, downloads), what waits, the cost so far, and what slows it down |
+| `/api/preview` | viewer | live preview: whether it is on, and the newest picture of the running job (a data: URL) when there is one |
+| `/api/tool-editor` | admin | admin: may tools be added here, the programs that can be chosen, and the tools added so far |
+| `/api/gpu` | viewer | the GPU booking, what uses the GPU now, and how long ago the chat model last answered |
 | `/api/stats?days=30` | viewer | tokens, requests, jobs and GPU energy per day; per-model totals; speed tests |
 
 ## Change
@@ -104,11 +109,16 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/create-later` | operator | `{"at": "07:30", "template": "<id>", "...": "the same fields as create; queued the next time the clock shows that time"}` |
 | `/api/held-cancel` | operator | `{"id": "<held job id>"}` |
 | `/api/comfy-upload` | operator | `{"name": "photo.jpg", "data": "<base64>"}` |
-| `/api/tool-run` | operator | `{"tool": "<name>", "values": {"<field>": "text \| number \| true \| {upload: <id>} \| {output: <file in the outputs folder>}"}}` |
+| `/api/tool-run` | operator | `{"tool": "<name>", "values": {"<field>": "text \| number \| true \| {upload: <id>} \| {output: <file in the outputs folder>}"}, "queue": "true: wait until the tool and the GPU are free (optional)", "at": "HH:MM: wait, and not before this time (optional)", "then": [{"tool": "<a tool that follows>", "values": {}, "into": "<its file field that takes what the step before made>"}]}` |
 | `/api/tool-upload?name=<file name>` | operator | the file itself as the request body; answers with the upload id for a file field |
-| `/api/tool-cancel` | operator | `{"id": "<run id>"}` |
+| `/api/tool-cancel` | operator | `{"id": "<run id; a waiting run leaves the queue, with the steps that follow it>"}` |
 | `/api/tool-resume` | operator | `{"id": "<run id>", "_": "carry on a run that was cut off, failed or was stopped"}` |
 | `/api/tool-forget` | operator | `{"id": "<run id, or omit for every finished run>"}` |
+| `/api/live-preview` | operator | `{"on": true, "_": "show the picture forming for jobs queued from here; each step takes a little longer"}` |
+| `/api/tool-save` | admin | `{"tool": {"name": "my-tool", "label": "My tool", "command": ["<a program in an editor folder>"], "fields": []}}` |
+| `/api/tool-delete` | admin | `{"name": "<a tool that was added in the dashboard>"}` |
+| `/api/gpu-claim` | operator | `{"minutes": 30, "why": "upscaling tests", "as": "<your name; the same name booking again moves the end>"}` |
+| `/api/gpu-release` | operator | `{"id": "<the booking's id, or 'as': the name it was made under, or 'over': true>"}` |
 | `/api/energy-price` | admin | `{"price": 0.15}` |
 | `/api/alert-rules` | admin | `{"gpu_mem": 90, "gpu_temp": 90, "cpu_temp": 95, "disk": 90, "ram_free_gib": 8}` |
 | `/api/cleanup` | admin | `{"kind": "docker \| journal \| comfy-temp \| staging"}` |

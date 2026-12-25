@@ -20,6 +20,13 @@
   hikma events [-n N]                   activity: who changed what, jobs started/finished
   hikma notify [status|on|off|test]     phone alerts (ntfy app, private over Tailscale)
   hikma jobs [--json]                   what chat and ComfyUI are working on now, and recent jobs
+  hikma gpu                             who has booked the GPU, and what uses it now
+  hikma gpu claim <minutes> [why…] [--as <name>]
+                                        book the GPU: while it is booked, Hikma starts no tool, job, mode change or
+                                          model load for anybody else. Prints the booking's id; pass it with your own
+                                          commands as --claim <id> (or HIKMA_CLAIM). Anybody can add --over instead
+  hikma gpu release [<id>] [--as <name>]   end the booking
+  hikma gpu wait [--minutes N]          return once the GPU is free: nothing booked by others, no job, tool or chat request
   hikma cancel [<job id>]               stop the running ComfyUI job, or remove a queued one
   hikma clear-queue                     remove every queued ComfyUI job (the running one continues)
   hikma rerun <job id> [--same-seed]    queue a finished ComfyUI job again (new seed by default)
@@ -43,6 +50,7 @@
   hikma backup                          save Hikma's settings in the data folder (newest 14 kept)
   hikma cleanup <docker|journal|comfy-temp|staging>
   hikma reboot                          restart the computer (refused while a job or update runs)
+  hikma mcp                             the dashboard as tools for an AI session (Model Context Protocol on stdin/stdout)
   hikma serve [--port 8090]             run the web dashboard (normally hikma-dashboard.service)
 
 The same actions are available over HTTP: GET /api/status, POST /api/<action> (see /api/help).
@@ -51,6 +59,7 @@ The same actions are available over HTTP: GET /api/status, POST /api/<action> (s
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -59,6 +68,7 @@ from pathlib import Path
 from . import (
     admin,
     blackbox,
+    booking,
     comfy,
     doctor,
     events,
@@ -172,8 +182,75 @@ def model_set_body(args: list[str]) -> dict:
     return body
 
 
+ALLOW: dict = {}  # what this command said about a booking of the GPU: --over, --claim <id>
+
+
+def take_flag(args: list[str], flag: str) -> str | None:
+    """Remove `flag <value>` from the arguments and return the value."""
+    if flag not in args:
+        return None
+    i = args.index(flag)
+    if i + 1 >= len(args):
+        raise HikmaError(f"{flag} needs a value")
+    value = args[i + 1]
+    del args[i : i + 2]
+    return value
+
+
+def gpu_view() -> dict:
+    """The booking and what uses the GPU: from the dashboard, which knows about running tools, else worked out here."""
+    v = http(f"http://127.0.0.1:{DASH_PORT}/api/gpu", timeout=10)
+    return v if isinstance(v, dict) and "using" in v else booking.view(status.status(full=True))
+
+
+def gpu_wait(minutes: float, sleep=time.sleep) -> int:
+    """Return 0 once nobody else has the GPU booked and nothing uses it, 1 when that takes longer than `minutes`."""
+    end, said = time.time() + minutes * 60, None
+    while True:
+        v = gpu_view()
+        c = v.get("claim")
+        why = [f"booked by {booking.describe(c)}"] if c and c["id"] != ALLOW.get("claim") else []
+        why += [u["text"] for u in v.get("using", [])]
+        if not why:
+            print("The GPU is free")
+            return 0
+        if time.time() >= end:
+            print(f"error: the GPU is still in use after {minutes:g} minutes: {', '.join(why)}", file=sys.stderr)
+            return 1
+        if why != said:
+            print("Waiting for: " + ", ".join(why), flush=True)
+            said = why
+        sleep(10)
+
+
+def gpu_command(args: list[str], src: str) -> int:
+    sub = args[0] if args else "status"
+    name = take_flag(args, "--as")
+    if sub == "status":
+        v = gpu_view()
+        c = v.get("claim")
+        print(f"Booked by {booking.describe(c)} (id {c['id']}, {c['left'] // 60} min left)" if c else "Not booked")
+        print("In use by: " + (", ".join(u["text"] for u in v["using"]) or "nothing"))
+        if v.get("chat_idle") is not None:
+            print(f"The chat model last answered {v['chat_idle'] // 60} min ago")
+    elif sub == "claim":
+        minutes = take_flag(args, "--minutes") or (args[1] if len(args) > 1 else "30")
+        why = " ".join(a for a in args[2:] if not a.startswith("--"))
+        d = booking.gpu_claim({"minutes": minutes, "why": why, "as": name, **ALLOW}, src)
+        print(d["message"])
+        print(f"Its id is {d['id']}: add --claim {d['id']} to your own hikma commands (or set HIKMA_CLAIM), and release it when done.")
+    elif sub == "release":
+        print(booking.gpu_release({"id": args[1] if len(args) > 1 else None, "as": name, **ALLOW}, src))
+    elif sub == "wait":
+        return gpu_wait(float(take_flag(args, "--minutes") or 240))
+    else:
+        raise HikmaError("usage: hikma gpu [claim <minutes> [why] [--as <name>] | release [<id>] | wait [--minutes N]]")
+    return 0
+
+
 def dash_post(action, body):
     """Long jobs run inside the dashboard service, so they outlive this command."""
+    body = {**body, **ALLOW}
     req = urllib.request.Request(
         f"http://127.0.0.1:{DASH_PORT}/api/{action}",
         data=json.dumps(body).encode(),
@@ -198,6 +275,21 @@ def main(argv):
     cmd, args = argv[0], argv[1:]
     src = events.who_cli()
     try:
+        ALLOW.clear()
+        if cmd != "serve":  # what this command says about a booking of the GPU
+            claim_id = take_flag(args, "--claim") or os.environ.get("HIKMA_CLAIM")
+            if "--over" in args:
+                args.remove("--over")
+                ALLOW["over"] = True
+            if claim_id:
+                ALLOW["claim"] = claim_id
+            booking.allow(ALLOW.get("over", False), ALLOW.get("claim", ""))
+        if cmd == "gpu":
+            return gpu_command(args, src)
+        if cmd == "mcp":
+            from . import mcp
+
+            return mcp.serve()
         if cmd == "status":
             s = status.status()
             print(json.dumps(s, indent=1)) if "--json" in args else print_status(s)

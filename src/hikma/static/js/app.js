@@ -11,12 +11,13 @@ import { HardwarePage, LogsPage, ProcessesPage, SchedulePage } from "./pages/ops
 import { ChatPage, CreatePage, GalleryPage, StatsPage, Viewer } from "./pages/studio.js";
 import { Palette, Sheet } from "./palette.js";
 import { CutOff } from "./pages/power.js";
+import { NowPage } from "./pages/now.js";
 import { ToolsPage } from "./pages/tools.js";
 import { TranslateReview } from "./pages/translate.js";
 import { Bell, GO_KEYS, Shortcuts } from "./shell.js";
 
 export const PAGE_VIEWS = { models: ModelsPage, system: SystemPage, processes: ProcessesPage, hardware: HardwarePage, logs: LogsPage, schedule: SchedulePage,
-  health: HealthPage, activity: ActivityPage, chat: ChatPage, create: CreatePage, gallery: GalleryPage, stats: StatsPage, tools: ToolsPage };
+  health: HealthPage, activity: ActivityPage, chat: ChatPage, create: CreatePage, gallery: GalleryPage, stats: StatsPage, tools: ToolsPage, now: NowPage };
 
 /* ---------------- app ---------------- */
 export function App() {
@@ -93,6 +94,13 @@ export function App() {
         if (!(await new Promise(res => setAsk({ title: "Not enough free memory", text: why + " Loading anyway can freeze the computer.", yes: "Load anyway", danger: true, res })))) { refresh(); return; }
         setBusy(b => new Set(b).add(key));
         d = await api(path, { ...body, force: true });
+      }
+      if (!d.ok && (d.booked || d.in_use)) {  // somebody has the GPU, or the chat model is answering: ask, then do it "anyway"
+        setBusy(b => { const n = new Set(b); n.delete(key); return n; });
+        const why = (d.error || "").replace(/\s*(Wait[^.]*|Only its holder ends that), or add --over.*$/, "");
+        if (!(await new Promise(res => setAsk({ title: d.booked ? "The GPU is booked" : "The chat model is answering", text: why, yes: "Do it anyway", danger: true, res })))) { refresh(); return; }
+        setBusy(b => new Set(b).add(key));
+        d = await api(path, { ...(body || {}), over: true });
       }
       d.ok ? toast(d.message) : toast(d.error || "Failed", true);
     }

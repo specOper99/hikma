@@ -137,7 +137,7 @@ export const takeGoto = () => { try { const v = JSON.parse(sessionStorage.getIte
 
 export const PAGES = [["overview", "Overview", "layout-dashboard", "Use"], ["chat", "Chat", "message-square-text", "Use"], ["create", "Create", "wand-sparkles", "Use"],
   ["gallery", "Gallery", "images", "Use"], ["tools", "Tools", "workflow", "Use"], ["models", "Models", "package", "Manage"], ["schedule", "Schedule", "calendar-clock", "Manage"], ["system", "System", "server", "Manage"],
-  ["health", "Health", "heart-pulse", "Watch"], ["stats", "Stats", "chart-column", "Watch"], ["processes", "Processes", "activity", "Watch"], ["hardware", "Hardware", "cpu", "Watch"],
+  ["now", "Now", "activity", "Watch"], ["health", "Health", "heart-pulse", "Watch"], ["stats", "Stats", "chart-column", "Watch"], ["processes", "Processes", "rows-3", "Watch"], ["hardware", "Hardware", "cpu", "Watch"],
   ["logs", "Logs", "scroll-text", "Watch"], ["activity", "Activity", "history", "Watch"]];
 
 /* services turned off in the config are not in the status; hide what depends on them */

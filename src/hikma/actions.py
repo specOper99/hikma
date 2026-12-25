@@ -4,18 +4,23 @@ from . import (
     access,
     admin,
     blackbox,
+    booking,
     comfy,
     doctor,
     health,
+    ledger,
     library,
     llm,
     modes,
     notify,
+    now,
     ops,
+    preview,
     recovery,
     release,
     services,
     settings,
+    status,
     studio,
     system,
     tailscale,
@@ -51,10 +56,12 @@ ACTIONS.update(
         **recovery.ACTIONS,
         **library.ACTIONS,
         **tools.ACTIONS,
+        **booking.ACTIONS,
+        **preview.ACTIONS,
     }
 )
-GET_ROUTES = {"/api/planner": lambda p: llm.planner()}
-for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools):
+GET_ROUTES = {"/api/planner": lambda p: llm.planner(), "/api/gpu": lambda p: status.cached_status()["gpu"]}
+for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools, ledger, now, preview):
     GET_ROUTES.update(_m.GET)
 
 
@@ -206,11 +213,25 @@ API_HELP = {
     "POST /api/tool-run": {
         "tool": "<name>",
         "values": {"<field>": "text | number | true | {upload: <id>} | {output: <file in the outputs folder>}"},
+        "queue": "true: wait until the tool and the GPU are free (optional)",
+        "at": "HH:MM: wait, and not before this time (optional)",
+        "then": [{"tool": "<a tool that follows>", "values": {}, "into": "<its file field that takes what the step before made>"}],
     },
     "POST /api/tool-upload?name=<file name>": "the file itself as the request body; answers with the upload id for a file field",
-    "POST /api/tool-cancel": {"id": "<run id>"},
+    "POST /api/tool-cancel": {"id": "<run id; a waiting run leaves the queue, with the steps that follow it>"},
     "POST /api/tool-resume": {"id": "<run id>", "_": "carry on a run that was cut off, failed or was stopped"},
     "POST /api/tool-forget": {"id": "<run id, or omit for every finished run>"},
+    "GET /api/ledger?n=60&steps=": "finished jobs and tool runs, newest first: time, peak memory, GPU energy (steps=1: tools' jobs too)",
+    "GET /api/now": "everything that runs (chat, ComfyUI, tools, downloads), what waits, the cost so far, and what slows it down",
+    "GET /api/preview": "live preview: whether it is on, and the newest picture of the running job (a data: URL) when there is one",
+    "POST /api/live-preview": {"on": True, "_": "show the picture forming for jobs queued from here; each step takes a little longer"},
+    "GET /api/tool-editor": "admin: may tools be added here, the programs that can be chosen, and the tools added so far",
+    "POST /api/tool-save": {"tool": {"name": "my-tool", "label": "My tool", "command": ["<a program in an editor folder>"], "fields": []}},
+    "POST /api/tool-delete": {"name": "<a tool that was added in the dashboard>"},
+    "GET /api/gpu": "the GPU booking, what uses the GPU now, and how long ago the chat model last answered",
+    "POST /api/gpu-claim": {"minutes": 30, "why": "upscaling tests", "as": "<your name; the same name booking again moves the end>"},
+    "POST /api/gpu-release": {"id": "<the booking's id, or 'as': the name it was made under, or 'over': true>"},
+    "booking": "while the GPU is booked, actions that take it answer with booked: true; send the booking's id as 'claim', or 'over': true",
     "GET /api/stats?days=30": "tokens, requests, jobs and GPU energy per day; per-model totals; speed tests",
     "POST /api/energy-price": {"price": 0.15},
     "POST /api/alert-rules": {"gpu_mem": 90, "gpu_temp": 90, "cpu_temp": 95, "disk": 90, "ram_free_gib": 8},

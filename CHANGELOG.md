@@ -12,6 +12,31 @@ and the project uses [Semantic Versioning](https://semver.org/).
   unit, so it outlives a restart of the dashboard; the phone hears once when it ends; and a tool that keeps its work
   is carried on by itself after a power cut. Arguments are built from the form and never pass through a shell.
   See [docs/tools.md](docs/tools.md).
+- **Now**: a page with everything that is running. Each chat request, the ComfyUI job, tools, downloads and what
+  waits, with memory held, energy so far and, from past runs of the same thing, when it should end
+  (`GET /api/now`). It reads only what Hikma already keeps: looking takes nothing from the work.
+- **A record of every job.** Time, peak memory, lowest free memory and energy of each finished ComfyUI job and tool
+  run (`GET /api/ledger`, *Finished lately* on the Now page). Tools and Create say what past runs took.
+- **Why it is slow.** When generation is held back the Now page names the cause: memory pressure, heat, a chat
+  request and a job sharing the GPU, the power profile, a busy processor or disk, or steps slower than in past runs.
+- **Booking the GPU.** `hikma gpu claim <minutes> [why]` or *Book the GPU*: while it is booked, nothing that takes
+  the GPU is started for anybody else (tools, jobs, mode changes, model loads, speed tests, scheduled actions, held
+  jobs), and everybody sees who has it and until when. `--claim <id>` passes for the holder, `--over` for anyone,
+  on the record. `hikma gpu wait` is for scripts. A chat model that is answering is no longer unloaded or swapped
+  out without a question.
+- **Tools: a queue, and one tool after another.** *Add to queue* starts a run when the tool and the GPU are free,
+  optionally not before a time of day; *Then…* chains tools, each on what the one before made.
+- **Tools can be added on the page** by administrators, for programs in folders the settings name
+  (`[tools] editor_dirs`). Off until a folder is named.
+- **Compare** in the Gallery: two pictures or two videos one over the other with a slider, or side by side.
+- **Live preview** of a job queued from Create, on the Now page. Off unless turned on, since it is the one feature
+  here that costs a job time on each step.
+- **`hikma mcp`**: the dashboard as tools for AI assistants (Model Context Protocol). See [docs/mcp.md](docs/mcp.md).
+
+### Changed
+- Stopping or restarting the chat server or ComfyUI, switching modes, loading and unloading models, freeing
+  ComfyUI's memory and queuing jobs now ask the booking first. Scripts that call these while somebody else has
+  booked the GPU get a refusal that says who has it and until when.
 
 ### Fixed
 - ComfyUI was reported as "running but not responding", and its job vanished from the dashboard, whenever a model

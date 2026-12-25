@@ -42,6 +42,7 @@ def box(tmp_path, monkeypatch):
         ("UPLOADS", folder / "uploads"),
         ("LOGS", folder / "logs"),
         ("FILE", folder / "runs.json"),
+        ("MADE", folder / "made.json"),
         ("OUTPUTS", outputs),
     ):
         monkeypatch.setattr(tools, name, value)
@@ -72,6 +73,12 @@ def box(tmp_path, monkeypatch):
     parsed, problems = tools.parse([spec, other])
     assert not problems
     monkeypatch.setattr(tools, "TOOLS", parsed)
+    monkeypatch.setattr(tools, "_from_settings", dict(parsed))
+    monkeypatch.setattr(tools, "_settings_problems", [])
+    monkeypatch.setattr(tools, "PROBLEMS", [])
+    monkeypatch.setattr(tools, "_made", {})
+    monkeypatch.setattr(tools, "EDITOR_DIRS", [])
+    monkeypatch.setattr(tools.booking, "FILE", tmp_path / "gpu-claim.json")
     return type("Box", (), {"said": said, "prog": prog, "outputs": outputs, "folder": folder, "spec": spec, "tmp": tmp_path})
 
 
@@ -257,7 +264,7 @@ def test_a_run_from_start_to_finish(box):
     assert "'--scenes=3', 'a kite'" in log and "@progress" not in log
     saved = json.loads(tools.FILE.read_text())
     assert saved[0]["status"] == "done" and oct(tools.FILE.stat().st_mode & 0o777) == "0o600"
-    assert tools.summary() == {"n": 2, "running": []}
+    assert tools.summary() == {"n": 2, "running": [], "queued": []}
 
 
 def test_a_failed_run_says_why_and_can_be_carried_on(box):
@@ -453,3 +460,204 @@ def test_tools_in_the_settings_file_load_when_hikma_starts(tmp_path):
     got = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
     assert got.returncode == 0, got.stderr[-600:]
     assert got.stdout.strip() == "['film'] 1 2 ['--scenes=5', '--shape=wide', 'x']"
+
+
+# ---------- waiting in the queue, and one tool after another ----------
+
+
+def test_a_run_can_wait_for_the_tool_to_be_free(box):
+    first = tools.tool_run({"tool": "film", "values": {"idea": "a kite", "slow": True}})["id"]
+    got = tools.tool_run({"tool": "film", "values": {"idea": "a boat"}, "queue": True}, "dashboard (phone)")
+    assert got["message"] == "Idea to film waits in the queue" and box.said[-1][1] == "Idea to film added to the queue"
+    waiting = tools.RUNS[got["id"]]
+    assert waiting["status"] == "queued" and tools.summary()["queued"][0]["id"] == got["id"]
+    assert tools.pump() == 0 and waiting["status"] == "queued"  # the film is still running
+    assert json.loads(tools.FILE.read_text())[1]["status"] == "queued"  # it is kept over a restart
+    tools.tool_cancel({"id": first})
+    assert tools.pump(comfy_busy=True) == 0  # it uses the GPU, and ComfyUI is in the middle of a job
+    assert tools.pump() == 1 and waiting["status"] == "running" and box.said[-1][1] == "Idea to film started from the queue"
+    r = until(box, got["id"], "done")
+    assert "'a boat'" in tools.log_text(r["id"])["text"]
+
+
+def test_a_waiting_run_respects_a_booking_and_a_time_of_day(box):
+    held = tools.booking.gpu_claim({"minutes": 30, "as": "tests"}, "a")
+    got = tools.tool_run({"tool": "film", "values": {"idea": "a kite"}, "queue": True})
+    assert tools.pump() == 0  # the GPU is booked by someone else
+    tools.booking.gpu_release({"id": held["id"]}, "a")
+    later = tools.tool_run({"tool": "notes", "values": {}, "at": "03:30"})
+    r = tools.RUNS[later["id"]]
+    assert r["status"] == "queued" and 0 < r["at"] - time.time() <= 86400 and time.localtime(r["at"])[3:5] == (3, 30)
+    assert "waits in the queue for 03:30" in later["message"]
+    assert tools.pump() == 1 and tools.RUNS[got["id"]]["status"] == "running" and r["status"] == "queued"
+    assert tools.pump(now=r["at"] + 1) == 1 and r["status"] == "running"
+    with pytest.raises(HikmaError, match="HH:MM"):
+        tools.tool_run({"tool": "notes", "values": {}, "at": "soon"})
+    until(box, got["id"], "done")
+    until(box, later["id"], "done")
+
+
+def test_the_holder_of_a_booking_can_queue_for_itself(box):
+    held = tools.booking.gpu_claim({"minutes": 30, "as": "tests"}, "a")
+    with tools.booking.allowing({"claim": held["id"]}):
+        got = tools.tool_run({"tool": "film", "values": {"idea": "a kite"}, "queue": True}, "a")
+    assert tools.RUNS[got["id"]]["claim"] == held["id"] and tools.pump() == 1
+    until(box, got["id"], "done")
+
+
+def test_one_tool_after_another_works_on_what_the_first_made(box):
+    got = tools.tool_run(
+        {
+            "tool": "film",
+            "values": {"idea": "a kite"},
+            "then": [{"tool": "film", "values": {"idea": "again", "scenes": 2}, "into": "source"}],
+        },
+        "dashboard (phone)",
+    )
+    assert box.said[-1][1] == "Idea to film started, then Idea to film"
+    step = next(r for r in tools.RUNS.values() if r.get("after") == got["id"])
+    assert step["status"] == "queued" and step["shown"]["source"] == "the result of the step before"
+    assert tools.pump() == 0  # the first is still running
+    until(box, got["id"], "done")
+    assert tools.pump() == 1 and step["shown"]["source"] == "result.mp4" and "values" not in step
+    assert step["argv"][-3:] == ["--scenes=2", f"--file={box.outputs / 'made' / 'result.mp4'}", "again"]
+    assert box.said[-1][1] == "Idea to film started on what Idea to film made"
+    until(box, step["id"], "done")
+    view = tools.view()["runs"]
+    assert {r["id"]: r.get("after") for r in view}[step["id"]] == got["id"]
+
+
+def test_a_chain_stops_where_a_step_fails_or_made_nothing_to_carry_on_with(box):
+    then = [{"tool": "film", "values": {"idea": "y"}}, {"tool": "film", "values": {"idea": "z"}}]
+    got = tools.tool_run({"tool": "film", "values": {"idea": "x", "fail": True}, "then": then})
+    until(box, got["id"], "failed")
+    assert tools.pump() == 0
+    steps = [r for r in tools.RUNS.values() if r.get("after")]
+    assert [r["status"] for r in steps] == ["cancelled", "cancelled"] and steps[0]["detail"] == "the step before it did not finish"
+    assert box.said[-1][1] == "Idea to film was not started: the step before it did not finish"
+    box.spec["fields"][-1]["accept"] = [".wav"]  # the film makes an .mp4: nothing for a field that wants a recording
+    tools.TOOLS.update(tools.parse([box.spec])[0])
+    got = tools.tool_run({"tool": "notes", "values": {}, "then": [{"tool": "film", "values": {"idea": "y"}, "into": "source"}]})
+    until(box, got["id"], "done")
+    tools.pump()
+    step = next(r for r in tools.RUNS.values() if r.get("after") == got["id"])
+    assert step["status"] == "cancelled" and "made no file ending in .wav" in step["detail"]
+
+
+@pytest.mark.parametrize(
+    "then, why",
+    [
+        ([{"tool": "nope"}], "no such tool"),
+        ([{"tool": "notes"}], "Notes takes no file"),
+        ([{"tool": "film", "values": {"idea": "y"}, "into": "idea"}], "say which of its files"),
+        ([{"tool": "film", "values": {}, "into": "source"}], "Idea: this is needed"),
+        ([{"tool": "film", "values": {"idea": "y", "source": {"output": "a.mp4"}}}], "is the result of the step before"),
+        ([{"tool": "film", "values": {"idea": "y"}}] * 6, "at most 5 tools"),
+        ("film", "at most 5 tools"),
+    ],
+)
+def test_a_wrong_chain_starts_nothing(box, then, why):
+    with pytest.raises(HikmaError, match=why):
+        tools.tool_run({"tool": "film", "values": {"idea": "x"}, "then": then})
+    assert not tools.RUNS
+
+
+def test_a_waiting_run_can_be_taken_off_the_queue_with_what_follows_it(box):
+    got = tools.tool_run({"tool": "film", "values": {"idea": "x"}, "queue": True, "then": [{"tool": "film", "values": {"idea": "y"}}]})
+    assert tools.tool_cancel({"id": got["id"]}) == "Taken off the queue"
+    assert [r["status"] for r in tools.RUNS.values()] == ["cancelled", "cancelled"] and tools.pump() == 0
+    assert tools.tool_forget({}) == "2 removed from the list"
+    for _ in range(tools.QUEUE):
+        tools.tool_run({"tool": "notes", "values": {}, "queue": True})
+    with pytest.raises(HikmaError, match="at most 20 runs can wait"):
+        tools.tool_run({"tool": "notes", "values": {}, "queue": True})
+    with pytest.raises(HikmaError, match="still running or waiting"):
+        tools.tool_forget({"id": next(iter(tools.RUNS))})
+
+
+# ---------- tools added in the dashboard ----------
+
+
+def test_adding_tools_in_the_dashboard_is_off_until_the_settings_name_a_folder(box):
+    made = {"name": "echo", "label": "Echo", "command": [str(box.prog)], "fields": [{"name": "text", "kind": "text", "required": True}]}
+    assert tools.editor_view()["enabled"] is False and tools.view()["editor"] is False
+    with pytest.raises(HikmaError, match="turned off"):
+        tools.tool_save({"tool": made})
+    tools.MADE.parent.mkdir(parents=True, exist_ok=True)
+    tools.MADE.write_text(json.dumps([made]))  # a file left from before, or put there by hand: not read while it is off
+    tools.load_tools()
+    assert "echo" not in tools.TOOLS
+
+
+def test_a_tool_added_in_the_dashboard_runs_only_a_program_from_the_owners_folders(box, monkeypatch, tmp_path):
+    monkeypatch.setattr(tools, "EDITOR_DIRS", [str(tmp_path)])
+    made = {
+        "name": "echo",
+        "label": "Echo",
+        "command": [str(box.prog), "--quiet"],
+        "secret": "dropped",
+        "fields": [{"name": "text", "kind": "text", "required": True, "hint": "", "nope": 1}],
+    }
+    assert tools.tool_save({"tool": made}, "dashboard (admin)") == "Echo added" and box.said[-1][1] == "Tool Echo added (my-tool)"
+    saved = json.loads(tools.MADE.read_text())
+    assert saved == [
+        {
+            "name": "echo",
+            "label": "Echo",
+            "command": [str(box.prog), "--quiet"],
+            "fields": [{"name": "text", "kind": "text", "required": True}],
+        }
+    ]
+    assert oct(tools.MADE.stat().st_mode & 0o777) == "0o600"
+    shown = {t["name"]: t["made"] for t in tools.view()["tools"]}
+    assert shown == {"film": False, "notes": False, "echo": True} and tools.view()["editor"]
+    ed = tools.editor_view()
+    assert ed["enabled"] and str(box.prog) in ed["programs"] and ed["made"][0]["name"] == "echo"
+    r = until(box, tools.tool_run({"tool": "echo", "values": {"text": "hello"}})["id"], "done")
+    assert "'--quiet', 'hello'" in tools.log_text(r["id"])["text"]
+    assert tools.tool_save({"tool": {**made, "label": "Echo twice"}}) == "Echo twice saved" and tools.TOOLS["echo"]["label"] == "Echo twice"
+    for wrong, why in (
+        ({**made, "command": ["/bin/sh", "-c", "id"]}, "must be in one of the folders"),
+        ({**made, "command": ["sh"]}, "must be in one of the folders"),
+        ({**made, "name": "film"}, "a tool in the settings file has that name"),
+        ({**made, "name": "Bad Name"}, "short name"),
+        ({**made, "command": "rm -rf"}, "give its command as a list"),
+        ({**made, "fields": [{"name": "x", "kind": "magic"}]}, "kind must be one of"),
+        ({**made, "fields": [{"name": f"f{i}", "kind": "text"} for i in range(31)]}, "at most 30 fields"),
+        ("echo", "give the tool"),
+    ):
+        with pytest.raises(HikmaError, match=why):
+            tools.tool_save({"tool": wrong})
+    link = tmp_path / "sneaky"
+    link.symlink_to("/bin/sh")  # a link inside the folder is the owner's own doing; one outside it is refused
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "tool").symlink_to(box.prog)
+    with pytest.raises(HikmaError, match="must be in one of the folders"):
+        tools.tool_save({"tool": {**made, "command": [str(outside / "tool")]}})
+    with pytest.raises(HikmaError, match="not added here"):
+        tools.tool_delete({"name": "film"})
+    waiting = tools.tool_run({"tool": "echo", "values": {"text": "x"}, "queue": True})["id"]
+    with pytest.raises(HikmaError, match="running or waiting"):
+        tools.tool_delete({"name": "echo"})
+    tools.tool_cancel({"id": waiting})
+    assert (
+        tools.tool_delete({"name": "echo"}) == "Echo twice removed"
+        and "echo" not in tools.TOOLS
+        and json.loads(tools.MADE.read_text()) == []
+    )
+
+
+def test_a_made_tool_whose_program_left_the_folder_is_left_out_and_explained(box, monkeypatch, tmp_path):
+    monkeypatch.setattr(tools, "EDITOR_DIRS", [str(tmp_path)])
+    tools.tool_save({"tool": {"name": "echo", "command": [str(box.prog)], "fields": []}})
+    monkeypatch.setattr(tools, "EDITOR_DIRS", [str(tmp_path / "other")])
+    tools.load_tools()
+    assert "echo" not in tools.TOOLS and tools.view()["problems"][0].startswith("echo: the program must be in one of the folders")
+
+
+def test_changing_tools_is_for_administrators():
+    from hikma import access
+
+    assert "tool-save" not in access.OPERATOR_ACTIONS and "tool-delete" not in access.OPERATOR_ACTIONS
+    assert access.GET_ROLES["/api/tool-editor"] == "admin"

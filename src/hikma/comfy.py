@@ -5,7 +5,7 @@ import secrets
 import time
 import urllib.parse
 
-from . import events
+from . import booking, events, ledger, preview
 from .config import COMFY, COMFY_LOG, COMFY_UNIT, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, http, run, tail_text
 
@@ -74,6 +74,7 @@ def comfy_free(source="hikma"):
     q = comfy()
     if q.get("up") and (q.get("running") or q.get("pending")):
         raise HikmaError("ComfyUI is generating right now; free its memory after the job finishes")
+    booking.check("Freeing ComfyUI's memory", source)
     r = http(COMFY + "/free", {"unload_models": True, "free_memory": True}, timeout=30)
     if r is None:
         raise HikmaError("ComfyUI is not running")
@@ -141,6 +142,12 @@ def describe_graph(graph):
     return d
 
 
+def signature(graph):
+    """What makes two jobs "the same workflow": the same kinds of nodes, the same models and the same output name."""
+    d = describe_graph(graph)
+    return "|".join(sorted({n.get("class_type", "") for n in graph.values()})) + "|" + ",".join(d["models"]) + "|" + (d["output"] or "")
+
+
 def comfy_jobs():
     """Running and queued ComfyUI jobs with their details, plus the last finished ones."""
     q = http(COMFY + "/queue", timeout=2)
@@ -154,6 +161,7 @@ def comfy_jobs():
                     "id": it[1],
                     "number": it[0],
                     "state": "running" if state == "queue_running" else "queued",
+                    "sig": ledger.short(signature(it[2])) if len(it) > 2 and isinstance(it[2], dict) else "",
                     **describe_graph(it[2] if len(it) > 2 else {}),
                 }
             )
@@ -225,13 +233,14 @@ def comfy_rerun(job_id, new_seed=True, source="hikma"):
     item = (h or {}).get(job_id) if isinstance(h, dict) else None
     if not item or not item.get("prompt"):
         raise HikmaError("that job is not in ComfyUI's history any more")
+    booking.check("Queuing a job", source)
     graph = item["prompt"][2]
     if new_seed:
         for node in graph.values():
             for k in SEED_KEYS:
                 if isinstance(node.get("inputs", {}).get(k), (int, float)):
                     node["inputs"][k] = secrets.randbelow(2**50)
-    r = http(COMFY + "/prompt", {"prompt": graph, "client_id": "hikma"}, timeout=10)
+    r = http(COMFY + "/prompt", {"prompt": graph, "client_id": preview.CLIENT, **preview.extra()}, timeout=10)
     if not isinstance(r, dict) or not r.get("prompt_id"):
         raise HikmaError(f"ComfyUI did not accept the job: {r}")
     d = describe_graph(graph)

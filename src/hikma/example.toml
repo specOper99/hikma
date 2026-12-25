@@ -83,6 +83,9 @@ extra = [
 # service, shows its progress and log, and tells your phone when it ends. See docs/tools.md.
 upload_max_gib = 4    # the largest file that can be sent to a tool from the browser
 auto_resume = true    # after a power cut, carry on the tools that can (those with "resume")
+# Folders of your own programs. While this is empty, tools come from this file only. Name a folder and an
+# administrator can also add and change tools on the Tools page, for programs in these folders and no others.
+editor_dirs = []      # for example ["~/bin"]
 
 # [[tools.list]]
 # name = "minutes"

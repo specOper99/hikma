@@ -41,8 +41,9 @@ The pictures are taken from the demo: the machine, the models and the jobs in th
 | **Overview** | GPU memory by owner, live readings, one-click modes (Chat, Video, All on, All off), and what chat and ComfyUI are doing right now, side by side. |
 | **Chat** | Talk to the loaded model from the dashboard, with saved conversations and pictures for models that can see; put a second model's answer beside the first; run repeatable speed tests. |
 | **Create** | Make images and videos from your own ComfyUI workflows: edit the prompt, size, steps or seed, upload a start image, queue several at once or hold a job until a calmer hour. Templates come from the workflow ComfyUI saves inside every result. Hikma learns how much memory each workflow needs and **warns before a job that will not fit** next to the loaded chat model. |
-| **Gallery** | Everything ComfyUI made, with the prompt, model and seed of each file; "make more like this"; delete to the Trash. |
-| **Tools** | **Your own programs** with a form: a script that chains several models, a converter, a backup. Start one from your phone, send it a file, follow its progress, open what it made. It keeps running when the dashboard restarts and carries on by itself after a power cut. See [docs/tools.md](docs/tools.md). |
+| **Gallery** | Everything ComfyUI made, with the prompt, model and seed of each file; "make more like this"; compare two with a slider; delete to the Trash. |
+| **Tools** | **Your own programs** with a form: a script that chains several models, a converter, a backup. Start one from your phone, send it a file, follow its progress, open what it made. It keeps running when the dashboard restarts and carries on by itself after a power cut. Queue runs for the night, or chain tools so that each works on what the one before made. See [docs/tools.md](docs/tools.md). |
+| **Now** | **Everything that is running, in one place**: chat requests, the ComfyUI job, tools and downloads, with memory, energy so far and when each should end, a line that says **why it is slow** when it is, and a record of what every finished job took. **Book the GPU** so that nothing else is started on it while you work; tools, scheduled actions and AI assistants respect the booking. Looking costs the work nothing. |
 | **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. Each model has **settings**: context length, a thinking limit, a LoRA, and your own chat template when the built-in one fails. **Which model for what** keeps your note for each model next to how much it is used. A **memory planner** shows what each model needs at every context length, with room kept free for video. |
 | **Health** | 30+ checks, from "does each service answer" to a **Strix Halo tuning checklist** (TTM limit, firmware VRAM, kernel, ROCm, MES firmware, GPU hangs, llama.cpp flags), plus per-service uptime history. |
 | **Stats** | Tokens per day and per model, images and videos made, chip energy and its cost. |
@@ -134,6 +135,8 @@ See [SECURITY.md](SECURITY.md) for reporting a vulnerability.
 | [User guide](docs/user-guide.md) | what each page is for, alerts, automation |
 | [Troubleshooting](docs/troubleshooting.md) | what you see, why, and what to do |
 | [Strix Halo settings](docs/strix-halo.md) | memory, kernel, firmware and llama.cpp, with sources |
+| [Your own tools](docs/tools.md) | programs of yours on the Tools page: forms, the queue, chains |
+| [AI assistants (MCP)](docs/mcp.md) | the dashboard as tools for Claude Code, OpenCode and other MCP clients |
 | [API reference](docs/api.md) | every route, its role and its body |
 | [Architecture](docs/architecture.md) | how the code is organised |
 | [Releasing](docs/releasing.md) | tagging a release, screenshots, publishing to PyPI |

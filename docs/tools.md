@@ -89,6 +89,34 @@ the folder, when
 How the program resumes is up to it. A simple way: write each finished step's result into the job folder, and skip
 the steps whose result is already there.
 
+## The queue, and one tool after another
+
+*Add to queue* (or `"queue": true` in `POST /api/tool-run`) keeps a run until it can start: its tool is not
+running, no other tool that uses the GPU is, ComfyUI has no job, and nobody else has booked the GPU. `"at": "23:30"`
+also waits for that time of day. Runs start in the order they were added, up to 20 can wait, and the queue is kept
+over a restart or a power cut. A waiting run is removed with *Take off the queue*.
+
+*Then…* (or `"then": [{"tool": …, "values": {…}, "into": "<file field>"}]`, up to five) puts tools behind the first.
+Each starts when the one before it has finished, with that tool's first result of a fitting kind as its file. If a
+step fails or is stopped, the steps behind it are not started. Every step is checked when the chain is made, so a
+missing field is reported at once and not hours later.
+
+## Adding tools on the page
+
+By default tools come from the settings file only. To add and change them on the Tools page, name the folders that
+hold your programs:
+
+```toml
+[tools]
+editor_dirs = ["~/bin"]
+```
+
+After a restart, administrators see *Add a tool*. The form offers the programs in those folders and no others, and
+a tool made this way is refused if its program is anywhere else. That is the whole of the safety here, so name only
+folders whose programs you are content to see started from the dashboard: a tool is a command that runs on this
+machine as you, with what people type into its form. Tools made on the page are kept in the data folder
+(`tools/made.json`); those from the settings file cannot be changed on the page.
+
 ## How a tool runs
 
 Where the user's systemd manager is available (the usual case), each run is its own transient unit named
@@ -97,10 +125,13 @@ Where the user's systemd manager is available (the usual case), each run is its 
 dashboard stops (and is carried on afterwards if it can).
 
 The program runs as your user, in your home folder, with the dashboard's `PATH` and the variable `HIKMA_TOOL_RUN`
-set to the run's id.
+set to the run's id. A tool that uses the GPU is not started while somebody else has booked it. When the holder of
+the booking starts it (or somebody starts it "anyway"), the booking's id is in `HIKMA_CLAIM` (or `HIKMA_OVER`): a
+program that itself asks the dashboard for something, such as unloading the chat model, sends it as `"claim"`.
 
 ## API
 
 `GET /api/tools` lists the tools with their forms and the runs with progress and results; `POST /api/tool-run`,
 `/api/tool-cancel`, `/api/tool-resume`, `/api/tool-forget` and `/api/tool-upload` act on them, and
-`GET /api/tool-log?id=` returns what a run printed. See [api.md](api.md).
+`GET /api/tool-log?id=` returns what a run printed. Administrators also have `GET /api/tool-editor`,
+`POST /api/tool-save` and `/api/tool-delete`. See [api.md](api.md).

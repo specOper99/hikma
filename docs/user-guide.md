@@ -47,6 +47,15 @@ and the files it made; the phone hears once when it ends. A run keeps going when
 power cut, a tool that keeps its work carries on by itself, and *Carry on* does the same for a run that failed or
 that you stopped. The page appears once a tool is listed in the settings: see [tools.md](tools.md).
 
+*Add to queue* keeps a run until the tool and the GPU are free (and, with *Not before*, until a time of day): fill
+the queue in the evening and it works through the night, one run after another. *Then…* puts another tool behind the
+one you filled in, working on what it made: idea to film, then sharpen, then dub. Under the tool's name the page
+says what its past runs took.
+
+**Compare.** In the Gallery, press *Select*, tick two pictures or two videos, then *Compare*: one lies over the
+other with a slider between them, or they stand side by side. Two videos play in step. Useful for a sharpened video
+next to its original, or an edit next to the picture it started from.
+
 ## Manage
 
 **Models.**
@@ -70,6 +79,33 @@ or chat is running.
 check.
 
 ## Watch
+
+**Now.** Everything that is running, in one place: each chat request (model, speed, how full its context is), the
+ComfyUI job (step, seconds a step, memory held and its peak, energy so far), tools, downloads, and what waits. Where
+the same job or tool has run before, the page says when this one should end. *Finished lately* keeps the time, peak
+memory and energy of each finished job and tool run (`GET /api/ledger`).
+
+Looking costs the work nothing. Every figure comes from readings Hikma takes anyway every five seconds, or from
+files the kernel keeps; nothing asks the GPU or a model. The whole dashboard uses about a twentieth of one processor
+thread and no GPU.
+
+*Why it is slow* appears when something holds the work back, and names it: memory is short (programs waited for
+it), the chip is hot enough to slow itself down, a chat request and a ComfyUI job share the GPU, the power profile
+is not *performance*, other programs keep the processor or the disk busy, or the steps of this job take longer than
+in its past runs.
+
+*Live preview* shows the picture as it forms, for jobs queued from Create. It is **off unless you turn it on**,
+because it is the one thing here that costs the job something: ComfyUI makes a small picture after every step.
+Jobs from tools or from ComfyUI's own page are never changed.
+
+**Booking the GPU.** One person or session can book the GPU for a while (*Book the GPU* on the Now page, or
+`hikma gpu claim 45 upscaling tests`). While it is booked, Hikma starts no tool, job, mode change, model load or
+speed test for anybody else, scheduled actions and held jobs wait, and queued tools start when the booking ends.
+Everybody sees who has it, until when and what for. The holder's own commands pass with the booking's id
+(`--claim <id>`, or `HIKMA_CLAIM`); anybody may still say "anyway" (`--over`, or *Do it anyway* on the page), and
+that is written to the activity log. A booking ends at its time, when its holder ends it, or when the computer
+restarts. `hikma gpu wait` returns once the GPU is free, for scripts. Separately, a chat model that is in the
+middle of an answer is not unloaded or swapped out without the same question.
 
 **Health.** Checks that every service answers and that the machine is tuned well, with the fix for each problem. Below:
 uptime, muting, alerts to other apps, and backups.
@@ -150,3 +186,6 @@ scrape_configs:
 ```
 
 The full list of routes is in [api.md](api.md). On the machine itself, `hikma help` lists the same actions as commands.
+
+**AI assistants.** `hikma mcp` offers the dashboard to an assistant as tools (Model Context Protocol): status, what
+is running, booking the GPU and waiting for it, models, tools, the activity log. See [mcp.md](mcp.md).

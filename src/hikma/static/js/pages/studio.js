@@ -2,6 +2,8 @@
 import { tr } from "../i18n.js";
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, Panel, Seg, Stat, bar, useJSON } from "../components.js";
+import { Compare } from "./compare.js";
+import { usualText } from "./now.js";
 import { ago, api, cap, dur, GB, go, I, KIND_ICON, liveModel, loc, lsGet, lsSet, mname, modeConfirm, riskText, now, takeGoto } from "../lib.js";
 
 /* ---------------- studio pages: chat, create, gallery, stats ---------------- */
@@ -313,7 +315,7 @@ export function CreatePage({ S, ui }) {
         ${more && [...neg, ...other].map(x => html`<label class="field" key=${x.key}><span>${x.negative ? "Avoid · " : ""}${x.label}</span>
           <textarea class="inp ta" rows="3" value=${val(x.key, x.value)} onInput=${e => setV({ ...v, [x.key]: e.currentTarget.value })}></textarea></label>`)}
         <div class="gobar"><label class="field sm-f"><span>Jobs to queue</span><select class="sel" value=${count} onChange=${e => setCount(+e.currentTarget.value)}>${[1, 2, 3, 4, 6, 8].map(n => html`<option value=${n}>${n}</option>`)}</select></label>
-          <span class="muted sm">${f.seeds.length ? "Each one gets a new random seed unless you set one." : ""}${t.mem ? html` <span title="The most memory ComfyUI held during past runs of this template">${`Past runs used up to ${Math.round(t.mem.peak / 2 ** 30)} GiB of memory.`}</span>` : ""}</span><span class="grow"></span>
+          <span class="muted sm">${f.seeds.length ? "Each one gets a new random seed unless you set one." : ""}${t.mem ? html` <span title="The most memory ComfyUI held during past runs of this template">${`Past runs used up to ${Math.round(t.mem.peak / 2 ** 30)} GiB of memory.`}</span>` : ""}${usualText(t.usual) ? ` ${usualText(t.usual)}.` : ""}</span><span class="grow"></span>
           ${Object.keys(v).length > 0 && html`<button class="btn ghost" onClick=${() => setV({})}>Reset</button>`}
           <button class="btn ghost" aria-expanded=${String(later)} onClick=${() => { setLater(!later); if (!at) setAt(calm || "07:00"); }}><${I} n="clock" />Later</button>
           <button class="btn primary" disabled=${!up || ui.busy.has("create")} onClick=${() => submit()}><${I} n="play" />${ui.busy.has("create") ? "Queuing…" : count > 1 ? `Make ${count}` : "Make it"}</button></div>
@@ -379,19 +381,22 @@ export function Viewer({ it, ui, onClose, onChanged }) {
 
 export function GalleryPage({ ui }) {
   const [type, setType] = useState("all"), [q, setQ] = useState(""), [qq, setQQ] = useState(""), [lim, setLim] = useState(60);
-  const [selecting, setSelecting] = useState(false), [sel, setSel] = useState(new Set());
+  const [selecting, setSelecting] = useState(false), [sel, setSel] = useState(new Set()), [cmp, setCmp] = useState(null);
   const path = "gallery?" + new URLSearchParams({ type, q: qq, limit: lim });
   const [G, reload] = useJSON(path, [path], 30000);
   useEffect(() => { const t = setTimeout(() => setQQ(q), 300); return () => clearTimeout(t); }, [q]);
   const del = () => ui.act("bulkdel", "output-delete", { files: [...sel] }, { title: `Move ${sel.size} file${sel.size > 1 ? "s" : ""} to the trash?`,
     text: "They go to the server's Trash, where they can be restored.", yes: "Move to trash", danger: true }).then(() => { setSel(new Set()); setSelecting(false); reload(); });
+  const picked = (G?.items || []).filter(it => sel.has(it.rel));
+  const two = sel.size === 2 && picked.length === 2 && picked[0].type === picked[1].type && ["image", "video"].includes(picked[0].type) ? [...picked].sort((x, y) => x.mtime - y.mtime) : null;
   return html`<div class="grid page">
     <div class="pagehead"><h1>Gallery</h1><p class="muted">${G ? `${G.count} file${G.count === 1 ? "" : "s"} · ${GB(G.bytes)} in ~/Pictures/AI` : "Everything ComfyUI has made."}</p></div>
     <section class="panel" data-span="12">
       <div class="filters">
         <${Seg} label="Type" value=${type} onChange=${setType} options=${[["all", "All"], ["image", `Images${G ? " " + G.counts.image : ""}`], ["video", `Videos${G ? " " + G.counts.video : ""}`], ["3d", "3D"]]} />
         <div class="inp-i grow"><${I} n="search" /><input class="inp" placeholder="Search prompts, models, file names" value=${q} onInput=${e => setQ(e.currentTarget.value)} aria-label="Search the gallery" /></div>
-        ${selecting ? html`<button class="btn danger" disabled=${!sel.size} onClick=${del}><${I} n="trash-2" />Delete ${sel.size || ""}</button><button class="btn ghost" onClick=${() => { setSelecting(false); setSel(new Set()); }}>Done</button>`
+        ${selecting ? html`<button class="btn" disabled=${!two} title="Choose two pictures or two videos to see them one over the other" onClick=${() => setCmp(two)}><${I} n="columns-2" />Compare</button>
+          <button class="btn danger" disabled=${!sel.size} onClick=${del}><${I} n="trash-2" />Delete ${sel.size || ""}</button><button class="btn ghost" onClick=${() => { setSelecting(false); setSel(new Set()); }}>Done</button>`
           : html`<button class="btn ghost" onClick=${() => setSelecting(true)}><${I} n="circle-check" />Select</button>`}
       </div>
       ${!G ? html`<div class="quiet mx">Loading…</div>` : G.items.length ? html`<div class="cards">${G.items.map(it => html`<${Card} key=${it.rel} it=${it} selecting=${selecting} selected=${sel.has(it.rel)}
@@ -399,6 +404,7 @@ export function GalleryPage({ ui }) {
         ${G.count > G.items.length && html`<div class="padded"><button class="btn" onClick=${() => setLim(lim + 60)}>Show more (${G.count - G.items.length} left)</button></div>`}`
         : html`<div class="quiet mx">${qq || type !== "all" ? "Nothing matches." : "Nothing made yet."}</div>`}
     </section>
+    ${cmp && html`<${Compare} items=${cmp} onClose=${() => setCmp(null)} />`}
   </div>`;
 }
 

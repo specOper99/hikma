@@ -7,7 +7,27 @@ import sys
 import threading
 import time
 
-from . import admin, comfy, events, health, jobmem, llm, modes, notify, recovery, services, settings, studio, system, tailscale, tools, ups
+from . import (
+    admin,
+    booking,
+    comfy,
+    events,
+    health,
+    jobmem,
+    ledger,
+    llm,
+    modes,
+    notify,
+    preview,
+    recovery,
+    services,
+    settings,
+    studio,
+    system,
+    tailscale,
+    tools,
+    ups,
+)
 from .config import COMFY, DATA, SERVICES
 from .util import http, read
 
@@ -121,6 +141,7 @@ def status(full=True):
         s["power_risk"] = None if s["ups"] else blackbox.risk_now()  # a UPS rides through a cut
         s["tasks"] = admin.tasks_public()
         s["tools"] = tools.summary()
+        s["gpu"] = booking.view(s)
     return s
 
 
@@ -192,7 +213,7 @@ def detect_changes(prev, cur):
                 took = int((end - stamps["execution_start"]) / 1000)
         newest = comfy.outputs(1)
         dur = (f" in {took // 60} min {took % 60} s" if took >= 60 else f" in {took} s") if took else ""
-        studio.job_finished(pc["job_id"], "error" if state == "error" else "success", took)
+        studio.job_finished(pc["job_id"], "error" if state == "error" else "success", took, step_of=tools.quiet())
         if state == "error":
             events.log_event("job_failed", f"ComfyUI job failed{dur}", "detected", {"took": took})
         else:
@@ -236,6 +257,20 @@ ALERT_HOLD = 30  # seconds an alert must last before it is logged and pushed  # 
 LATEST = None  # the sampler's newest snapshot, for the black box
 
 
+def follow(cur):
+    """Tell the ledger what runs now, so that it can add up the time, memory and energy of each job."""
+    running = {}
+    job = cur["comfy"].get("job_id")
+    preview.note(job)
+    held = jobmem._run["now"] if job else 0
+    if job:
+        running["comfy:" + job] = {"held": held, "step": (cur["comfy"].get("progress") or {}).get("step")}
+    for r in tools.summary()["running"]:
+        running["tool:" + r["id"]] = {"held": held}
+    m = cur["machine"]
+    ledger.tick(running, (m.get("gpu") or {}).get("power"), m["ram"]["total"] - m["ram"]["used"] if m["ram"]["total"] else None)
+
+
 def sampler():
     global LATEST
     prev = None
@@ -251,6 +286,8 @@ def sampler():
             studio.tick(cur)
             studio.run_held()
             jobmem.tick(cur["comfy"].get("job_id"), next((v.get("pid") for v in cur["services"] if v["name"] == "comfyui"), None))
+            follow(cur)
+            tools.pump(bool(cur["comfy"].get("running") or cur["comfy"].get("pending")))
             seen_now = set()
             for al in alerts(cur):
                 key = al.get("key")

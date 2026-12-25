@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import events, llm, settings, status
+from . import booking, events, llm, settings, status
 from .config import CHAT_UNIT, COMFY_UNIT, DASH_PORT, DASH_UNIT, DATA, SERVICES, SHARES, SPEECH_UNIT, UID
 from .util import HikmaError, run
 
@@ -730,7 +730,7 @@ def _busy():
         return "a ComfyUI job is running"
     if s.get("chat_jobs"):
         return "a chat request is running"
-    return None
+    return booking.standing()
 
 
 def _run_item(it, manual=False):

@@ -2,12 +2,15 @@
 
 import time
 
-from . import comfy, events, llm, services, settings
+from . import booking, comfy, events, llm, services, settings
 from .config import ALL, LIVE_MODEL, SERVICES
 from .util import HikmaError
 
 
 def mode(name, source="hikma"):
+    if name not in ("chat", "video", "on", "off"):
+        raise HikmaError("mode must be chat, video, on or off")
+    booking.check(f"Switching to {name} mode", source)
     msgs = []
     if name == "on":
         msgs.append(services.service_action("all", "start", source))

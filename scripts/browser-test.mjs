@@ -21,7 +21,7 @@ const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : 
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097), CDP = +(process.env.HIKMA_CDP_PORT || 9334);
 const base = site || `http://127.0.0.1:${PORT}`;
-const PAGES = ["overview", "chat", "create", "gallery", "tools", "models", "schedule", "system", "health", "stats", "processes", "hardware", "logs", "activity", "setup", "access"];
+const PAGES = ["overview", "chat", "create", "gallery", "tools", "now", "models", "schedule", "system", "health", "stats", "processes", "hardware", "logs", "activity", "setup", "access"];
 const SIZES = [{ name: "desktop", w: 1280, h: 800, mobile: false }, { name: "phone", w: 390, h: 800, mobile: true }];
 const RTL = ["ar", "ckb", "ur"];
 /* English and Arabic get every page at both sizes; the other languages get every page at phone size, where long words overflow first */
@@ -163,6 +163,52 @@ async function pressTheButtons() {
   await until(`!!document.querySelector("main .createform .drop")`, "the file field of a tool");
   await click("From the Gallery");
   await until(`!!document.querySelector("main .filealt select") || document.querySelector("main .filealt").innerText.includes("Nothing in the Gallery")`, "the Gallery's files for a tool");
+
+  /* one tool after another, added to the queue; then taken off it */
+  await click("Idea to film");
+  await type("main .createform textarea", "A kite over the sea");
+  if (!await click("Then…")) fail(where, "no Then… button on a filled-in tool");
+  await until(`!!document.querySelector("main .chainbar")`, "the steps of a chain");
+  await click("Recording to minutes");
+  await click("The result of the step before");
+  await until(`document.querySelector("main .drop").innerText.includes("The result of the step before")`, "a file field that takes the step before");
+  if (!await click("Add to queue")) fail(where, "a chain cannot be added to the queue");
+  await until(`!!document.querySelector("main .runs .task.queued")`, "a waiting run among the runs");
+  await click("Take off the queue", `document.querySelector("main .runs .task.queued")`);
+  await until(`!document.querySelector("main .runs .task.queued")`, "the waiting run taken off the queue");
+  await click("Add a tool");
+  await until(`!!document.querySelector("dialog.tooled .createform")`, "the form that adds a tool");
+  await click("Add a field", `document.querySelector("dialog[open]")`);
+  await until(`!!document.querySelector("dialog.tooled .fldrow")`, "a field in the form that adds a tool");
+  await click("Cancel", `document.querySelector("dialog[open]")`);
+
+  /* the Now page: what runs and what it cost; booking the GPU and what a booking does to a button elsewhere */
+  await evaluate(`location.hash = "#now"`);
+  await until(`!!document.querySelector("main .booking") && !!document.querySelector("main .table.ledger .tr:not(.th)")`, "the Now page");
+  if (!await evaluate(`!!document.querySelector("main .nowlist .jobcard")`)) fail(where, "the Now page shows nothing running while a tool runs");
+  await click("Book the GPU");
+  await type("main .bk-form input.inp", "speed tests");
+  await click("Book", `document.querySelector("main .bk-form")`);
+  await until(`document.querySelector("main .booking").innerText.includes("End the booking")`, "the booking on the Now page");
+  if (!(await status()).gpu.claim) fail(where, "booking the GPU did not reach the status");
+  await click("End the booking");
+  await until(`document.querySelector("main .booking").innerText.includes("Book the GPU")`, "the booking ended");
+  await evaluate(`document.querySelector("main .ph .tog input").click()`);
+  await until(`document.querySelector("main .ph .tog input").checked`, "live preview turned on");
+  await evaluate(`document.querySelector("main .ph .tog input").click()`);
+
+  /* the Gallery: two pictures, one over the other */
+  await evaluate(`location.hash = "#gallery"`);
+  await until(`document.querySelectorAll("main .cards > *").length > 2`, "the Gallery's cards");
+  await click("Select");
+  await evaluate(`(() => { const c = [...document.querySelectorAll("main .cards > *")].filter(x => !x.querySelector(".badge"));
+    for (const x of c.slice(0, 2)) x.click(); })()`);
+  if (!await click("Compare")) fail(where, "two pictures cannot be compared");
+  await until(`!!document.querySelector("dialog.compare .cmp-stage .cmp-range")`, "the compare view");
+  await click("Side by side", `document.querySelector("dialog[open]")`);
+  await until(`document.querySelectorAll("dialog.compare .cmp-side figure").length === 2`, "the two pictures side by side");
+  await click("Close", `document.querySelector("dialog[open]")`);
+  await click("Done");
 
   await evaluate(`location.hash = "#overview"`);
   await until(`!!document.querySelector("main .panel")`, "the Overview page");

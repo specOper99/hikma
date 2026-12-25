@@ -18,7 +18,7 @@ FILE = DATA / "jobmem.json"
 KEEP = 5  # runs remembered per workflow
 RESERVE = 12 * 2**30  # the same margin the chat model check leaves for the desktop and spikes
 _lock = threading.Lock()
-_run = {"job": None, "peak": 0}
+_run = {"job": None, "peak": 0, "now": 0}
 _mem = {"data": None}
 
 
@@ -82,17 +82,18 @@ def _save() -> None:
 def tick(job_id: str | None, pid: int | None, measure=footprint) -> None:
     """Sampler hook, every few seconds: follow the peak of the job that is running."""
     if not job_id:
-        _run.update(job=None, peak=0)
+        _run.update(job=None, peak=0, now=0)
         return
     if _run["job"] != job_id:
         _run.update(job=job_id, peak=0)
-    _run["peak"] = max(_run["peak"], measure(pid))
+    _run["now"] = measure(pid)
+    _run["peak"] = max(_run["peak"], _run["now"])
 
 
 def finished(job_id: str, signature: str | None, ok: bool, took: int | None) -> None:
     """A job ended: keep its peak under its workflow. Failed or very short runs teach nothing."""
     peak = _run["peak"] if _run["job"] == job_id else 0
-    _run.update(job=None, peak=0)
+    _run.update(job=None, peak=0, now=0)
     if not (ok and signature and peak > 2**30):
         return
     with _lock:

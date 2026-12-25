@@ -10,6 +10,12 @@ A tool may print these lines for the dashboard; everything else it prints is its
     @result <file>           a file it made (shown with a link when it is in the outputs folder)
     @job <folder>            where it keeps its work: given back to it to carry on after a power cut
 
+A run can wait in a queue (for the tool or the GPU to be free, or for a time of day), and it can be followed by
+other tools that work on what it made: idea to film, then sharpen, then dub.
+
+Tools come from the settings file. Where the owner names folders of programs (`editor_dirs`), an administrator
+can also add tools in the dashboard: those are kept in the data folder and may only run a program from such a folder.
+
 See docs/tools.md for the settings.
 """
 
@@ -25,13 +31,16 @@ import time
 import uuid
 from pathlib import Path
 
-from . import events
+from . import booking, events, ledger
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, run, tail_text
 
 KINDS = ("text", "number", "choice", "check", "file")
 LIVE = ("running",)
+OPEN = ("running", "queued")  # not finished yet: never dropped from the list
 KEEP = 60  # finished runs kept in the list
+CHAIN = 5  # tools that can follow the first one
+QUEUE = 20  # runs that can wait
 RESUMES = 3  # times a run is carried on by itself after being cut off
 UPLOAD_DAYS = 14
 
@@ -39,6 +48,7 @@ FOLDER = DATA / "tools"
 UPLOADS = FOLDER / "uploads"
 LOGS = FOLDER / "logs"
 FILE = FOLDER / "runs.json"
+MADE = FOLDER / "made.json"  # tools added in the dashboard
 
 _lock = threading.RLock()
 RUNS: dict[str, dict] = {}
@@ -284,7 +294,7 @@ def prune_uploads(now: float | None = None) -> int:
     """Remove uploads older than two weeks that no running tool is working on."""
     now = now or time.time()
     with _lock:
-        used = {a for r in RUNS.values() if r["status"] in LIVE for a in r.get("argv", [])}
+        used = {a for r in RUNS.values() if r["status"] in OPEN for a in r.get("argv", [])}
     n = 0
     for f in UPLOADS.glob("*") if UPLOADS.is_dir() else []:
         try:
@@ -313,8 +323,8 @@ def _load() -> None:
 
 def _save() -> None:
     with _lock:
-        live = [r for r in RUNS.values() if r["status"] in LIVE]
-        done = sorted((r for r in RUNS.values() if r["status"] not in LIVE), key=lambda r: -r["started"])
+        live = [r for r in RUNS.values() if r["status"] in OPEN]
+        done = sorted((r for r in RUNS.values() if r["status"] not in OPEN), key=lambda r: -r["started"])
         for r in done[KEEP:]:
             del RUNS[r["id"]]
             (LOGS / f"{r['id']}.log").unlink(missing_ok=True)
@@ -349,6 +359,7 @@ def public(r: dict) -> dict:
             k: r.get(k)
             for k in ("id", "tool", "label", "icon", "status", "started", "ended", "by", "progress", "text", "shown", "detail", "resumes")
         },
+        **{k: r[k] for k in ("at", "after") if r.get(k)},
         "results": [_result(p) for p in r.get("results", [])],
         "can_resume": bool(r["status"] in ("interrupted", "failed", "cancelled") and tool and tool["resume"] and r.get("job")),
     }
@@ -356,7 +367,13 @@ def public(r: dict) -> dict:
 
 def tool_public(t: dict) -> dict:
     fields = [{k: v for k, v in f.items() if k != "flag"} for f in t["fields"]]
-    return {**{k: t[k] for k in ("name", "label", "detail", "icon", "gpu")}, "fields": fields, "resume": bool(t["resume"])}
+    return {
+        **{k: t[k] for k in ("name", "label", "detail", "icon", "gpu")},
+        "fields": fields,
+        "resume": bool(t["resume"]),
+        "usual": ledger.usual("tool", t["name"]),  # what its past runs took, or None
+        "made": t["name"] in _made,  # added in the dashboard: an administrator can change it there
+    }
 
 
 def view() -> dict:
@@ -369,6 +386,7 @@ def view() -> dict:
             "problems": list(PROBLEMS),
             "upload_max": UPLOAD_MAX,
             "survives_restart": launcher() == "systemd",
+            "editor": bool(EDITOR_DIRS),
         }
 
 
@@ -377,7 +395,12 @@ def summary() -> dict:
     _load()
     with _lock:
         live = [r for r in RUNS.values() if r["status"] in LIVE]
-        return {"n": len(TOOLS), "running": [{k: r.get(k) for k in ("id", "label", "icon", "progress", "text", "started")} for r in live]}
+        running = [{k: r.get(k) for k in ("id", "tool", "label", "icon", "progress", "text", "started", "by")} for r in live]
+        for r in running:
+            r["gpu"] = bool((TOOLS.get(r["tool"]) or {}).get("gpu"))
+        waiting = sorted((r for r in RUNS.values() if r["status"] == "queued"), key=lambda r: r["queued"])
+        queued = [{k: r.get(k) for k in ("id", "tool", "label", "icon", "at", "after")} for r in waiting]
+        return {"n": len(TOOLS), "running": running, "queued": queued}
 
 
 def quiet() -> bool:
@@ -415,6 +438,10 @@ def _launch(r: dict, argv: list[str]) -> None:
     os.chmod(FOLDER, 0o700)
     log = LOGS / f"{r['id']}.log"
     env = {"PATH": ENV["PATH"], "PYTHONUNBUFFERED": "1", "HIKMA_TOOL_RUN": r["id"]}
+    held = booking.claim()
+    if held:  # it was started by the holder, or "anyway": the tool itself need not wait for the booking to end
+        mine = held["id"] == r.get("claim") or (booking.passes(held) and not booking.over())
+        env["HIKMA_CLAIM" if mine else "HIKMA_OVER"] = held["id"]
     r["launcher"] = launcher()
     if r["launcher"] == "systemd":
         cmd = ["systemd-run", "--user", "--quiet", f"--unit={_unit(r['id'])}", f"--description=Hikma tool: {r['label']}"]
@@ -514,6 +541,19 @@ def _took(seconds: float) -> str:
 def _finish(r: dict, status: str, detail: str = "") -> None:
     r.update(status=status, ended=time.time(), detail=detail)
     took = r["ended"] - r["started"]
+    ledger.finished(
+        "tool:" + r["id"],
+        {
+            "kind": "tool",
+            "name": r["tool"],
+            "label": r["label"],
+            "what": "tool",
+            "ok": status == "done",
+            "status": status,
+            "took": int(took),
+            "by": r["by"],
+        },
+    )
     if status == "done":
         r["progress"] = 100
         made = f": {Path(r['results'][0]).name}" if r["results"] else ""
@@ -573,21 +613,51 @@ def _busy(tool: dict) -> None:
                 raise HikmaError(f"{r['label']} is running and uses the GPU too; wait for it or cancel it")
 
 
-def tool_run(body: dict, source: str = "hikma") -> dict:
-    _load()
-    tool = TOOLS.get(str(body.get("tool", "")))
-    if not tool:
-        raise HikmaError("no such tool")
-    argv, shown = build(tool, body.get("values") or {})
-    _busy(tool)
-    rid = uuid.uuid4().hex[:10]
+def _due(at, now: float | None = None) -> float:
+    """ "07:30" as the next time the clock shows it."""
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(at).strip())
+    if not m:
+        raise HikmaError("give the time as HH:MM, such as 23:30")
+    now = time.time() if now is None else now
+    t = time.localtime(now)
+    due = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, int(m.group(1)), int(m.group(2)), 0, 0, 0, -1))
+    return due if due > now else due + 86400
+
+
+def _into(tool: dict, name) -> dict:
+    """The file field of a following step that takes what the step before it made."""
+    files = [f for f in tool["fields"] if f["kind"] == "file"]
+    f = next((f for f in files if f["name"] == name), None) if name else (files[0] if len(files) == 1 else None)
+    if not f:
+        raise HikmaError(
+            f"{tool['label']}: say which of its files is the result of the step before" if files else f"{tool['label']} takes no file"
+        )
+    return f
+
+
+def _without(tool: dict, name: str) -> dict:
+    return {**tool, "fields": [f for f in tool["fields"] if f["name"] != name]}
+
+
+def _handed(prev: dict, f: dict) -> Path:
+    """What the step before made, for this field: its first result of a kind the field takes."""
+    for path in prev.get("results", []):
+        p = Path(path)
+        if p.is_file() and (not f["accept"] or p.suffix.lower() in f["accept"]):
+            return p
+    kinds = f" ending in {' '.join(f['accept'])}" if f["accept"] else ""
+    raise HikmaError(f"{prev['label']} made no file{kinds} to carry on with")
+
+
+def _new(tool: dict, source: str, status: str, argv: list[str], shown: dict, **more) -> dict:
+    now = time.time()
     r = {
-        "id": rid,
+        "id": uuid.uuid4().hex[:10],
         "tool": tool["name"],
         "label": tool["label"],
         "icon": tool["icon"],
-        "status": "running",
-        "started": time.time(),
+        "status": status,
+        "started": now,
         "ended": None,
         "by": source,
         "progress": None,
@@ -600,16 +670,129 @@ def tool_run(body: dict, source: str = "hikma") -> dict:
         "resumes": 0,
         "pos": 0,
     }
+    if status == "queued":
+        held = booking.claim()
+        r.update(queued=now, claim=held["id"] if held and booking.passes(held) else None, **more)
+    return r
+
+
+def tool_run(body: dict, source: str = "hikma") -> dict:
+    """Start a tool now, or with `queue` (or `at`: "HH:MM") when it can. `then`: tools that follow, each working on
+    what the one before it made: [{"tool": …, "values": {…}, "into": "<its file field>"}]."""
+    _load()
+    tool = TOOLS.get(str(body.get("tool", "")))
+    if not tool:
+        raise HikmaError("no such tool")
+    argv, shown = build(tool, body.get("values") or {})
+    then = body.get("then") or []
+    if not isinstance(then, list) or len(then) > CHAIN or not all(isinstance(x, dict) for x in then):
+        raise HikmaError(f"at most {CHAIN} tools can follow the first")
+    steps = []
+    for x in then:  # every step is checked before anything starts
+        t = TOOLS.get(str(x.get("tool", "")))
+        if not t:
+            raise HikmaError("no such tool")
+        f = _into(t, x.get("into"))
+        values = x.get("values") or {}
+        if isinstance(values, dict) and f["name"] in values:
+            raise HikmaError(f"{t['label']}: {f['label']} is the result of the step before")
+        part, part_shown = build(_without(t, f["name"]), values)
+        steps.append((t, f, values, part, {**part_shown, f["name"]: "the result of the step before"}))
+    at = _due(body["at"]) if body.get("at") else None
+    wait = bool(body.get("queue")) or at is not None
     with _lock:
-        RUNS[rid] = r
-        try:
-            _launch(r, argv)
-        except HikmaError:
-            del RUNS[rid]
-            raise
+        if sum(r["status"] == "queued" for r in RUNS.values()) + len(steps) + wait > QUEUE:
+            raise HikmaError(f"at most {QUEUE} runs can wait; remove one first")
+        if not wait:
+            _busy(tool)
+            if tool["gpu"]:
+                booking.check(f"Starting {tool['label']}", source)
+        r = _new(tool, source, "queued" if wait else "running", argv, shown, **({"at": at} if at else {}))
+        RUNS[r["id"]] = r
+        if not wait:
+            try:
+                _launch(r, argv)
+            except HikmaError:
+                del RUNS[r["id"]]
+                raise
+        before = r
+        for t, f, values, part, part_shown in steps:
+            nxt = _new(t, source, "queued", part, part_shown, after=before["id"], into=f["name"], values=values)
+            nxt["queued"] = before.get("queued", before["started"]) + 0.001  # keeps the order of the steps
+            RUNS[nxt["id"]] = before = nxt
         _save()
-    events.log_event("job", f"{tool['label']} started", source)
-    return {"message": f"{tool['label']} started", "id": rid}
+    follow = f", then {', '.join(t['label'] for t, *_ in steps)}" if steps else ""
+    if wait:
+        when = f" for {time.strftime('%H:%M', time.localtime(at))}" if at else ""
+        events.log_event("action", f"{tool['label']} added to the queue{when}{follow}", source)
+        return {"message": f"{tool['label']} waits in the queue{when}", "id": r["id"]}
+    events.log_event("job", f"{tool['label']} started{follow}", source)
+    return {"message": f"{tool['label']} started", "id": r["id"]}
+
+
+def _drop(r: dict, why: str, kind: str = "error") -> None:
+    """A run that waited and will not start."""
+    r.update(status="cancelled", ended=time.time(), detail=why)
+    events.log_event(kind, f"{r['label']} was not started: {why}", r["by"])
+
+
+def pump(comfy_busy: bool = False, now: float | None = None) -> int:
+    """Start what waits and can start now. The sampler calls this every few seconds. Returns how many it started."""
+    _load()
+    now = time.time() if now is None else now
+    started = 0
+    with _lock:
+        waiting = sorted((r for r in RUNS.values() if r["status"] == "queued"), key=lambda r: r["queued"])
+        changed = False
+        for r in waiting:
+            tool, prev = TOOLS.get(r["tool"]), None
+            if not tool:
+                _drop(r, "its tool is no longer there")
+                changed = True
+                continue
+            if r.get("after"):
+                prev = RUNS.get(r["after"])
+                if not prev or prev["status"] in ("failed", "cancelled"):
+                    _drop(r, "the step before it did not finish")
+                    changed = True
+                    continue
+                if prev["status"] != "done":
+                    continue  # still running, waiting, or cut off and to be carried on
+            if r.get("at") and now < r["at"]:
+                continue
+            try:
+                _busy(tool)
+            except HikmaError:
+                continue
+            if tool["gpu"]:
+                held = booking.claim()
+                if comfy_busy or (held and held["id"] != r.get("claim")):
+                    continue
+            try:
+                if prev:
+                    f = _into(tool, r.get("into"))
+                    rel = _handed(prev, f)
+                    argv, shown = build(
+                        {**tool, "fields": [{**x, "kind": "text", "long": False, "max": 4000} if x is f else x for x in tool["fields"]]},
+                        {**(r.get("values") or {}), f["name"]: str(rel)},
+                    )
+                    shown[f["name"]] = rel.name
+                else:
+                    argv, shown = r["argv"], r["shown"]
+                r.update(status="running", started=now, argv=argv, shown=shown)
+                r.pop("values", None)
+                _launch(r, argv)
+            except HikmaError as e:
+                r["status"] = "queued"
+                _drop(r, str(e))
+                changed = True
+                continue
+            started += 1
+            changed = True
+            events.log_event("job", f"{r['label']} started" + (f" on what {prev['label']} made" if prev else " from the queue"), r["by"])
+        if changed:
+            _save()
+    return started
 
 
 def tool_resume(body: dict, source: str = "hikma", auto: bool = False) -> dict:
@@ -625,6 +808,8 @@ def tool_resume(body: dict, source: str = "hikma", auto: bool = False) -> dict:
         if not tool["resume"] or not r.get("job"):
             raise HikmaError("this tool keeps no work to carry on from; start it again")
         _busy(tool)
+        if tool["gpu"] and not auto:
+            booking.check(f"Carrying on {tool['label']}", source)
         argv = tool["argv"] + [a.replace("{job}", r["job"]) for a in tool["resume"]]
         r.update(status="running", ended=None, detail="", resumes=r.get("resumes", 0) + 1)
         try:
@@ -641,6 +826,14 @@ def tool_cancel(body: dict, source: str = "hikma") -> str:
     _load()
     with _lock:
         r = RUNS.get(str(body.get("id", "")))
+        if r and r["status"] == "queued":
+            _drop(r, "you took it off the queue", "action")
+            for x in RUNS.values():  # what was to follow it goes too
+                if x["status"] == "queued" and x.get("after") == r["id"]:
+                    r = x
+                    _drop(x, "the step before it did not finish", "action")
+            _save()
+            return "Taken off the queue"
         if not r or r["status"] not in LIVE:
             raise HikmaError("that run is not running")
         _read(r)
@@ -669,9 +862,9 @@ def tool_forget(body: dict, source: str = "hikma") -> str:
     """Take finished runs off the list (their results stay where they are)."""
     _load()
     with _lock:
-        ids = [k for k, r in RUNS.items() if r["status"] not in LIVE and (body.get("id") in (None, "", k))]
+        ids = [k for k, r in RUNS.items() if r["status"] not in OPEN and (body.get("id") in (None, "", k))]
         if body.get("id") and not ids:
-            raise HikmaError("that run is still running, or is not on the list")
+            raise HikmaError("that run is still running or waiting, or is not on the list")
         for k in ids:
             del RUNS[k]
             (LOGS / f"{k}.log").unlink(missing_ok=True)
@@ -715,19 +908,151 @@ def start(wait: float = 90) -> None:
         threading.Thread(target=later, daemon=True).start()
 
 
+# ---------- tools added in the dashboard ----------
+
+TOOL_KEYS = ("name", "label", "detail", "icon", "gpu", "command", "resume", "fields")
+FIELD_KEYS = ("name", "kind", "label", "required", "hint", "flag", "long", "max", "min", "options", "accept", "default")
+
+
+def _in_editor_dirs(program: str) -> bool:
+    """A tool made in the dashboard may only run a program that sits in a folder the owner named in the settings."""
+    try:
+        parent = Path(program).parent.resolve()
+        return any(parent == Path(os.path.expanduser(d)).resolve() for d in EDITOR_DIRS)
+    except OSError:
+        return False
+
+
+def _read_made() -> list[dict]:
+    try:
+        v = json.loads(MADE.read_text())
+        return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _write_made(items: list[dict]) -> None:
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    os.chmod(FOLDER, 0o700)
+    tmp = MADE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(items, indent=1))
+    os.chmod(tmp, 0o600)
+    tmp.replace(MADE)
+
+
+def _checked(raw: dict, taken: dict) -> dict:
+    """One tool made in the dashboard, checked as one from the settings is, and for where its program is."""
+    name = str(raw.get("name", ""))
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,23}", name):
+        raise ValueError("a tool needs a short name of lowercase letters, digits and hyphens")
+    if name in taken:
+        raise ValueError("a tool in the settings file has that name")
+    if len(raw.get("fields") or []) > 30 or len(raw.get("command") or []) > 40:
+        raise ValueError("at most 30 fields and 40 words in the command")
+    tool = _tool(name, raw)
+    if not _in_editor_dirs(tool["argv"][0]):
+        raise ValueError(f"the program must be in one of the folders the settings name for this: {', '.join(EDITOR_DIRS) or 'none yet'}")
+    return tool
+
+
+def load_tools() -> None:
+    """The tools of the settings file, then those added in the dashboard (only while the settings allow that)."""
+    tools_now, problems = dict(_from_settings), list(_settings_problems)
+    made = {}
+    for raw in _read_made() if EDITOR_DIRS else []:
+        try:
+            tools_now[str(raw.get("name"))] = _checked(raw, tools_now)
+            made[str(raw.get("name"))] = raw
+        except ValueError as e:
+            problems.append(f"{raw.get('name')}: {e}")
+    with _lock:
+        TOOLS.clear()
+        TOOLS.update(tools_now)
+        PROBLEMS[:] = problems
+        _made.clear()
+        _made.update(made)
+
+
+def editor_view() -> dict:
+    """For the form that adds a tool: is it allowed here, which programs can be chosen, and the tools made so far."""
+    programs = []
+    for d in EDITOR_DIRS:
+        try:
+            folder = Path(os.path.expanduser(d))
+            programs += sorted(str(f) for f in folder.iterdir() if f.is_file() and os.access(f, os.X_OK))[:200]
+        except OSError:
+            pass
+    return {
+        "enabled": bool(EDITOR_DIRS),
+        "dirs": list(EDITOR_DIRS),
+        "programs": programs,
+        "made": list(_made.values()),
+        "kinds": list(KINDS),
+    }
+
+
+def tool_save(body: dict, source: str = "hikma") -> str:
+    """Add a tool, or change one that was added here. A tool is a program that runs on this computer: administrators only."""
+    if not EDITOR_DIRS:
+        raise HikmaError(
+            "adding tools here is turned off: name the folders of your programs under [tools] editor_dirs in the settings file"
+        )
+    raw = body.get("tool")
+    if not isinstance(raw, dict):
+        raise HikmaError("give the tool")
+    raw = {k: raw[k] for k in TOOL_KEYS if k in raw}
+    raw["fields"] = [
+        {k: f[k] for k in FIELD_KEYS if k in f and f[k] not in (None, "")} for f in raw.get("fields") or [] if isinstance(f, dict)
+    ]
+    try:
+        tool = _checked(raw, _from_settings)
+    except (ValueError, TypeError) as e:
+        raise HikmaError(str(e)) from None
+    with _lock:
+        if any(r["tool"] == tool["name"] and r["status"] in OPEN for r in RUNS.values()):
+            raise HikmaError(f"{tool['label']} is running or waiting; change it afterwards")
+        new = tool["name"] not in _made
+        _write_made([x for x in _read_made() if x.get("name") != tool["name"]] + [raw])
+        load_tools()
+    events.log_event("action", f"Tool {tool['label']} {'added' if new else 'changed'} ({Path(tool['argv'][0]).name})", source)
+    return f"{tool['label']} {'added' if new else 'saved'}"
+
+
+def tool_delete(body: dict, source: str = "hikma") -> str:
+    name = str(body.get("name", ""))
+    with _lock:
+        if name not in _made:
+            raise HikmaError("that tool was not added here; a tool from the settings file is removed there")
+        if any(r["tool"] == name and r["status"] in OPEN for r in RUNS.values()):
+            raise HikmaError("it is running or waiting; remove it afterwards")
+        label = TOOLS[name]["label"]
+        _write_made([x for x in _read_made() if x.get("name") != name])
+        load_tools()
+    events.log_event("action", f"Tool {label} removed", source)
+    return f"{label} removed"
+
+
 # read the settings last: checking a field's default needs the functions above
 _opts = CFG["tools"]
-TOOLS, PROBLEMS = parse(_opts.get("list", []))
+_from_settings, _settings_problems = parse(_opts.get("list", []))
 UPLOAD_MAX = int(float(_opts.get("upload_max_gib", 4)) * 2**30)
 AUTO_RESUME = bool(_opts.get("auto_resume", True))
+EDITOR_DIRS = [str(d) for d in _opts.get("editor_dirs") or [] if isinstance(d, str) and d]
+TOOLS: dict[str, dict] = {}
+PROBLEMS: list[str] = []
+_made: dict[str, dict] = {}
+load_tools()
 
 ACTIONS = {
     "tool-run": lambda b, src: tool_run(b, src),
     "tool-resume": lambda b, src: tool_resume(b, src),
     "tool-cancel": lambda b, src: tool_cancel(b, src),
     "tool-forget": lambda b, src: tool_forget(b, src),
+    "tool-save": lambda b, src: tool_save(b, src),
+    "tool-delete": lambda b, src: tool_delete(b, src),
 }
 GET = {
     "/api/tools": lambda p: view(),
     "/api/tool-log": lambda p: log_text(p.get("id", "")),
+    "/api/tool-editor": lambda p: editor_view(),
 }
