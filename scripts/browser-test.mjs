@@ -50,9 +50,13 @@ const until = async (expression, what, ms = 8000) => {
 };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 /* click the first visible button (or tab) whose text or label contains the words */
-const click = (words, scope = "document") => evaluate(`(() => { const all = [...${scope}.querySelectorAll("button, [role=tab]")];
+const click = async (words, scope = "document") => {
+  /* a dialog or a list opened by the step before may not be on the page yet */
+  if (scope !== "document" && !await until(`!!(${scope})`, `the place of the "${words}" button`, 5000)) return false;
+  return evaluate(`(() => { const all = [...(${scope}).querySelectorAll("button, [role=tab]")];
   const b = all.find(b => b.offsetParent !== null && !b.disabled && ((b.innerText || "") + " " + (b.getAttribute("aria-label") || "")).includes(${JSON.stringify(words)}));
   if (b) b.click(); return !!b; })()`);
+};
 const type = (selector, text) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false;
   Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, ${JSON.stringify(text)});
   el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
