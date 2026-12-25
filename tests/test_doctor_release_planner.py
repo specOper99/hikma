@@ -85,3 +85,9 @@ def test_the_staging_folder_must_be_the_one_the_root_helper_takes_files_from(tmp
     assert other["ok"] is False and str(default) in other["fix"] and "restart Hikma" in other["fix"]
     (home / "link").symlink_to(default)  # the helper does not follow a link to its folder
     assert doctor.check_staging(home / "link", default)["ok"] is False
+    (home / "real").mkdir()
+    (home / "alias").symlink_to(home / "real")  # the same folder under another name: the helper compares names
+    assert doctor.check_staging(home / "alias/staging", home / "real/staging")["ok"] is False
+    mine = tmp_path / "root.toml"  # the helper ignores settings that someone other than root could have written
+    mine.write_text('staging_dir = "/srv/staging"\n')
+    assert doctor.root_settings(str(mine)) == "" and doctor.root_settings(str(tmp_path / "missing.toml")) == ""

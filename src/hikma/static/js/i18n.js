@@ -67,7 +67,8 @@ function text(n) {
   if (!n.parentElement || n.parentElement.closest(SKIP)) return;
   const t = tr(v);
   doneText.set(n, t);
-  if (t !== v) { english.set(n, v); n.data = t; }
+  english.set(n, v);  // always: the text of a node changes, and a phrase without a translation may get one
+  if (t !== v) n.data = t;
 }
 /* after a correction: put the new wording into the text that is already on the page */
 function refresh() {

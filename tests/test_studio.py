@@ -186,6 +186,7 @@ def test_a_chat_message_may_carry_pictures_only_as_data_and_only_from_the_person
         {"role": "user", "content": [{"type": "image_url", "image_url": {"url": tiny + "A" * studio.PICTURE_MAX}}]},
         {"role": "assistant", "content": [{"type": "text", "text": "x"}]},
         {"role": "user", "content": [{"type": "tool", "x": 1}]},
+        {"role": "user", "content": [{"type": "image_url", "image_url": tiny}]},  # not the shape a picture has
         {"role": "user", "content": [{"type": "text", "text": "x"}] * 7},
     ):
         with pytest.raises(HikmaError):
@@ -216,14 +217,20 @@ def test_a_job_can_be_held_until_a_calmer_hour(tmp_path, monkeypatch):
     )
     waiting = studio.held_view()
     assert len(waiting) == 1 and waiting[0]["title"] == "Motion" and waiting[0]["count"] == 2 and "body" not in waiting[0]
-    studio.run_held(now + 3600)
+    up = {"up": True}
+    monkeypatch.setattr(studio.comfy, "comfy", lambda: up)
+    studio.run_held(now + 3600, wait=True)
     assert not made and len(studio.held()) == 1  # not yet
-    studio.run_held(now + 5 * 3600)
+    up["up"] = False  # its time has come, but ComfyUI is not answering yet (as right after a power cut)
+    studio.run_held(now + 5 * 3600, wait=True)
+    assert not made and len(studio.held()) == 1  # it waits, it is not lost
+    up["up"] = True
+    studio.run_held(now + 5 * 3600 + 60, wait=True)
     assert made == [({"template": "t1", "texts": {"a.text": "x"}, "count": 2}, "held until 07:30")]  # "force" is not kept
     assert studio.held() == []
     # one whose time passed while the computer was off for most of a day is dropped, and said so
     studio.create_later({"template": "t1", "at": "07:30"}, now=now)
-    studio.run_held(now + 20 * 3600)
+    studio.run_held(now + 20 * 3600, wait=True)
     assert len(made) == 1 and any(kind == "alert" and "was not started" in text for kind, text in said)
     # cancelling
     studio.create_later({"template": "t1", "at": "07:30"}, now=now)
@@ -231,3 +238,23 @@ def test_a_job_can_be_held_until_a_calmer_hour(tmp_path, monkeypatch):
     assert studio.held() == []
     with pytest.raises(HikmaError):
         studio.held_cancel({"id": "gone"})
+
+
+def test_a_picture_is_refused_for_a_model_that_cannot_see(monkeypatch):
+    answers = []
+
+    class Handler:
+        def send(self, code, body, ctype="application/json"):
+            answers.append((code, body))
+
+    monkeypatch.setattr(studio, "_model_ready", lambda model: None)
+    monkeypatch.setattr(
+        studio.llm, "model_meta", lambda: {"words": {"model": "/m/w.gguf"}, "eyes": {"model": "/m/e.gguf", "mmproj": "/m/mm.gguf"}}
+    )
+    monkeypatch.setattr(studio.llm, "model_label", lambda m: m)
+    picture = {
+        "role": "user",
+        "content": [{"type": "text", "text": "?"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}],
+    }
+    studio.stream_chat(Handler(), {"model": "words", "messages": [picture]})
+    assert answers == [(400, {"ok": False, "error": "words cannot look at pictures; choose a model that can, or take the picture out"})]

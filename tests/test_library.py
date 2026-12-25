@@ -22,6 +22,7 @@ def test_models_are_listed_by_recent_use_with_their_speed_and_note():
             "daily", [{"path": "/m/daily.gguf", "role": "model"}, {"path": "/m/mm.gguf", "role": "vision"}], status="loaded", template=True
         ),
         preset("new", [{"path": "/m/new.gguf", "role": "model"}]),
+        preset("dusty", [{"path": "/m/dusty.gguf", "role": "model"}]),
     ]
     days = {
         "2026-12-25": {"chat": {"daily": {"req": 10, "in": 5000, "out": 2000, "secs": 40.0}}},
@@ -34,18 +35,22 @@ def test_models_are_listed_by_recent_use_with_their_speed_and_note():
         {"path": "/m/daily.gguf", "size": 20 * GB, "mtime": NOW - 80 * 86400, "used_by": ["daily"]},
         {"path": "/m/mm.gguf", "size": 1 * GB, "mtime": NOW - 80 * 86400, "used_by": ["daily", "other"]},
         {"path": "/m/new.gguf", "size": 5 * GB, "mtime": NOW - 2 * 86400, "used_by": ["new"]},
+        {"path": "/m/dusty.gguf", "size": 7 * GB, "mtime": NOW - 40 * 86400, "used_by": ["dusty"]},
         {"path": "/m/orphan.gguf", "size": 3 * GB, "mtime": 0, "used_by": []},
     ]
     tests = [{"model": "old", "gen_tps": 11.0, "t": 5}, {"model": "old", "gen_tps": 12.5, "t": 9}]
     lib = library.library(presets, days, tests, {"daily": "everyday questions"}, files, 4 * GB, NOW)
-    assert [m["id"] for m in lib["models"]] == ["daily", "old", "new"]  # most recently used first, never used last
-    daily, old, new = lib["models"]
+    assert [m["id"] for m in lib["models"]] == ["daily", "old", "dusty", "new"]  # most recently used first, never used last
+    daily, old, _dusty, new = lib["models"]
     assert daily["days_ago"] == 0 and daily["requests"] == 15 and daily["requests_30"] == 15 and daily["speed"] == 50.0
     assert daily["note"] == "everyday questions" and daily["can"] == ["own template", "vision"]
     assert old["days_ago"] == 54 and old["requests_30"] == 0 and old["speed"] is None and old["tested"] == 12.5
     assert new["days_ago"] is None and new["requests"] == 0
-    # tidy: the model unused for more than a month; not the loaded one, and not one added two days ago
-    assert lib["tidy"]["stale"] == [{"id": "old", "name": "Old", "frees": 9 * GB, "days_ago": 54}]
+    # tidy: unused for a month or more, or never used and here that long; not the loaded one, and not one added two days ago
+    assert lib["tidy"]["stale"] == [
+        {"id": "old", "name": "Old", "frees": 9 * GB, "days_ago": 54},
+        {"id": "dusty", "name": "Dusty", "frees": 7 * GB, "days_ago": None},
+    ]
     assert lib["tidy"]["unused_files"] == {"n": 1, "bytes": 3 * GB} and lib["tidy"]["staging"] == 4 * GB
 
 

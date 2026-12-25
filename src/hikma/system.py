@@ -80,7 +80,8 @@ def gpu_breakdown(total_used, comfy_pid, owners=None):
     run as their own user, so their share is the remainder. `owners` are the owner's own services,
     {label: main pid}: the first few get a line of their own."""
     comfy_pids = with_children(comfy_pid) if comfy_pid else set()
-    mine = {label: with_children(pid) for label, pid in list((owners or {}).items())[:OWNER_SLOTS] if pid}
+    slots = list(owners or {})[:OWNER_SLOTS]  # a service keeps its place, and so its colour, whether or not it runs
+    mine = {label: with_children(owners[label]) for label in slots if owners[label]}
     per = collections.Counter()
     names = {}
     for proc in Path("/proc").iterdir():
@@ -117,7 +118,7 @@ def gpu_breakdown(total_used, comfy_pid, owners=None):
         {"name": "ComfyUI", "bytes": per["ComfyUI"], "slot": 2},
         {"name": "Other apps", "bytes": per["Other apps"], "detail": ", ".join(n for n, _ in top), "slot": 3},
         # a colour belongs to a service, whether or not it holds memory now
-        *({"name": label, "bytes": per[label], "slot": 4 + i, "custom": True} for i, label in enumerate(mine)),
+        *({"name": label, "bytes": per[label], "slot": 4 + slots.index(label), "custom": True} for label in mine),
     ]
 
 

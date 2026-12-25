@@ -67,8 +67,8 @@ def message_content(m: dict):
     for part in c:
         if isinstance(part, dict) and part.get("type") == "text":
             parts.append({"type": "text", "text": str(part.get("text", ""))[:200000]})
-        elif isinstance(part, dict) and part.get("type") == "image_url":
-            url = str((part.get("image_url") or {}).get("url", ""))
+        elif isinstance(part, dict) and part.get("type") == "image_url" and isinstance(part.get("image_url"), dict):
+            url = str(part["image_url"].get("url", ""))
             if len(url) > PICTURE_MAX or not PICTURE.fullmatch(url):
                 raise HikmaError("a picture must be a PNG, JPEG or WebP sent with the message, and not too large")
             parts.append({"type": "image_url", "image_url": {"url": url}})
@@ -93,6 +93,8 @@ def stream_chat(h, body):
         return h.send(400, {"ok": False, "error": "bad messages"})
     try:
         wire = [{"role": m["role"], "content": message_content(m)} for m in msgs][-60:]
+        if any(isinstance(m["content"], list) for m in wire) and not llm.model_meta().get(model, {}).get("mmproj"):
+            raise HikmaError(f"{llm.model_label(model)} cannot look at pictures; choose a model that can, or take the picture out")
     except HikmaError as e:
         return h.send(400, {"ok": False, "error": str(e)})
     req = {
@@ -607,8 +609,9 @@ def due_time(at: str, now: float) -> float:
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at or ""):
         raise HikmaError("the time must look like 07:30")
     lt = time.localtime(now)
-    due = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, int(at[:2]), int(at[3:]), 0, 0, 0, -1))
-    return due if due > now + 30 else due + 86400
+    clock = lambda day: time.mktime((lt.tm_year, lt.tm_mon, day, int(at[:2]), int(at[3:]), 0, 0, 0, -1))
+    due = clock(lt.tm_mday)
+    return due if due > now + 30 else clock(lt.tm_mday + 1)  # tomorrow by the calendar: a day is not always 24 hours
 
 
 def create_later(body, source="hikma", now=None):
@@ -642,26 +645,36 @@ def held_cancel(body, source="hikma"):
     return "Cancelled"
 
 
-def run_held(now=None):
+def run_held(now=None, wait=False):
     """Sampler hook: queue the held jobs whose time has come. One that cannot start is reported, not retried."""
     now = now or time.time()
+    if not any(h["due"] <= now for h in held()):
+        return
+    up = bool(comfy.comfy().get("up"))
     with _held_lock:
         items = held()
-        ready = [h for h in items if h["due"] <= now]
-        if not ready:
+        late = [h for h in items if now - h["due"] > HELD_LATE]
+        # after a power cut ComfyUI may start a little after Hikma: a job that is due waits for it, it is not lost
+        ready = [h for h in items if h["due"] <= now and h not in late and up]
+        if not late and not ready:
             return
-        _jsave(_held_path(), [h for h in items if h["due"] > now])
-    for h in ready:
+        _jsave(_held_path(), [h for h in items if h not in late and h not in ready])
+    for h in late:
         when = time.strftime("%H:%M", time.localtime(h["due"]))
-        if now - h["due"] > HELD_LATE:
-            events.log_event(
-                "alert", f"A job held until {when} was not started: the computer was off for too long after that time", "detected"
-            )
-            continue
+        events.log_event("alert", f"A job held until {when} was not started: the computer was off for too long after that time", "detected")
+
+    def queue(h):
+        when = time.strftime("%H:%M", time.localtime(h["due"]))
         try:
             create(h["body"], f"held until {when}")
         except Exception as e:
             events.log_event("alert", f"A job held until {when} could not start: {e}", "detected")
+
+    for h in ready:  # each was taken out of the file above, so none is queued twice; and not on the sampler's own time
+        t = threading.Thread(target=queue, args=(h,), daemon=True)
+        t.start()
+        if wait:  # the tests want the result before they look
+            t.join()
 
 
 def memory_refusal(fits: dict) -> str:

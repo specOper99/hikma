@@ -55,6 +55,15 @@ HELPER_INSTALLED_AT = "/usr/local/sbin/hikma-root"  # where root/install.sh puts
 ROOT_SETTINGS = "/etc/hikma/root.toml"  # what only root may change about the helper
 
 
+def root_settings(path: str = ROOT_SETTINGS) -> str:
+    """The helper's own settings, read the way the helper reads them: only a file that root owns and nobody else can write."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return ""
+    return (read(path, "") or "") if st.st_uid == 0 and not st.st_mode & 0o022 else ""
+
+
 def helper_staging(root_toml: str, home: Path) -> Path:
     """The one folder the root helper takes files from: its default, or the one root wrote in its own settings."""
     try:
@@ -67,7 +76,8 @@ def helper_staging(root_toml: str, home: Path) -> Path:
 def check_staging(ours: Path, theirs: Path) -> dict:
     """Downloads and chat templates wait in a staging folder until the root helper installs them. The helper
     refuses files from any other folder, so the two must name the same one."""
-    if Path(os.path.realpath(ours)) == Path(os.path.realpath(theirs)) and not Path(ours).is_symlink():
+    # the helper compares the names as written, and does not follow a link to its folder
+    if Path(ours) == Path(theirs) and not Path(ours).is_symlink():
         return item("Hikma", "Staging folder matches the root helper", True, str(ours))
     return item(
         "Hikma",
@@ -175,7 +185,7 @@ def checks() -> list[dict]:
     exists = os.path.exists(HELPER)
     out.append(check_helper(HELPER, exists, run(["sudo", "-n", HELPER, "status"], timeout=10)[1] if exists else ""))
     if exists:
-        out.append(check_staging(STAGING, helper_staging(read(ROOT_SETTINGS, "") or "", Path.home())))
+        out.append(check_staging(STAGING, helper_staging(root_settings(), Path.home())))
 
     for name, s in SERVICES.items():
         if s["kind"] == "docker":

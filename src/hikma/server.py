@@ -301,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "unknown action"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            cap = {"restore": 2_000_000, "comfy-upload": 36_000_000, "create": 400_000}.get(name, 10000)
+            cap = {"restore": 2_000_000, "comfy-upload": 36_000_000, "create": 400_000, "create-later": 400_000}.get(name, 10000)
             body = json.loads(self.rfile.read(min(n, cap)) or b"{}")
             if isinstance(body, dict) and body.get("force") and not access.allows(self.ident["role"], "admin"):
                 # "force" skips a memory check that keeps the computer from freezing

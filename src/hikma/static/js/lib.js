@@ -130,7 +130,7 @@ export const MB = (n) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + " GiB" : Math
 export const uptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
 export const tstamp = (t) => new Date(t * 1000).toLocaleString(loc(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
 export const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
-export const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+export const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };  // false: the browser's store is full or off
 export const KIND_ICON = { video: "film", image: "image", "3d": "box", audio: "music" };
 export const go = (page, extra) => { location.hash = "#" + page; if (extra) sessionStorage.setItem("hikma.goto", JSON.stringify(extra)); };
 export const takeGoto = () => { try { const v = JSON.parse(sessionStorage.getItem("hikma.goto") || "null"); sessionStorage.removeItem("hikma.goto"); return v; } catch (e) { return null; } };

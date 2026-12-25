@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 - **Your own services.** List any systemd unit or Docker container under `[services] extra` in the settings and it
   appears on the dashboard like the built-in ones: status, start and stop, logs, health check, uptime, the schedule.
@@ -27,6 +29,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the two differed (a `staging_dir` kept from an older setup), model installs and chat templates failed with "the file
   must be in the staging folder" and nothing said why. The error message now points to the check as well.
 - A system service that could not be started named a script that no longer exists.
+- A second independent review of this version's changes found eleven smaller problems, all fixed with tests; among
+  them a held job that would have been dropped when ComfyUI started after Hikma, and a picture being sent to a model
+  that cannot see.
 
 ## [0.4.0] - 2026-12-24
 

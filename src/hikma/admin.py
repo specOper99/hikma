@@ -884,6 +884,14 @@ def cleanup(kind, source="hikma"):
     return msg
 
 
+def staging_size() -> int:
+    """Bytes waiting in the staging folder: unfinished downloads and files that were never installed."""
+    try:
+        return sum(f.stat().st_size for f in STAGING.rglob("*") if f.is_file()) if STAGING.exists() else 0
+    except OSError:  # a download finished and moved its file while we looked
+        return 0
+
+
 def cleanup_sizes():
     def size(p):
         return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file()) if Path(p).exists() else 0

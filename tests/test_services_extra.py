@@ -50,6 +50,10 @@ def test_the_memory_breakdown_gives_each_slot_a_fixed_colour():
     b = system.gpu_breakdown(total, None, {"Text to speech": None, "Trellis": None})
     assert [(x["name"], x["slot"]) for x in b[:3]] == [("Chat & speech servers", 1), ("ComfyUI", 2), ("Other apps", 3)]
     assert len(b) == 3  # a service that is not running gets no line
+    import os
+
+    running = system.gpu_breakdown(total, None, {"Text to speech": None, "Trellis": os.getpid()})
+    assert [(x["name"], x["slot"]) for x in running[3:]] == [("Trellis", 5)]  # it keeps its own colour while the first one is stopped
     assert sum(x["bytes"] for x in b) == total  # the remainder is the servers that cannot be measured
 
 

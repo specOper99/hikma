@@ -15,8 +15,7 @@ from .config import DATA
 from .util import HikmaError
 
 NOTES = DATA / "model-notes.json"
-STALE_DAYS = 30  # a model not used for this long is listed as one that could go
-NEW_DAYS = 7  # a model added this recently is not called unused yet
+STALE_DAYS = 30  # a model not used for this long (or never, and added this long ago) is listed as one that could go
 _lock = threading.Lock()
 
 
@@ -89,7 +88,7 @@ def library(presets: list, days: dict, speedtests: list, own_notes: dict, chat_f
             "status": p.get("status"),
         }
         rows.append(row)
-        idle = u["age"] >= STALE_DAYS if u else (now - added) / 86400 >= NEW_DAYS
+        idle = (u["age"] if u else (now - added) / 86400) >= STALE_DAYS  # never used counts from the day it was added
         if idle and p.get("status") not in ("loaded", "loading", "sleeping"):
             stale.append({"id": p["id"], "name": p["name"], "frees": own, "days_ago": row["days_ago"]})
     rows.sort(key=lambda r: (r["days_ago"] is None, r["days_ago"] if r["days_ago"] is not None else 0, -r["requests"], r["name"].lower()))
@@ -107,15 +106,10 @@ def library(presets: list, days: dict, speedtests: list, own_notes: dict, chat_f
 
 def view() -> dict:
     inv = admin.inventory()
-    return library(
-        inv["presets"],
-        studio._use_load()["days"],
-        studio._jload(DATA / "speedtests.json", []),
-        notes(),
-        inv["chat_files"],
-        admin.cleanup_sizes()["staging"],
-        time.time(),
-    )
+    with studio._use["lock"]:  # the usage thread adds to these while we read
+        days = json.loads(json.dumps(studio._use_load()["days"]))
+    tests = studio._jload(DATA / "speedtests.json", [])
+    return library(inv["presets"], days, tests, notes(), inv["chat_files"], admin.staging_size(), time.time())
 
 
 ACTIONS = {"model-note": lambda b, src: note_save(b, src)}

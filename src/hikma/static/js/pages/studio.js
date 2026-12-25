@@ -15,7 +15,7 @@ export function Rich({ text }) {
 
 /* Saved conversations live in this browser only. A picture is kept in full while the page is open (FULL), and as
    a small preview afterwards, so the saved chats stay small. */
-const FULL = new Map();
+const FULL = new Map(), GONE = new Set();  // GONE: chats deleted here, so another tab's copy does not bring them back
 const CHATS_MAX = 30, MSGS_MAX = 60;
 const newChat = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: Date.now() / 1000, msgs: [] });
 function loadChats() {
@@ -49,8 +49,16 @@ export function ChatPage({ S, ui }) {
   const [chats, setChatsRaw] = useState(loadChats);
   const setChats = (f) => setChatsRaw(c => {
     const n = f(c);
-    n.list = n.list.filter(x => x.msgs.length || x.id === n.cur).sort((a, b) => b.t - a.t).slice(0, CHATS_MAX);
-    lsSet("hikma.chats", { cur: n.cur, list: n.list.map(x => ({ ...x, msgs: x.msgs.slice(-MSGS_MAX) })) });
+    const others = (lsGet("hikma.chats", null)?.list || []).filter(x => !n.list.some(y => y.id === x.id) && !GONE.has(x.id));  // chats another tab saved meanwhile
+    n.list = [...n.list, ...others].filter(x => x.msgs.length || x.id === n.cur).sort((a, b) => b.t - a.t).slice(0, CHATS_MAX);
+    const store = () => lsSet("hikma.chats", { cur: n.cur, list: n.list.map(x => ({ ...x, msgs: x.msgs.slice(-MSGS_MAX) })) });
+    let ok = store();
+    while (!ok && n.list.length > 1) {  // the browser's store is full: the oldest chats make room, never the open one
+      const old = [...n.list].reverse().find(x => x.id !== n.cur);
+      n.list = n.list.filter(x => x !== old);
+      ok = store();
+    }
+    if (!ok) setTimeout(() => ui.toast("This browser has no room left to save chats.", true), 0);
     return n;
   });
   const chat = chats.list.find(c => c.id === chats.cur) || chats.list[0];
@@ -64,6 +72,7 @@ export function ChatPage({ S, ui }) {
   const ready = mObj && ["loaded", "sleeping"].includes(mObj.status);
   const [T, reloadT] = useJSON("speedtests", [], 0);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.length, live?.text?.length, chat.id]);
+  useEffect(() => { if (!mObj?.vision) setPic(null); }, [model]);  // a picture chosen for a model that can see does not follow to one that cannot
 
   const attach = async (file) => {
     if (!file) return;
@@ -71,8 +80,11 @@ export function ChatPage({ S, ui }) {
     catch (e) { ui.toast(e.message, true); }
   };
   /* what the chat server gets: text, and a picture only while it is still held in full */
-  const wire = (history) => [...(cfg.system.trim() ? [{ role: "system", content: cfg.system }] : []), ...history.map(m => ({ role: m.role,
-    content: m.role === "user" && m.imgId && FULL.has(m.imgId) ? [{ type: "text", text: m.content }, { type: "image_url", image_url: { url: FULL.get(m.imgId) } }] : m.content }))];
+  const wire = (history, to) => {
+    const sees = ms.find(m => m.id === to)?.vision;  // a model that cannot see gets the words only
+    return [...(cfg.system.trim() ? [{ role: "system", content: cfg.system }] : []), ...history.map(m => ({ role: m.role,
+      content: sees && m.role === "user" && m.imgId && FULL.has(m.imgId) ? [{ type: "text", text: m.content }, { type: "image_url", image_url: { url: FULL.get(m.imgId) } }] : m.content }))];
+  };
 
   /* ask one model and show the answer as it arrives; returns the finished answer, or throws */
   const ask = async (withModel, history) => {
@@ -81,7 +93,7 @@ export function ChatPage({ S, ui }) {
     ctrl.current = new AbortController();
     try {
       const r = await fetch("/api/chat-stream", { method: "POST", signal: ctrl.current.signal, headers: { "Content-Type": "application/json", "X-Hikma": "1" },
-        body: JSON.stringify({ model: withModel, thinking: cfg.thinking, temperature: cfg.temperature, max_tokens: cfg.max_tokens, messages: wire(history) }) });
+        body: JSON.stringify({ model: withModel, thinking: cfg.thinking, temperature: cfg.temperature, max_tokens: cfg.max_tokens, messages: wire(history, withModel) }) });
       if (!r.ok || !(r.headers.get("content-type") || "").includes("event-stream")) { const d = await r.json().catch(() => ({})); throw new Error(d.error || "HTTP " + r.status); }
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
       for (;;) {
@@ -164,7 +176,7 @@ export function ChatPage({ S, ui }) {
     : html`<div class="msg user" key=${i}>${m.img && html`<img class="chatpic" src=${m.img} alt="Attached picture" />`}<${Rich} text=${m.content} /></div>`;
   const open = (id) => { if (!busy) { setChats(c => ({ ...c, cur: id })); setShowList(false); } };
   const fresh = () => setChats(c => { const n = newChat(); return { cur: n.id, list: [n, ...c.list] }; });
-  const drop = (id) => setChats(c => { const list = c.list.filter(x => x.id !== id); const keep = list.length ? list : [newChat()]; return { cur: c.cur === id ? keep[0].id : c.cur, list: keep }; });
+  const drop = (id) => setChats(c => { GONE.add(id); const list = c.list.filter(x => x.id !== id); const keep = list.length ? list : [newChat()]; return { cur: c.cur === id ? keep[0].id : c.cur, list: keep }; });
   const saved = chats.list.filter(c => c.msgs.length);
   return html`<div class="grid page chatpage">
     <div class="pagehead"><h1>Chat</h1><p class="muted">Talk to the loaded model straight from the dashboard, and measure its speed.</p></div>
