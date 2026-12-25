@@ -948,3 +948,14 @@ main a { overflow-wrap: anywhere; }  /* long addresses (Tailscale names) wrap on
 @media (pointer: coarse) { [dir="rtl"] .tog input:checked + span::after { transform: translateX(-18px); } }
 [dir="rtl"] svg.i:has(use[href$="#chevron-right"]), [dir="rtl"] svg.i:has(use[href$="#arrow-left"]), [dir="rtl"] svg.i:has(use[href$="#arrow-right"]),
 [dir="rtl"] svg.i:has(use[href$="#external-link"]) { transform: scaleX(-1); }
+
+/* ---------------- tools: the owner's own programs ---------------- */
+.checkf .row { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 13.5px; }
+.numf .inp { width: 140px; }
+.filealt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.filealt .sel { max-width: min(100%, 420px); }
+.runs { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.runsaid { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.task .chips { margin-top: 2px; }
+.chip.link { cursor: pointer; color: var(--ink); border: 1px solid var(--line2); background: var(--panel2); }
+.chip.link:hover { border-color: var(--accent); }

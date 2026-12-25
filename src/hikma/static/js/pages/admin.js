@@ -21,7 +21,7 @@ export function TaskList({ tasks, ui, kinds }) {
   if (!list.length) return html`<div class="quiet">No downloads or updates yet.</div>`;
   const icon = { running: "loader-circle", done: "circle-check", failed: "circle-x", cancelled: "octagon-x" };
   return html`<div class="hist">${list.map(t => html`<div class="task ${t.status}" key=${t.id}>
-    <div class="t1"><svg class=${"i " + ({ done: "ok", failed: "bad", cancelled: "warn" }[t.status] || "")} width="16" height="16"><use href=${"/static/icons.svg?v=8#" + icon[t.status]} /></svg>
+    <div class="t1"><svg class=${"i " + ({ done: "ok", failed: "bad", cancelled: "warn" }[t.status] || "")} width="16" height="16"><use href=${"/static/icons.svg?v=9#" + icon[t.status]} /></svg>
       <b>${t.title}</b><span class="grow"></span>
       ${t.status === "running" && t.progress != null && html`<span class="num">${Math.round(t.progress)}%</span>`}
       ${t.status !== "running" && t.ended && html`<span class="muted sm">${ago(t.ended)}</span>`}

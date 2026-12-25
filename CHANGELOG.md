@@ -5,6 +5,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Tools: your own programs on the dashboard.** List a program under `[[tools.list]]` in the settings with the
+  fields of its form (text, number, choice, switch, file) and it gets a page: start it from any device, send it a
+  file or pick one from the Gallery, watch its progress, read its log, open what it made. A run is its own systemd
+  unit, so it outlives a restart of the dashboard; the phone hears once when it ends; and a tool that keeps its work
+  is carried on by itself after a power cut. Arguments are built from the form and never pass through a shell.
+  See [docs/tools.md](docs/tools.md).
+
+### Fixed
+- Only the 30 newest background tasks were listed and saved. With a long row of downloads, older ones that were
+  still waiting disappeared from the list and were not resumed after a restart. Every unfinished task is kept now.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

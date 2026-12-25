@@ -11,11 +11,12 @@ import { HardwarePage, LogsPage, ProcessesPage, SchedulePage } from "./pages/ops
 import { ChatPage, CreatePage, GalleryPage, StatsPage, Viewer } from "./pages/studio.js";
 import { Palette, Sheet } from "./palette.js";
 import { CutOff } from "./pages/power.js";
+import { ToolsPage } from "./pages/tools.js";
 import { TranslateReview } from "./pages/translate.js";
 import { Bell, GO_KEYS, Shortcuts } from "./shell.js";
 
 export const PAGE_VIEWS = { models: ModelsPage, system: SystemPage, processes: ProcessesPage, hardware: HardwarePage, logs: LogsPage, schedule: SchedulePage,
-  health: HealthPage, activity: ActivityPage, chat: ChatPage, create: CreatePage, gallery: GalleryPage, stats: StatsPage };
+  health: HealthPage, activity: ActivityPage, chat: ChatPage, create: CreatePage, gallery: GalleryPage, stats: StatsPage, tools: ToolsPage };
 
 /* ---------------- app ---------------- */
 export function App() {
@@ -123,7 +124,8 @@ export function App() {
     <nav class=${"sidenav" + (prefs.navSmall ? " small" : "")} aria-label="Pages">
       ${pagesFor(S).map(([v, t, ic, grp], i, list) => {
         const badge = v === "models" && (S.tasks || []).some(x => x.status === "running" && x.kind === "download") ? "dot"
-          : v === "system" && (S.tasks || []).some(x => x.status === "running" && x.kind === "updates") ? "dot" : null;
+          : v === "system" && (S.tasks || []).some(x => x.status === "running" && x.kind === "updates") ? "dot"
+          : v === "tools" && (S.tools?.running || []).length ? "dot" : null;
         const head = i > 0 && list[i - 1][3] !== grp ? html`<div class="navgrp" key=${"g" + grp}>${grp}</div>` : null;
         return html`${head}<a href=${"#" + v} key=${v} class=${grp === "Use" ? "primary" : ""} title=${t} aria-current=${view === v ? "page" : null}><${I} n=${ic} /><span>${t}</span>${badge && html`<i class="dot"></i>`}</a>`;
       })}

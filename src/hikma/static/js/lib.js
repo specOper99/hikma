@@ -31,7 +31,7 @@ export function rgb(v) {
 }
 export const fmtN = (n) => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 10000 ? (n / 1000).toFixed(1) + "k" : String(n);
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
-export const I = ({ n, s }) => html`<svg class="i" width=${s || 16} height=${s || 16} aria-hidden="true"><use href=${"/static/icons.svg?v=8#" + n} /></svg>`;
+export const I = ({ n, s }) => html`<svg class="i" width=${s || 16} height=${s || 16} aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + n} /></svg>`;
 
 export async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? { cache: "no-store" } :
@@ -136,7 +136,7 @@ export const go = (page, extra) => { location.hash = "#" + page; if (extra) sess
 export const takeGoto = () => { try { const v = JSON.parse(sessionStorage.getItem("hikma.goto") || "null"); sessionStorage.removeItem("hikma.goto"); return v; } catch (e) { return null; } };
 
 export const PAGES = [["overview", "Overview", "layout-dashboard", "Use"], ["chat", "Chat", "message-square-text", "Use"], ["create", "Create", "wand-sparkles", "Use"],
-  ["gallery", "Gallery", "images", "Use"], ["models", "Models", "package", "Manage"], ["schedule", "Schedule", "calendar-clock", "Manage"], ["system", "System", "server", "Manage"],
+  ["gallery", "Gallery", "images", "Use"], ["tools", "Tools", "workflow", "Use"], ["models", "Models", "package", "Manage"], ["schedule", "Schedule", "calendar-clock", "Manage"], ["system", "System", "server", "Manage"],
   ["health", "Health", "heart-pulse", "Watch"], ["stats", "Stats", "chart-column", "Watch"], ["processes", "Processes", "activity", "Watch"], ["hardware", "Hardware", "cpu", "Watch"],
   ["logs", "Logs", "scroll-text", "Watch"], ["activity", "Activity", "history", "Watch"]];
 
@@ -145,5 +145,6 @@ const hh = (h) => String(h).padStart(2, "0") + ":00";
 /* a sentence for before long work, when the power often goes at this hour of the day (null otherwise) */
 export const riskText = (S) => S.power_risk ? `The power went ${S.power_risk.n} times around this hour of the day (${hh(S.power_risk.from)} to ${hh(S.power_risk.to)}) in the last 30 days.` : null;
 export const hasService = (S, name) => (S.services || []).some(v => v.name === name);
-export const pagesFor = (S) => PAGES.filter(p => p[0] !== "create" || hasService(S, "comfyui"));
+/* Create needs ComfyUI; Tools shows once the owner has listed a tool in the settings */
+export const pagesFor = (S) => PAGES.filter(p => p[0] === "create" ? hasService(S, "comfyui") : p[0] === "tools" ? S.tools?.n > 0 : true);
 export const modesFor = (S) => MODES.filter(m => m[0] !== "video" || hasService(S, "comfyui"));

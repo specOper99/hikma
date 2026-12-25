@@ -45,7 +45,7 @@ export function HealthPage({ S, ui }) {
     <${Panel} id="hl-checks" span=${12} title="Checks" icon="circle-check" acts=${html`<button class="btn sm" disabled=${running} onClick=${again}><${I} n="refresh-cw" />${running ? "Checking…" : "Run again"}</button>`}>
       ${!C ? html`<div class="quiet mx">Running checks…</div>` : html`<div class="checkgrid">${groups.map(g => html`<div class="cg" key=${g}><div class="side-sub">${g}</div>
         ${C.items.filter(x => x.group === g).map(x => html`<div class=${"chk-row " + (x.ok === true ? "ok" : x.ok === false ? "bad" : "warn")} key=${x.name}>
-          <svg class="i" width="16" height="16" aria-label=${x.ok === true ? "passed" : x.ok === false ? "problem" : "warning"}><use href=${"/static/icons.svg?v=8#" + (x.ok === true ? "circle-check" : x.ok === false ? "circle-x" : "triangle-alert")} /></svg>
+          <svg class="i" width="16" height="16" aria-label=${x.ok === true ? "passed" : x.ok === false ? "problem" : "warning"}><use href=${"/static/icons.svg?v=9#" + (x.ok === true ? "circle-check" : x.ok === false ? "circle-x" : "triangle-alert")} /></svg>
           <div><b>${x.name}</b><small>${x.detail}</small>${x.ok !== true && x.fix && html`<small class="fix">${x.fix}</small>`}</div></div>`)}
           ${g === "Strix Halo tuning" && html`<a class="doclink" href="/docs/strix-halo.md" target="_blank" rel="noopener noreferrer">Why these settings, with sources</a>`}</div>`)}</div>`}
     <//>
@@ -128,7 +128,7 @@ export function ActivityPage() {
         const head = d !== day ? (day = d, html`<div class="dayhead">${d}</div>`) : null;
         const [cls, icon] = EV[e.kind] || ["", "info"];
         return html`${head}<div class="ev" key=${e.t + e.text}><time title=${new Date(e.t * 1000).toLocaleString(loc())}>${clock(e.t)}</time>
-          <svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=8#" + icon} /></svg>
+          <svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + icon} /></svg>
           <div>${e.text}<small>${srcOf(e)} · ${KINDS[e.kind] || e.kind}</small></div></div>`;
       })}
       ${!list.length && html`<div class="quiet mx">Nothing matches.</div>`}</div>

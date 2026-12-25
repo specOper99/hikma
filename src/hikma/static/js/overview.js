@@ -218,7 +218,7 @@ export function VideoSide({ S, ui }) {
         <button class="btn sm icon ghost" title="Remove from the queue" aria-label="Remove from the queue" onClick=${() => stop(j)}><${I} n="trash-2" /></button></div>`)}</div>`}
     <div class="side-sub">Recent jobs</div>
     ${done.length ? html`<div class="hist">${done.slice(0, 6).map(j => html`<div class="hrow" key=${j.id}>
-        <svg class=${"i " + (j.status === "success" ? "ok" : j.status === "interrupted" ? "warn" : "bad")} width="16" height="16" aria-label=${j.status}><use href=${"/static/icons.svg?v=8#" + (j.status === "success" ? "circle-check" : j.status === "interrupted" ? "octagon-x" : "circle-x")} /></svg>
+        <svg class=${"i " + (j.status === "success" ? "ok" : j.status === "interrupted" ? "warn" : "bad")} width="16" height="16" aria-label=${j.status}><use href=${"/static/icons.svg?v=9#" + (j.status === "success" ? "circle-check" : j.status === "interrupted" ? "octagon-x" : "circle-x")} /></svg>
         <time>${j.t ? clock(j.t) : ""}</time>
         <span class="hn" title=${(j.prompt || "") + "\n" + j.models.join(", ")}>${j.models[0] || j.kind}</span>
         <span class="mono muted io">${j.took ? dur(j.took) : ""}</span>
@@ -300,7 +300,7 @@ export function Activity({ S, span }) {
     ${evs.length ? html`<div class="feed">${evs.map(e => {
       const [cls, icon] = EV[e.kind] || ["", "info"];
       return html`<div class="ev" key=${e.t + e.text}><time datetime=${new Date(e.t * 1000).toISOString()} title=${new Date(e.t * 1000).toLocaleString(loc())}>${now() - e.t > 86400 ? ago(e.t) : clock(e.t)}</time>
-        <svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=8#" + icon} /></svg>
+        <svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + icon} /></svg>
         <div>${e.text}<small>${e.source === "detected" ? "noticed by the dashboard" : e.source}</small></div></div>`;
     })}</div>` : html`<div class="empty">Nothing yet. Actions and jobs will show up here.</div>`}
   <//>`;

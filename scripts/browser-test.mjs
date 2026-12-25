@@ -21,7 +21,7 @@ const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : 
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097), CDP = +(process.env.HIKMA_CDP_PORT || 9334);
 const base = site || `http://127.0.0.1:${PORT}`;
-const PAGES = ["overview", "chat", "create", "gallery", "models", "schedule", "system", "health", "stats", "processes", "hardware", "logs", "activity", "setup", "access"];
+const PAGES = ["overview", "chat", "create", "gallery", "tools", "models", "schedule", "system", "health", "stats", "processes", "hardware", "logs", "activity", "setup", "access"];
 const SIZES = [{ name: "desktop", w: 1280, h: 800, mobile: false }, { name: "phone", w: 390, h: 800, mobile: true }];
 const RTL = ["ar", "ckb", "ur"];
 /* English and Arabic get every page at both sizes; the other languages get every page at phone size, where long words overflow first */
@@ -136,6 +136,29 @@ async function pressTheButtons() {
 
   await click("Upscale video");  /* a template that needs more memory than is free next to the chat model */
   await until(`!!document.querySelector("main .memwarn")`, "the memory warning on Create");
+
+  /* a tool of the owner's: fill in its form, start it, stop it, carry on, and see what it made */
+  const film = (state) => `[...document.querySelectorAll("main .runs .task.${state}")].find(t => t.querySelector("b").innerText === "Idea to film")`;
+  await evaluate(`location.hash = "#tools"`);
+  await until(`!!document.querySelector("main .createform textarea")`, "the form of a tool");
+  if (await evaluate(`!document.querySelector("main .gobar .btn.primary").disabled`)) fail(where, "a tool can be started with a needed field empty");
+  await type("main .createform textarea", "A fox crosses a frozen lake");
+  if (!await click("Start")) fail(where, "no Start button on Tools");
+  await until(`!!${film("running")}`, "the started tool among the runs");
+  if (await evaluate(`${film("running")}.querySelector("small.runsaid").getAttribute("translate")`) !== "no") fail(where, "what a person typed into a tool is not marked as text to leave untranslated");
+  await click("Stop", film("running"));
+  await click("Stop", `document.querySelector("dialog[open]")`);
+  await until(`!!${film("cancelled")}`, "the stopped run");
+  if (!await click("Carry on", film("cancelled"))) fail(where, "no Carry on button on a stopped run");
+  await until(`[...document.querySelectorAll("main .runs .task.done")].filter(t => t.querySelector("b").innerText === "Idea to film").length === 2`, "the tool finished after carrying on", 40000);
+  if (!await evaluate(`!!${film("done")}.querySelector(".chip.link")`)) fail(where, "a finished run shows no result");
+  await click("Log", film("done"));
+  await until(`(document.querySelector("dialog[open] pre") || {}).innerText?.includes("Job folder")`, "the log of a run");
+  await click("Close", `document.querySelector("dialog[open]")`);
+  await click("Recording to minutes");
+  await until(`!!document.querySelector("main .createform .drop")`, "the file field of a tool");
+  await click("From the Gallery");
+  await until(`!!document.querySelector("main .filealt select") || document.querySelector("main .filealt").innerText.includes("Nothing in the Gallery")`, "the Gallery's files for a tool");
 
   await evaluate(`location.hash = "#overview"`);
   await until(`!!document.querySelector("main .panel")`, "the Overview page");

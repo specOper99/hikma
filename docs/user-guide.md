@@ -40,6 +40,13 @@ anyway. A workflow that has never run here is not checked.
 after a restart or a power cut (up to six hours late). In an hour when the power often goes, it suggests the next calm
 hour. Waiting jobs are listed on the page and can be cancelled.
 
+**Tools.** Programs of your own, each with a small form: a script that chains several models (an idea to a short
+film, a recording to written minutes), a converter, a backup. Pick a tool, fill in its form (a file can be sent from
+the device or picked from the Gallery) and press *Start*. *Runs* shows how far each one is, what it printed (*Log*)
+and the files it made; the phone hears once when it ends. A run keeps going when the dashboard restarts. After a
+power cut, a tool that keeps its work carries on by itself, and *Carry on* does the same for a run that failed or
+that you stopped. The page appears once a tool is listed in the settings: see [tools.md](tools.md).
+
 ## Manage
 
 **Models.**

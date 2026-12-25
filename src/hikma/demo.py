@@ -1402,7 +1402,7 @@ class World:
                     "id": rid,
                     "tool": tool["name"],
                     "start": self.now(),
-                    "secs": 45,
+                    "secs": 20,
                     "shown": shown,
                     "results": ["video/paper_boat_00002_.mp4"],
                 },
@@ -1423,8 +1423,8 @@ class World:
             done = r.pop("at", 0)
             r.pop("state", None)
             r.update(
-                start=self.now() - 45 * done / 100,
-                secs=45,
+                start=self.now() - 20 * done / 100,
+                secs=20,
                 resumes=r.get("resumes", 0) + 1,
                 results=r.get("results") or ["lighthouse_00001_.png"],
             )
