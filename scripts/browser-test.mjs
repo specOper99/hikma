@@ -204,6 +204,15 @@ async function pressTheButtons() {
   await until(`(document.querySelector(".confirm")?.innerText || "").includes("the largest video job measured here")`, "what Video mode would do with the chat model");
   await evaluate(`document.querySelector(".confirm .cancel").click()`);
   await until(`!document.querySelector(".confirm")`, "the Video mode question closed");
+  /* a dashboard that cannot say its plan (an older one, or an error) must still ask before it unloads anything */
+  await evaluate(`(() => { const real = window.fetch; window.__real = real; window.__sent = 0;
+    window.fetch = (u, o) => String(u).includes("mode-plan") ? Promise.resolve(new Response('{"error": "not found"}', { status: 404 }))
+      : o && o.method === "POST" ? (window.__sent++, Promise.resolve(new Response('{"ok": false, "error": "held back"}', { status: 400 }))) : real(u, o); })()`);
+  await evaluate(`document.querySelectorAll("main button.mode")[1].click()`);
+  await until(`(document.querySelector(".confirm")?.innerText || "").includes("so ComfyUI gets the memory")`, "the question before unloading when there is no plan");
+  if (await evaluate(`window.__sent`)) fail(where, "Video mode acted before asking when the dashboard gave no plan");
+  await evaluate(`document.querySelector(".confirm .cancel").click(); window.fetch = window.__real`);
+  await until(`!document.querySelector(".confirm")`, "that question closed");
 
   /* the Gallery: two pictures, one over the other */
   await evaluate(`location.hash = "#gallery"`);

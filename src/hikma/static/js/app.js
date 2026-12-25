@@ -115,7 +115,7 @@ export function App() {
   /* Video mode keeps the chat model when video jobs fit beside it: say which it will be, and offer the other */
   const videoMode = async () => {
     const p = await api("mode-plan").catch(() => null);
-    if (!p) return act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"));  // no plan to show: ask as before, it may unload
+    if (!p || typeof p.unload !== "boolean") return act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"));  // no plan (an error, or a dashboard from before this question): ask as before, it may unload
     if (!p.model) return act("mode", "mode", { mode: "video" });
     return act("mode", "mode", { mode: "video" }, p.unload
       ? { title: "Switch to Video mode?", text: p.text, more: "The next chat message loads a model again (about 30 s).", yes: "Switch" }
