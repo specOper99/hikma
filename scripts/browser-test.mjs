@@ -5,6 +5,7 @@
 
      node scripts/browser-test.mjs                 run the checks
      node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
+     node scripts/browser-test.mjs --site <url>    check a built browser demo (scripts/build-demo-site.py) at that address
 
    Needs only Node 22+, Python and Chrome or Chromium (set CHROME to its path if it is not found).
    Nothing is installed: the browser is driven over its DevTools socket. */
@@ -17,8 +18,9 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
+const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097), CDP = +(process.env.HIKMA_CDP_PORT || 9334);
-const base = `http://127.0.0.1:${PORT}`;
+const base = site || `http://127.0.0.1:${PORT}`;
 const PAGES = ["overview", "chat", "create", "gallery", "models", "schedule", "system", "health", "stats", "processes", "hardware", "logs", "activity", "setup", "access"];
 const SIZES = [{ name: "desktop", w: 1280, h: 800, mobile: false }, { name: "phone", w: 390, h: 800, mobile: true }];
 const RTL = ["ar", "ckb", "ur"];
@@ -29,7 +31,7 @@ const chromePath = process.env.CHROME || ["google-chrome", "chromium", "chromium
 if (!chromePath) { console.error("Chrome or Chromium was not found. Set CHROME to its path."); process.exit(2); }
 
 const profile = mkdtempSync(join(tmpdir(), "hikma-browser-"));
-const demo = spawn(join(root, "bin/hikma"), ["demo", "--port", String(PORT)], { stdio: ["ignore", "ignore", "inherit"] });
+const demo = site ? null : spawn(join(root, "bin/hikma"), ["demo", "--port", String(PORT)], { stdio: ["ignore", "ignore", "inherit"] });
 const chrome = spawn(chromePath, ["--headless=new", `--remote-debugging-port=${CDP}`, `--user-data-dir=${profile}`, "--hide-scrollbars", "--no-first-run",
   "--disable-gpu", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 
@@ -59,10 +61,17 @@ const status = async () => (await fetch(base + "/api/status")).json();
 async function open(prefs, size) {
   await send("Emulation.setDeviceMetricsOverride", { width: size.w, height: size.h, deviceScaleFactor: size.mobile ? 2 : 1.5, mobile: size.mobile });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-  await send("Page.navigate", { url: base + "/api/help" });
-  await sleep(300);
-  await evaluate(`localStorage.setItem("hikma.prefs", ${JSON.stringify(JSON.stringify(prefs))})`);
-  await send("Page.navigate", { url: base + "/#overview" });
+  if (site) {  // the first page starts the service worker and then opens the dashboard by itself
+    await send("Page.navigate", { url: base + "/index.html" });
+    await until(`location.pathname.endsWith("/app.html") && !!document.querySelector("main .panel")`, "the browser demo to start", 20000);
+    await evaluate(`localStorage.setItem("hikma.prefs", ${JSON.stringify(JSON.stringify(prefs))})`);
+    await send("Page.navigate", { url: base + "/app.html?" + Date.now() + "#overview" });
+  } else {
+    await send("Page.navigate", { url: base + "/api/help" });
+    await sleep(300);
+    await evaluate(`localStorage.setItem("hikma.prefs", ${JSON.stringify(JSON.stringify(prefs))})`);
+    await send("Page.navigate", { url: base + "/#overview" });
+  }
   await until(`!!document.querySelector("main .panel")`, "the Overview page");
 }
 
@@ -200,7 +209,7 @@ try {
   let target;
   for (let i = 0; i < 60 && !target; i++) { await sleep(200); try { target = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find(t => t.type === "page"); } catch {} }
   if (!target) throw new Error("the browser did not start");
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(base + "/api/status")).ok) break; } catch {} await sleep(200); }
+  for (let i = 0; i < 60 && !site; i++) { try { if ((await fetch(base + "/api/status")).ok) break; } catch {} await sleep(200); }
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise(r => ws.addEventListener("open", r));
   ws.addEventListener("message", (e) => {
@@ -224,17 +233,27 @@ try {
     else if (menu === english) fail(`${lang} ${size.name}`, "the menu is still in English");
     if (RTL.includes(lang) && !/[\u0600-\u06FF]/.test(menu)) fail(`${lang} ${size.name}`, "the menu is not in Arabic script");
   }
-  await pressTheButtons();
-  await reviewATranslation();
+  if (!site) { await pressTheButtons(); await reviewATranslation(); }  // those need the demo whose buttons work
+  else {
+    await open({ lang: "en", scheme: "dark" }, SIZES[0]);
+    errors.length = 0;
+    await evaluate(`location.hash = "#chat"`);
+    await until(`!!document.querySelector("main textarea.ta:not([disabled])")`, "the chat box");
+    await type("main textarea.ta:not([disabled])", "Hello");
+    await evaluate(`document.querySelector("main textarea.ta:not([disabled])").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+    await until(`document.querySelector("main").innerText.includes("no model behind this answer")`, "the chat reply in the browser demo", 15000);
+    if (!(await evaluate(`document.body.innerText`)).includes("demo in your browser")) fail("site", "the page does not say that it is the browser demo");
+    for (const e of errors) fail("site chat", e);
+  }
   if (shotsDir) await takeShots(shotsDir);
   if (failures.length) { console.error(`${failures.length} problem${failures.length > 1 ? "s" : ""}:`); for (const f of [...new Set(failures)]) console.error("  " + f); }
-  else console.log(`${visits} page views in ${OTHER.length + 2} languages, and the main buttons: no errors`);
+  else console.log(`${visits} page views in ${OTHER.length + 2} languages${site ? " of the browser demo" : ", and the main buttons"}: no errors`);
   code = failures.length ? 1 : 0;
 } catch (e) {
   console.error("browser test failed to run:", e.message);
 } finally {
   try { ws?.close(); } catch {}
-  chrome.kill(); demo.kill();
+  chrome.kill(); demo?.kill();
   await sleep(300);
   rmSync(profile, { recursive: true, force: true });
 }

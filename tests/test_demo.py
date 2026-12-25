@@ -98,3 +98,28 @@ def test_the_demo_server_serves_the_pages_and_refuses_other_sites():
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_the_browser_demo_is_built_with_an_answer_for_every_route(tmp_path):
+    """scripts/build-demo-site.py writes the demo as files for GitHub Pages; its service worker reads these names."""
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "scripts/build-demo-site.py"
+    spec = importlib.util.spec_from_file_location("build_demo_site", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = tmp_path / "site"
+    n = mod.build(out)
+    api = {f.name for f in (out / "api").iterdir()}
+    assert n == len(api) and {"status.json", "hf_search.json", "history__range=3600.json", "create-fit__template=t-upscale.json"} <= api
+    status = json.loads((out / "api/status.json").read_text())
+    assert status["demo"] is True and status["static"] is True
+    sw = (out / "sw.js").read_text()
+    assert "__BUILT__" not in sw and (out / "app.html").read_text() == (out / "static/index.html").read_text()
+    for f in ("index.html", "boot.js", "icon.svg", "manifest.webmanifest", ".nojekyll", "static/js/app.js", "static/js/i18n/ar.js"):
+        assert (out / f).exists(), f
+    # every variant the service worker looks for is one the builder writes
+    for name in ("history", "uptime", "stats", "create-fit", "preset-template", "log-search", "media-info"):
+        assert f'{name}: "' in sw or f'"{name}": "' in sw
+        assert any(a.startswith(name.replace("/", "_") + "__") for a in api), name

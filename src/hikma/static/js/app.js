@@ -140,7 +140,8 @@ export function App() {
         ${a.action === "video" && html`<button class="btn sm" onClick=${() => act("mode", "mode", { mode: "video" }, modeConfirm(S, "video"))}>Video mode</button>`}
         ${a.service && html`<button class="btn sm" onClick=${() => setLogs(a.service)}>Logs</button>`}</div>`)}</div>`}
       <${CutOff} S=${S} ui=${ui} />
-      ${S.demo && html`<div class="alerts"><div class="alert" role="note"><${I} n="info" /><span>This is the demo: the machine, its models and its jobs are made up, and the buttons change nothing real.</span></div></div>`}
+      ${S.demo && html`<div class="alerts"><div class="alert" role="note"><${I} n="info" /><span>${S.static ? "This is the demo in your browser: the machine, its models and its jobs are made up, and buttons only answer with a message."
+        : "This is the demo: the machine, its models and its jobs are made up, and the buttons change nothing real."}</span></div></div>`}
       ${PAGE_VIEWS[view]
         ? html`<${PAGE_VIEWS[view]} S=${S} ui=${ui} />` : html`<h1 class="sr">Overview</h1><div class="grid">${layout(prefs.panels.filter(p => p.show)).map(block => {
         const one = (p) => { const C = panels[p.id]; return html`<${C} key=${p.id} S=${S} H=${H} ui=${ui} prefs=${prefs} span=${p.span} stamp=${stamp} />`; };
