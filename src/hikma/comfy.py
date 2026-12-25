@@ -28,21 +28,39 @@ def to_seconds(t):
     return s
 
 
+JOB_MARKS = ("got prompt", "Prompt executed in", "Processing interrupted")  # log lines between one job's steps and the next's
+QUIET_WHILE_BUSY = 900  # seconds ComfyUI may answer nobody while the job it was last seen with is still running
+_seen = {"at": 0.0, "state": None}  # its last answer, and when it came
+
+
+def working_quietly(now=None):
+    """Some video models keep ComfyUI's web server from answering while a step runs, for minutes at a time. If it
+    was seen working on a job a moment ago and its process is still there, it is busy, not down."""
+    last = _seen["state"]
+    quiet = (time.time() if now is None else now) - _seen["at"]
+    return bool(last and last.get("running") and quiet < QUIET_WHILE_BUSY and comfy_pid())
+
+
 def comfy():
     q = http(COMFY + "/queue", timeout=2)
-    if not isinstance(q, dict):
+    if isinstance(q, dict):
+        running = q.get("queue_running", [])
+        c = {
+            "up": True,
+            "running": len(running),
+            "pending": len(q.get("queue_pending", [])),
+            "job_id": running[0][1] if running and len(running[0]) > 1 else None,
+        }
+        _seen.update(at=time.time(), state=dict(c))
+    elif working_quietly():
+        c = {**_seen["state"], "quiet": int(time.time() - _seen["at"])}  # what it said last; the log still shows the steps
+    else:
         return {"up": False}
-    running = q.get("queue_running", [])
-    c = {
-        "up": True,
-        "running": len(running),
-        "pending": len(q.get("queue_pending", [])),
-        "job_id": running[0][1] if running and len(running[0]) > 1 else None,
-    }
     if c["running"]:
         log = tail_text(COMFY_LOG, 120_000)
         loads = re.findall(r"Requested to load (\w+)", log)
-        bars = TQDM.findall(log.replace("\r", "\n")[-4000:])
+        own = log[max(log.rfind(mark) for mark in JOB_MARKS) :] if any(mark in log for mark in JOB_MARKS) else log
+        bars = TQDM.findall(own.replace("\r", "\n")[-4000:])  # not the last steps of the job before this one
         c["model"] = loads[-1] if loads else None
         if bars:
             step, total, _elapsed, left = bars[-1]

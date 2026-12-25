@@ -14,6 +14,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   See [docs/tools.md](docs/tools.md).
 
 ### Fixed
+- ComfyUI was reported as "running but not responding", and its job vanished from the dashboard, whenever a model
+  kept its web server from answering during a long step (some video models do, for a minute or two at a time). A
+  ComfyUI that was seen working on a job a moment ago and whose process is still there now counts as busy: the job
+  stays on the page with its progress, no alert is sent, and the uptime history shows no outage. Silence without a
+  job, or for longer than 15 minutes, is still reported.
+- A ComfyUI job that had not reached its first step showed the step count of the job before it when that job had
+  been stopped part-way.
 - Only the 30 newest background tasks were listed and saved. With a long row of downloads, older ones that were
   still waiting disappeared from the list and were not resumed after a restart. Every unfinished task is kept now.
 

@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 
-from . import events, llm, status, tailscale
+from . import comfy, events, llm, status, tailscale
 from .config import ALL, COMFY_LOG, DASH_UNIT, SERVICES, SHARES
 from .util import HikmaError, http, run, tail_text
 
@@ -113,7 +113,7 @@ def service_status(name):
         custom=bool(s.get("custom")),
     )
     if "health" in s and info["active"] == "active":
-        info["healthy"] = http(s["health"], timeout=2) is not None
+        info["healthy"] = http(s["health"], timeout=2) is not None or (name == "comfyui" and comfy.working_quietly())
     return info
 
 
