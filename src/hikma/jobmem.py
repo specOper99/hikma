@@ -118,6 +118,11 @@ def need(signature: str | None) -> dict | None:
     return {"peak": max(r["peak"] for r in like), "runs": len(like), "like": True} if like else None
 
 
+def peaks() -> dict[str, int]:
+    """The largest remembered peak of every workflow, by signature."""
+    return {sig: max(r["peak"] for r in runs) for sig, runs in _data().items() if runs}
+
+
 def room(peak: int, pid: int | None, available: int | None = None, held: int | None = None) -> dict:
     """What would be left if ComfyUI grew to `peak` now. It often still holds the models of its last job, so
     only what it would have to add counts against the free memory."""

@@ -132,7 +132,7 @@ def describe_graph(graph):
                 d["frames"] = ins[k]
         if isinstance(ins.get("filename_prefix"), str):
             d["output"] = ins["filename_prefix"]
-        if "Video" in cls or cls in ("VHS_VideoCombine", "CreateVideo", "SaveAnimatedWEBP"):
+        if video_node(cls):
             d["kind"] = "video"
         elif "3D" in cls or "Mesh" in cls or "GLB" in cls.upper():
             d["kind"] = "3d"
@@ -140,6 +140,16 @@ def describe_graph(graph):
         d["kind"] = "video"
     d["prompt"] = max(texts, key=len)[:400] if texts else None
     return d
+
+
+def video_node(cls: str) -> bool:
+    return "Video" in cls or cls in ("VHS_VideoCombine", "SaveAnimatedWEBP")
+
+
+def video_signature(sig: str) -> bool:
+    """Whether a workflow signature is a video job's: one of its nodes handles video, or it saves under video/."""
+    *nodes, _models, output = sig.split("|") if sig.count("|") >= 2 else ("", "", "")
+    return output.startswith("video/") or any(video_node(c) for c in nodes)
 
 
 def signature(graph):

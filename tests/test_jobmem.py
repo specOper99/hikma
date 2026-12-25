@@ -152,6 +152,22 @@ def test_video_mode_unloads_when_the_largest_video_job_would_not_fit_or_none_was
     assert modes.mode("video", "me") == "Already in video mode"
 
 
+def test_video_mode_counts_the_video_jobs_that_tools_queued_themselves(video, mem):
+    from hikma import comfy
+
+    mem.tick("u", 1, measure=lambda pid: 80 * GIB)
+    mem.finished("u", "CreateVideo|LoadVideo|UpscaleModelLoader|seedvr2|films/one/work/out0000", True, 900)
+    mem.tick("p", 1, measure=lambda pid: 95 * GIB)
+    mem.finished("p", "KSampler|SaveImage|big-image-model|pictures/poster", True, 60)  # not a video job: it does not count
+    assert (
+        comfy.video_signature("A|SaveImage|m|video/clip")
+        and not comfy.video_signature("KSampler|SaveImage|m|out")
+        and not comfy.video_signature("")
+    )
+    plan = studio.video_plan()
+    assert plan["need"] == 80 * GIB and plan["unload"] and "a tool's job, needed 80 GiB" in plan["text"]
+
+
 def test_a_tool_can_ask_whether_its_own_job_fits(video):
     video["ran"](58)
     other_name = {"1": {"class_type": "SaveVideo", "inputs": {"filename_prefix": "films/new/clip01"}}}

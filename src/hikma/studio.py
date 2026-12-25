@@ -689,12 +689,16 @@ def memory_refusal(fits: dict) -> str:
 
 
 def video_need():
-    """The most memory a video job has held here: among the video templates that have run, and the finished jobs."""
-    found = [ledger.largest("video")]
+    """The most memory a video job has held here: among the video templates that have run, the finished jobs, and
+    the remembered peaks of video workflows that tools queued themselves."""
+    found = []  # a template's name says the most, so of equal peaks the first one found is named
     for t in templates():
         if t.get("kind", comfy.describe_graph(t["graph"])["kind"]) == "video":
             n = jobmem.need(_signature(t["graph"]))
             found.append(n and {"peak": n["peak"], "name": t["name"]})
+    found.append(ledger.largest("video"))
+    tools = max((p for sig, p in jobmem.peaks().items() if comfy.video_signature(sig)), default=0)
+    found.append(tools and {"peak": tools, "name": "a tool's job"})
     return max((f for f in found if f), key=lambda f: f["peak"], default=None)
 
 
