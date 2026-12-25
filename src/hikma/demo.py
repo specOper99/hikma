@@ -106,6 +106,33 @@ class World:
         self.extra_events: list[dict] = []
         self.notes: dict[str, str] = {}
         self.held: list[dict] = []  # Create requests waiting for their time
+        # runs of the owner's tools: {id, tool, start, secs, shown, state (None: by the clock), results}
+        self.tool_runs: list[dict] = [
+            {
+                "id": "run3",
+                "tool": "minutes",
+                "start": self.t0 - 240,
+                "secs": 900,
+                "shown": {"file": "weekly-call.m4a", "language": "english"},
+            },
+            {
+                "id": "run2",
+                "tool": "model3d",
+                "start": self.t0 - 4000,
+                "secs": 320,
+                "shown": {"picture": "clay_teapot.jpg"},
+                "state": "interrupted",
+                "at": 41,
+            },
+            {
+                "id": "run1",
+                "tool": "film",
+                "start": self.t0 - 9000,
+                "secs": 2460,
+                "shown": {"idea": "A lighthouse keeper finds a message in a bottle", "scenes": "5", "shape": "wide"},
+                "results": ["video/paper_boat_00002_.mp4"],
+            },
+        ]
         self.lock = threading.Lock()
 
     # ---------- pieces ----------
@@ -453,6 +480,7 @@ class World:
             "interrupted": None,
             "power_risk": None,
             "tasks": self.tasks(),
+            "tools": self.tools_summary(),
             "me": {"role": "admin", "who": "demo"},
             "demo": True,
         }
@@ -1188,6 +1216,8 @@ class World:
             "/api/tasks": self.tasks,
             "/api/library": self.library,
             "/api/held": lambda: [{k: h[k] for k in ("id", "title", "due", "added", "count")} for h in self.held],
+            "/api/tools": self.tools,
+            "/api/tool-log": lambda: {"id": p.get("id", ""), "text": TOOL_LOG},
             "/api/log-search": lambda: self.log_search(p),
             "/api/hf/files": lambda: {
                 "repo": p.get("repo"),
@@ -1206,6 +1236,50 @@ class World:
             },
         }
         return made[path]() if path in made else None
+
+    def tool_run(self, r: dict) -> dict:
+        """One run of a tool as the Tools page shows it; its progress follows the clock."""
+        tool = next(t for t in TOOLS if t["name"] == r["tool"])
+        gone = self.now() - r["start"]
+        state = r.get("state") or ("done" if gone >= r["secs"] else "running")
+        pct = 100 if state == "done" else r.get("at", int(min(97, 100 * gone / r["secs"])))
+        steps = TOOL_STEPS[r["tool"]]
+        files = [g for g in self.gallery(60)["items"] if g["rel"] in r.get("results", [])] if state == "done" else []
+        return {
+            "id": r["id"],
+            "tool": r["tool"],
+            "label": tool["label"],
+            "icon": tool["icon"],
+            "status": state,
+            "started": r["start"],
+            "ended": None if state == "running" else r["start"] + min(gone, r["secs"]) * (pct / 100 if state != "done" else 1),
+            "by": "dashboard (phone)",
+            "progress": pct,
+            "text": "Done" if state == "done" else steps[min(len(steps) - 1, pct * len(steps) // 100)],
+            "shown": r["shown"],
+            "detail": {"interrupted": "it was cut off", "cancelled": "you stopped it"}.get(state, ""),
+            "resumes": r.get("resumes", 0),
+            "results": [
+                {
+                    "path": f"{HOME}/Pictures/AI/{g['rel']}",
+                    "name": g["rel"].split("/")[-1],
+                    "type": g["type"],
+                    "rel": g["rel"],
+                    "size": g["size"],
+                    "mtime": g["mtime"],
+                }
+                for g in files
+            ],
+            "can_resume": state in ("interrupted", "cancelled"),
+        }
+
+    def tools(self) -> dict:
+        runs = [self.tool_run(r) for r in self.tool_runs]
+        return {"tools": TOOLS, "runs": runs, "problems": [], "upload_max": 4 * 2**30, "survives_restart": True}
+
+    def tools_summary(self) -> dict:
+        live = [r for r in self.tools()["runs"] if r["status"] == "running"]
+        return {"n": len(TOOLS), "running": [{k: r[k] for k in ("id", "label", "icon", "progress", "text", "started")} for r in live]}
 
     # ---------- POST ----------
 
@@ -1306,11 +1380,126 @@ class World:
                 raise ValueError("no such model")
             self.notes[b["id"]] = " ".join(str(b.get("note", "")).split())[:200]
             return "Saved"
+        if name == "tool-run":
+            tool = next((t for t in TOOLS if t["name"] == b.get("tool")), None)
+            if not tool:
+                raise ValueError("no such tool")
+            if any(r["tool"] == tool["name"] for r in self.tools()["runs"] if r["status"] == "running"):
+                raise ValueError(f"{tool['label']} is already running; wait for it or cancel it")
+            values = b.get("values") if isinstance(b.get("values"), dict) else {}
+            for f in tool["fields"]:
+                if f["required"] and values.get(f["name"]) in (None, ""):
+                    raise ValueError(f"{f['label']}: this is needed")
+            shown = {
+                k: (v.get("name") or v.get("output") or "file") if isinstance(v, dict) else v if v is True else str(v)[:300]
+                for k, v in values.items()
+                if v not in (None, "", False)
+            }
+            rid = f"run{len(self.tool_runs) + 1}{int(self.now()) % 1000}"
+            self.tool_runs.insert(
+                0,
+                {
+                    "id": rid,
+                    "tool": tool["name"],
+                    "start": self.now(),
+                    "secs": 45,
+                    "shown": shown,
+                    "results": ["video/paper_boat_00002_.mp4"],
+                },
+            )
+            self.say("job", f"{tool['label']} started")
+            return f"{tool['label']} started"
+        if name in ("tool-cancel", "tool-resume", "tool-forget"):
+            r = next((r for r in self.tool_runs if r["id"] == b.get("id")), None)
+            if name == "tool-forget":
+                live = {x["id"] for x in self.tools()["runs"] if x["status"] == "running"}
+                self.tool_runs = [x for x in self.tool_runs if x["id"] in live or (b.get("id") and x["id"] != b["id"])]
+                return "Removed from the list"
+            if not r:
+                raise ValueError("no such run")
+            if name == "tool-cancel":
+                r.update(state="cancelled", at=self.tool_run(r)["progress"])
+                return f"{self.tool_run(r)['label']} stopped"
+            done = r.pop("at", 0)
+            r.pop("state", None)
+            r.update(
+                start=self.now() - 45 * done / 100,
+                secs=45,
+                resumes=r.get("resumes", 0) + 1,
+                results=r.get("results") or ["lighthouse_00001_.png"],
+            )
+            return f"{self.tool_run(r)['label']} carries on where it stopped"
         if name in ("comfy-cancel", "comfy-clear"):
             with self.lock:
                 self.jobs = [] if name == "comfy-clear" else self.jobs[1:]
             return "Cancelled"
         return "This is the demo: nothing was changed."
+
+
+def _f(name: str, kind: str, label: str, required: bool = False, hint: str = "", **more) -> dict:
+    return {"name": name, "kind": kind, "label": label, "required": required, "hint": hint, **more}
+
+
+TOOLS = [  # what an owner might list in the settings: scripts that chain several models
+    {
+        "name": "film",
+        "label": "Idea to film",
+        "detail": "A story, then a picture, narration and a clip with sound for each scene, joined into one video.",
+        "icon": "film",
+        "gpu": True,
+        "resume": True,
+        "fields": [
+            _f("idea", "text", "What is the film about?", True, long=True, max=4000),
+            _f("scenes", "number", "Scenes", min=2, max=12, whole=True, default=5),
+            _f("shape", "choice", "Shape", options=["wide", "tall", "square"], default="wide"),
+            _f("linked", "check", "Scenes flow into each other"),
+        ],
+    },
+    {
+        "name": "minutes",
+        "label": "Recording to minutes",
+        "detail": "A transcript with who spoke when, then a summary, the decisions and a to-do list.",
+        "icon": "mic",
+        "gpu": False,
+        "resume": True,
+        "fields": [
+            _f("file", "file", "Recording", True, accept=[".mp3", ".m4a", ".wav", ".mp4"]),
+            _f("language", "choice", "Language of the minutes", options=["english", "arabic", "french"]),
+        ],
+    },
+    {
+        "name": "model3d",
+        "label": "Picture to 3D model",
+        "detail": "Cuts the object out of its background and builds a textured 3D model of it.",
+        "icon": "box",
+        "gpu": True,
+        "resume": True,
+        "fields": [
+            _f("picture", "file", "Photo of one object", True, accept=[".png", ".jpg", ".jpeg", ".webp"]),
+            _f("fast", "check", "Quicker, with painted colours", "About three minutes in place of five."),
+        ],
+    },
+]
+TOOL_STEPS = {
+    "film": [
+        "Writing the story",
+        "Narration",
+        "Pictures",
+        "Clip 1 of 5",
+        "Clip 2 of 5",
+        "Clip 3 of 5",
+        "Clip 4 of 5",
+        "Clip 5 of 5",
+        "Putting the film together",
+    ],
+    "minutes": ["Writing down who said what", "Writing down who said what", "Writing the minutes"],
+    "model3d": ["Cutting the object out of its background", "Building the 3D model", "Building the 3D model"],
+}
+TOOL_LOG = """Job folder: ~/Pictures/AI/films/20260101-lighthouse
+Story: The Keeper's Bottle (5 scenes). You can edit script.json in the job folder and run again.
+Unloading the chat model Atlas to make room.
+Loading the chat model Atlas again.
+The film is 38 seconds long: ~/Pictures/AI/films/20260101-lighthouse/20260101-lighthouse.mp4"""
 
 
 def picture(name: str, small: bool) -> bytes:
@@ -1375,6 +1564,9 @@ class DemoHandler(Handler):
             return self.send(403, {"error": "missing header X-Hikma: 1"})
         name = self.path.split("?")[0].removeprefix("/api/")
         n = int(self.headers.get("Content-Length") or 0)
+        if name == "tool-upload":  # the file is not read: the demo keeps nothing
+            params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+            return self.send(200, {"ok": True, "upload": "0" * 12, "name": params.get("name", "file")[:120], "size": n})
         try:
             body = json.loads(self.rfile.read(min(n, 400_000)) or b"{}")
         except ValueError:

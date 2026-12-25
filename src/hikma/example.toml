@@ -76,3 +76,26 @@ extra = [
   # { name = "tts", label = "Text to speech", detail = "reads answers aloud", kind = "user", unit = "my-tts.service", health = "http://127.0.0.1:1237/health" },
   # { name = "notes", label = "Notes app", kind = "docker", container = "notes" },
 ]
+
+[tools]
+# Your own tools on the Tools page: programs on this machine with a small form, such as a script that chains
+# several models. Hikma builds the command from the form (never through a shell), runs it outside its own
+# service, shows its progress and log, and tells your phone when it ends. See docs/tools.md.
+upload_max_gib = 4    # the largest file that can be sent to a tool from the browser
+auto_resume = true    # after a power cut, carry on the tools that can (those with "resume")
+
+# [[tools.list]]
+# name = "minutes"
+# label = "Recording to minutes"
+# detail = "A transcript with who spoke when, then a summary and a to-do list."
+# icon = "mic"
+# command = ["~/bin/make-minutes"]          # the program and its fixed arguments
+# resume = ["--job", "{job}"]               # how to carry on a run that was cut off (the tool prints: @job <folder>)
+# gpu = true                                # it uses the GPU: one such tool at a time
+# fields = [
+#   { name = "file", label = "Recording", kind = "file", required = true, accept = [".mp3", ".m4a", ".wav", ".mp4"] },
+#   { name = "language", label = "Language of the minutes", kind = "choice", flag = "--language", options = ["english", "arabic"] },
+#   { name = "speakers", label = "Speakers at most", kind = "number", flag = "--speakers", min = 1, max = 8, default = 4 },
+#   { name = "title", label = "Title", kind = "text", flag = "--title" },
+#   { name = "short", label = "Summary only", kind = "check", flag = "--short" },
+# ]

@@ -19,6 +19,7 @@ from . import (
     studio,
     system,
     tailscale,
+    tools,
     webhooks,
 )
 
@@ -49,10 +50,11 @@ ACTIONS.update(
         **webhooks.ACTIONS,
         **recovery.ACTIONS,
         **library.ACTIONS,
+        **tools.ACTIONS,
     }
 )
 GET_ROUTES = {"/api/planner": lambda p: llm.planner()}
-for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library):
+for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools):
     GET_ROUTES.update(_m.GET)
 
 
@@ -199,6 +201,16 @@ API_HELP = {
     "POST /api/held-cancel": {"id": "<held job id>"},
     "GET /api/held": "Create requests that wait for their time: id, title, when they are due",
     "POST /api/comfy-upload": {"name": "photo.jpg", "data": "<base64>"},
+    "GET /api/tools": "your own tools (from the settings) with their forms, and their runs with progress and results",
+    "GET /api/tool-log?id=<run id>": "what a tool printed",
+    "POST /api/tool-run": {
+        "tool": "<name>",
+        "values": {"<field>": "text | number | true | {upload: <id>} | {output: <file in the outputs folder>}"},
+    },
+    "POST /api/tool-upload?name=<file name>": "the file itself as the request body; answers with the upload id for a file field",
+    "POST /api/tool-cancel": {"id": "<run id>"},
+    "POST /api/tool-resume": {"id": "<run id>", "_": "carry on a run that was cut off, failed or was stopped"},
+    "POST /api/tool-forget": {"id": "<run id, or omit for every finished run>"},
     "GET /api/stats?days=30": "tokens, requests, jobs and GPU energy per day; per-model totals; speed tests",
     "POST /api/energy-price": {"price": 0.15},
     "POST /api/alert-rules": {"gpu_mem": 90, "gpu_temp": 90, "cpu_temp": 95, "disk": 90, "ram_free_gib": 8},

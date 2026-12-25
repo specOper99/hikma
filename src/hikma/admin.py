@@ -123,9 +123,10 @@ def task(kind, title, fn, *args):
 def tasks_public():
     with _tlock:
         items = [{k: v for k, v in t.items() if k != "_h"} for t in TASKS.values()]
-    # newest first; finished tasks older than a day drop off
-    items = [t for t in items if not t["ended"] or time.time() - t["ended"] < 86400]
-    return sorted(items, key=lambda t: -t["started"])[:30]
+    # newest first; finished tasks older than a day drop off. Every unfinished task is listed, however many
+    # there are: a long row of downloads must not hide the ones that are still waiting.
+    items = sorted((t for t in items if not t["ended"] or time.time() - t["ended"] < 86400), key=lambda t: -t["started"])
+    return [t for t in items if not t["ended"]] + [t for t in items if t["ended"]][:30]
 
 
 def task_cancel(tid, source="hikma"):
@@ -583,7 +584,9 @@ def save_downloads():
     with _tlock:
         items = [{k: v for k, v in t.items() if k != "_h"} for t in TASKS.values() if t["kind"] == "download"]
     try:
-        DL_FILE.write_text(json.dumps(items[-30:]))
+        # every download that is not finished is kept, so it resumes after a restart; of the finished, the newest 30
+        open_ = [t for t in items if t["status"] == "running" or t.get("interrupted")]
+        DL_FILE.write_text(json.dumps(open_ + [t for t in items if t not in open_][-30:]))
     except Exception:
         pass
 

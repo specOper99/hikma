@@ -50,6 +50,11 @@ OPERATOR_ACTIONS = {
     "notify-test",
     "mute",
     "task-cancel",
+    "tool-run",
+    "tool-resume",
+    "tool-cancel",
+    "tool-forget",
+    "tool-upload",
 }  # not "schedule-run": a scheduled item can be an admin's action (restart, updates), so running it now is one too
 # read-only routes that need more than viewer
 GET_ROLES = {
@@ -59,6 +64,7 @@ GET_ROLES = {
     "/api/tokens": "admin",
     "/api/preset-template": "admin",
     "/api/logs": "operator",
+    "/api/tool-log": "operator",
     "/api/crashes": "operator",
     "/api/power-calendar": "operator",
     "/api/container-logs": "operator",

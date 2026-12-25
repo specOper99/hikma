@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 
-from . import admin, comfy, events, health, jobmem, llm, modes, notify, recovery, services, settings, studio, system, tailscale, ups
+from . import admin, comfy, events, health, jobmem, llm, modes, notify, recovery, services, settings, studio, system, tailscale, tools, ups
 from .config import COMFY, DATA, SERVICES
 from .util import http, read
 
@@ -120,6 +120,7 @@ def status(full=True):
 
         s["power_risk"] = None if s["ups"] else blackbox.risk_now()  # a UPS rides through a cut
         s["tasks"] = admin.tasks_public()
+        s["tools"] = tools.summary()
     return s
 
 
@@ -199,7 +200,7 @@ def detect_changes(prev, cur):
                 "job_done",
                 f"ComfyUI job finished{dur}" + (f": {newest[0]['name']}" if newest and newest[0]["mtime"] > time.time() - 120 else ""),
                 "detected",
-                {"took": took},
+                {"took": took, "quiet": tools.quiet()},  # a step of a running tool: the tool itself reports once
             )
         comfy._job.update(id=None, start=None, model=None)
     if cc.get("job_id") and cc.get("job_id") != pc.get("job_id"):

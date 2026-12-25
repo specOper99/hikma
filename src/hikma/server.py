@@ -8,7 +8,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import access, actions, admin, blackbox, events, health, llm, metrics, ops, recovery, services, status, studio, tailscale, ups
+from . import access, actions, admin, blackbox, events, health, llm, metrics, ops, recovery, services, status, studio, tailscale, tools, ups
 from .config import DASH_PORT, DATA, HERE, OUTPUTS, TAILSCALE
 from .util import HikmaError
 
@@ -297,6 +297,15 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self.send(400, {"ok": False, "error": "bad request"})
             return studio.stream_chat(self, body)
+        if name == "tool-upload":  # the file itself is the body: it is far too large to pass as JSON
+            try:
+                params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                n = int(self.headers.get("Content-Length") or 0)
+                return self.send(200, {"ok": True, **tools.upload(self.rfile, n, params.get("name", ""), self.source())})
+            except HikmaError as e:
+                return self.send(400, {"ok": False, "error": str(e)})
+            except (ValueError, OSError) as e:
+                return self.send(400, {"ok": False, "error": f"bad request: {e}"})
         if name not in actions.ACTIONS:
             return self.send(404, {"error": "unknown action"})
         try:
@@ -324,6 +333,7 @@ def serve(port=DASH_PORT):
     admin.start()
     blackbox.start()
     ups.start()
+    tools.start()
     tailscale.tailscale_info()
     DATA.mkdir(parents=True, exist_ok=True)
     events.trim_events()

@@ -24,10 +24,12 @@ def test_api_reference_is_current():
 def test_example_config_names_every_setting():
     import tomllib
 
-    example = tomllib.loads((ROOT / "hikma.example.toml").read_text())
+    text = (ROOT / "hikma.example.toml").read_text()
+    example = tomllib.loads(text)
     for section, keys in config.DEFAULTS.items():
         assert section in example, f"[{section}] is missing from hikma.example.toml"
-        assert set(keys) == set(example[section]), f"[{section}] differs between the code and the example"
+        tables = {k for k in keys if f"[[{section}.{k}]]" in text}  # shown as a commented example, one table each
+        assert set(keys) - tables == set(example[section]), f"[{section}] differs between the code and the example"
 
 
 def test_links_between_documents_work():

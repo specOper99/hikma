@@ -47,6 +47,8 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/templates` | viewer | image/video templates with their editable fields and the peak memory of past runs |
 | `/api/create-fit?template=<id>` | viewer | whether a job from this template fits in memory now, from the peak of its past runs |
 | `/api/held` | viewer | Create requests that wait for their time: id, title, when they are due |
+| `/api/tools` | viewer | your own tools (from the settings) with their forms, and their runs with progress and results |
+| `/api/tool-log?id=<run id>` | operator | what a tool printed |
 | `/api/stats?days=30` | viewer | tokens, requests, jobs and GPU energy per day; per-model totals; speed tests |
 
 ## Change
@@ -102,6 +104,11 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/create-later` | operator | `{"at": "07:30", "template": "<id>", "...": "the same fields as create; queued the next time the clock shows that time"}` |
 | `/api/held-cancel` | operator | `{"id": "<held job id>"}` |
 | `/api/comfy-upload` | operator | `{"name": "photo.jpg", "data": "<base64>"}` |
+| `/api/tool-run` | operator | `{"tool": "<name>", "values": {"<field>": "text \| number \| true \| {upload: <id>} \| {output: <file in the outputs folder>}"}}` |
+| `/api/tool-upload?name=<file name>` | operator | the file itself as the request body; answers with the upload id for a file field |
+| `/api/tool-cancel` | operator | `{"id": "<run id>"}` |
+| `/api/tool-resume` | operator | `{"id": "<run id>", "_": "carry on a run that was cut off, failed or was stopped"}` |
+| `/api/tool-forget` | operator | `{"id": "<run id, or omit for every finished run>"}` |
 | `/api/energy-price` | admin | `{"price": 0.15}` |
 | `/api/alert-rules` | admin | `{"gpu_mem": 90, "gpu_temp": 90, "cpu_temp": 95, "disk": 90, "ram_free_gib": 8}` |
 | `/api/cleanup` | admin | `{"kind": "docker \| journal \| comfy-temp \| staging"}` |

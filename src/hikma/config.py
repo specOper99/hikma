@@ -73,6 +73,8 @@ DEFAULTS: dict[str, Any] = {
     "storage": {"extra": []},  # [{label = "...", path = "..."}] shown on the Storage panel
     # your own services, next to the built-in ones: [{name, label, detail, kind, unit or container, health}]
     "services": {"extra": []},
+    # your own tools, started from the Tools page: one [[tools.list]] table each, see docs/tools.md
+    "tools": {"upload_max_gib": 4, "auto_resume": True, "list": []},  # largest file sent to a tool; carry on after a power cut
 }
 
 

@@ -1,0 +1,732 @@
+"""Your own tools: programs on this machine that the owner lists in the settings and starts from the dashboard.
+
+A tool is a command with a small form: a script that chains several models, a converter, a backup. Hikma builds
+its arguments from the form (never through a shell), starts it outside its own service so that it keeps running
+when the dashboard restarts, shows its progress and its log, keeps its results, and tells the phone when it ends.
+
+A tool may print these lines for the dashboard; everything else it prints is its log:
+
+    @progress <0-100> <what is happening>
+    @result <file>           a file it made (shown with a link when it is in the outputs folder)
+    @job <folder>            where it keeps its work: given back to it to carry on after a power cut
+
+See docs/tools.md for the settings.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import events
+from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
+from .util import HikmaError, run, tail_text
+
+KINDS = ("text", "number", "choice", "check", "file")
+LIVE = ("running",)
+KEEP = 60  # finished runs kept in the list
+RESUMES = 3  # times a run is carried on by itself after being cut off
+UPLOAD_DAYS = 14
+
+FOLDER = DATA / "tools"
+UPLOADS = FOLDER / "uploads"
+LOGS = FOLDER / "logs"
+FILE = FOLDER / "runs.json"
+
+_lock = threading.RLock()
+RUNS: dict[str, dict] = {}
+PROCS: dict[str, subprocess.Popen] = {}  # runs started as plain processes (no systemd user manager)
+_state = {"loaded": False, "watching": False, "launcher": None}
+
+
+# ---------- the settings ----------
+
+
+def parse(items) -> tuple[dict[str, dict], list[str]]:
+    """The tools in the settings, checked. Returns (tools by name, what was wrong with the others)."""
+    out: dict[str, dict] = {}
+    problems: list[str] = []
+    for it in items if isinstance(items, list) else []:
+        name = str(it.get("name", "")) if isinstance(it, dict) else ""
+        if not isinstance(it, dict) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,23}", name):
+            problems.append(f"a tool needs a short name of lowercase letters, digits and hyphens (got {name!r})")
+            continue
+        try:
+            if name in out:
+                raise ValueError("that name is used twice")
+            out[name] = _tool(name, it)
+        except ValueError as e:
+            problems.append(f"{name}: {e}")
+    return out, problems
+
+
+def _tool(name: str, it: dict) -> dict:
+    cmd = it.get("command")
+    if not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) and c and "\x00" not in c for c in cmd):
+        raise ValueError('give its command as a list, such as command = ["~/bin/my-tool", "--quiet"]')
+    program = os.path.expanduser(cmd[0])
+    if not os.path.isabs(program):
+        program = shutil.which(program, path=ENV["PATH"]) or ""
+    if not program or not os.path.isfile(program) or not os.access(program, os.X_OK):
+        raise ValueError(f"the program {cmd[0]} was not found, or may not be run")
+    resume = it.get("resume") or []
+    if not isinstance(resume, list) or not all(isinstance(c, str) for c in resume) or (resume and not any("{job}" in c for c in resume)):
+        raise ValueError('resume must be a list that names the job folder, such as resume = ["--job", "{job}"]')
+    icon = str(it.get("icon") or "workflow")
+    if not re.fullmatch(r"[a-z0-9-]{1,30}", icon):
+        raise ValueError("icon must be the name of an icon")
+    fields, seen = [], set()
+    for f in it.get("fields") or []:
+        fields.append(_field(f, seen))
+    return {
+        "name": name,
+        "label": str(it.get("label") or name)[:60],
+        "detail": str(it.get("detail", ""))[:300],
+        "icon": icon,
+        "gpu": bool(it.get("gpu")),
+        "argv": [program, *cmd[1:]],
+        "resume": resume,
+        "fields": fields,
+    }
+
+
+def _field(f, seen: set) -> dict:
+    if not isinstance(f, dict):
+        raise ValueError("each field is a table with a name and a kind")
+    name, kind = str(f.get("name", "")), f.get("kind", "text")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,23}", name) or name in seen:
+        raise ValueError(f"a field needs its own short name of lowercase letters, digits and _ (got {name!r})")
+    seen.add(name)
+    if kind not in KINDS:
+        raise ValueError(f"{name}: kind must be one of {', '.join(KINDS)}")
+    flag = f.get("flag")
+    if flag is not None and not re.fullmatch(r"-{1,2}[A-Za-z0-9][A-Za-z0-9-]{0,40}", str(flag)):
+        raise ValueError(f"{name}: flag must look like --scenes")
+    if kind == "check" and not flag:
+        raise ValueError(f"{name}: a check needs the flag it adds")
+    out = {
+        "name": name,
+        "kind": kind,
+        "label": str(f.get("label") or name)[:80],
+        "required": bool(f.get("required")),
+        "hint": str(f.get("hint", ""))[:200],
+    }
+    if flag:
+        out["flag"] = str(flag)
+    if kind == "text":
+        out["long"] = bool(f.get("long"))
+        out["max"] = max(1, min(int(f.get("max", 4000)), 100_000))
+    elif kind == "number":
+        lo, hi = f.get("min", 0), f.get("max", 1_000_000)
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (lo, hi)) or lo > hi:
+            raise ValueError(f"{name}: min and max must be numbers")
+        out.update(min=lo, max=hi, whole=all(isinstance(x, int) for x in (lo, hi)))
+    elif kind == "choice":
+        opts = f.get("options")
+        if not isinstance(opts, list) or not opts or not all(isinstance(o, str) and o for o in opts):
+            raise ValueError(f"{name}: give its options as a list of words")
+        out["options"] = [o[:60] for o in opts[:40]]
+    elif kind == "file":
+        accept = f.get("accept") or []
+        if not isinstance(accept, list) or not all(isinstance(a, str) and re.fullmatch(r"\.[a-z0-9]{1,8}", a) for a in accept):
+            raise ValueError(f'{name}: accept must be a list of endings, such as [".mp4", ".mkv"]')
+        out["accept"] = accept
+    if "default" in f and kind != "file":
+        out["default"] = f["default"]
+        try:
+            _value(out, f["default"])
+        except HikmaError as e:
+            raise ValueError(f"default: {e}") from None
+    return out
+
+
+_opts = CFG["tools"]
+TOOLS, PROBLEMS = parse(_opts.get("list", []))
+UPLOAD_MAX = int(float(_opts.get("upload_max_gib", 4)) * 2**30)
+AUTO_RESUME = bool(_opts.get("auto_resume", True))
+
+
+# ---------- from the form to the command ----------
+
+
+def _value(f: dict, v) -> str | None:
+    """One field's value as the text given to the program, or None when it is left out."""
+    kind, label = f["kind"], f["label"]
+    if v is None or v == "":
+        if f["required"]:
+            raise HikmaError(f"{label}: this is needed")
+        return None
+    if kind == "text":
+        if not isinstance(v, str):
+            raise HikmaError(f"{label}: this must be text")
+        v = v.strip()
+        if not f["long"]:
+            v = " ".join(v.split())
+        if not v:
+            return _value(f, None)
+        if len(v) > f["max"] or "\x00" in v:
+            raise HikmaError(f"{label}: at most {f['max']} characters")
+        return v
+    if kind == "number":
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not f["min"] <= v <= f["max"]:
+            raise HikmaError(f"{label}: a number from {f['min']} to {f['max']}")
+        if f["whole"]:
+            if v != int(v):
+                raise HikmaError(f"{label}: a whole number")
+            return str(int(v))
+        return repr(float(v))
+    if kind == "choice":
+        if v not in f["options"]:
+            raise HikmaError(f"{label}: choose one of {', '.join(f['options'])}")
+        return v
+    if kind == "file":
+        return str(file_path(v, f))
+    raise HikmaError(f"{label}: unknown kind")
+
+
+def file_path(spec, f: dict) -> Path:
+    """A file for a tool: one that was uploaded for it, or one in the outputs folder. Nothing else on the disk."""
+    label = f["label"]
+    if not isinstance(spec, dict):
+        raise HikmaError(f"{label}: choose a file")
+    if spec.get("upload"):
+        uid = str(spec["upload"])
+        found = sorted(UPLOADS.glob(f"{uid}-*")) if re.fullmatch(r"[0-9a-f]{12}", uid) else []
+        if not found:
+            raise HikmaError(f"{label}: that upload is no longer here; send the file again")
+        path = found[0]
+    elif spec.get("output"):
+        path = (OUTPUTS / str(spec["output"])).resolve()
+        if not path.is_relative_to(OUTPUTS.resolve()) or not path.is_file():
+            raise HikmaError(f"{label}: no such file in the outputs folder")
+    else:
+        raise HikmaError(f"{label}: choose a file")
+    if f["accept"] and path.suffix.lower() not in f["accept"]:
+        raise HikmaError(f"{label}: this needs a file ending in {' '.join(f['accept'])}")
+    return path
+
+
+def build(tool: dict, values: dict) -> tuple[list[str], dict]:
+    """The command for a filled-in form, and the values as they are shown in the list of runs."""
+    if not isinstance(values, dict):
+        raise HikmaError("values must be a set of fields")
+    unknown = set(values) - {f["name"] for f in tool["fields"]}
+    if unknown:
+        raise HikmaError(f"unknown field: {sorted(unknown)[0]}")
+    argv, tail, shown = list(tool["argv"]), [], {}
+    for f in tool["fields"]:
+        v = values.get(f["name"], f.get("default") if f["name"] not in values else None)
+        if f["kind"] == "check":
+            if v not in (None, True, False):
+                raise HikmaError(f"{f['label']}: yes or no")
+            if v:
+                argv.append(f["flag"])
+                shown[f["name"]] = True
+            continue
+        s = _value(f, v)
+        if s is None:
+            continue
+        if f["kind"] == "file":  # the file's own name, without the folder or the upload's number
+            shown[f["name"]] = Path(s).name.split("-", 1)[-1] if Path(s).parent == UPLOADS else Path(s).name
+        else:
+            shown[f["name"]] = s[:300]
+        flag = f.get("flag")
+        if flag and flag.startswith("--"):
+            argv.append(f"{flag}={s}")  # one argument: the value can never be read as another option
+        elif s.startswith("-"):
+            raise HikmaError(f"{f['label']}: this can't start with a hyphen")
+        elif flag:
+            argv += [flag, s]
+        else:
+            tail.append(s)
+    return argv + tail, shown
+
+
+# ---------- uploads ----------
+
+
+def upload(stream, length: int, name: str, source: str = "hikma") -> dict:
+    """Save a file sent from the browser for a tool to work on. Read in pieces: recordings and videos are large."""
+    if length <= 0:
+        raise HikmaError("the file is empty")
+    if length > UPLOAD_MAX:
+        raise HikmaError(f"files up to {UPLOAD_MAX / 2**30:.0f} GiB")
+    name = re.sub(r"[^\w.\- ()]", "_", os.path.basename(str(name or "")))[-120:].lstrip(".")
+    if not re.search(r"\.[A-Za-z0-9]{1,8}$", name):
+        raise HikmaError("the file needs a name with an ending, such as recording.m4a")
+    UPLOADS.mkdir(parents=True, exist_ok=True)
+    os.chmod(FOLDER, 0o700)
+    prune_uploads()
+    if shutil.disk_usage(UPLOADS).free < length + 2 * 2**30:
+        raise HikmaError("not enough free disk space for this file")
+    uid = uuid.uuid4().hex[:12]
+    path, part = UPLOADS / f"{uid}-{name}", UPLOADS / f".{uid}.part"
+    left = length
+    try:
+        with open(part, "wb") as f:
+            while left > 0:
+                chunk = stream.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            raise HikmaError("the upload was cut short; send the file again")
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+    return {"upload": uid, "name": name, "size": length}
+
+
+def prune_uploads(now: float | None = None) -> int:
+    """Remove uploads older than two weeks that no running tool is working on."""
+    now = now or time.time()
+    with _lock:
+        used = {a for r in RUNS.values() if r["status"] in LIVE for a in r.get("argv", [])}
+    n = 0
+    for f in UPLOADS.glob("*") if UPLOADS.is_dir() else []:
+        try:
+            if now - f.stat().st_mtime > UPLOAD_DAYS * 86400 and not any(str(f) in a for a in used):
+                f.unlink()
+                n += 1
+        except OSError:
+            pass
+    return n
+
+
+# ---------- the list of runs ----------
+
+
+def _load() -> None:
+    with _lock:
+        if _state["loaded"]:
+            return
+        _state["loaded"] = True
+        try:
+            for r in json.loads(FILE.read_text()):
+                RUNS[r["id"]] = r
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+
+def _save() -> None:
+    with _lock:
+        live = [r for r in RUNS.values() if r["status"] in LIVE]
+        done = sorted((r for r in RUNS.values() if r["status"] not in LIVE), key=lambda r: -r["started"])
+        for r in done[KEEP:]:
+            del RUNS[r["id"]]
+            (LOGS / f"{r['id']}.log").unlink(missing_ok=True)
+        items = live + done[:KEEP]
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    tmp = FILE.with_suffix(".tmp")
+    with open(tmp, "w") as f:
+        json.dump(items, f)
+        f.flush()
+        os.fsync(f.fileno())  # the next thing to happen may be a power cut
+    os.chmod(tmp, 0o600)  # what people typed into the forms
+    tmp.replace(FILE)
+
+
+def _result(path: str) -> dict:
+    p = Path(path)
+    out = {"path": str(p), "name": p.name, "type": OUTPUT_TYPES.get(p.suffix.lower(), "file")}
+    try:
+        if p.resolve().is_relative_to(OUTPUTS.resolve()):
+            out["rel"] = p.resolve().relative_to(OUTPUTS.resolve()).as_posix()
+        st = p.stat()
+        out.update(size=st.st_size, mtime=st.st_mtime)
+    except OSError:
+        out["missing"] = True
+    return out
+
+
+def public(r: dict) -> dict:
+    tool = TOOLS.get(r["tool"])
+    return {
+        **{
+            k: r.get(k)
+            for k in ("id", "tool", "label", "icon", "status", "started", "ended", "by", "progress", "text", "shown", "detail", "resumes")
+        },
+        "results": [_result(p) for p in r.get("results", [])],
+        "can_resume": bool(r["status"] in ("interrupted", "failed", "cancelled") and tool and tool["resume"] and r.get("job")),
+    }
+
+
+def tool_public(t: dict) -> dict:
+    fields = [{k: v for k, v in f.items() if k != "flag"} for f in t["fields"]]
+    return {**{k: t[k] for k in ("name", "label", "detail", "icon", "gpu")}, "fields": fields, "resume": bool(t["resume"])}
+
+
+def view() -> dict:
+    _load()
+    with _lock:
+        runs = sorted(RUNS.values(), key=lambda r: -r["started"])
+        return {
+            "tools": [tool_public(t) for t in TOOLS.values()],
+            "runs": [public(r) for r in runs],
+            "problems": list(PROBLEMS),
+            "upload_max": UPLOAD_MAX,
+            "survives_restart": launcher() == "systemd",
+        }
+
+
+def summary() -> dict:
+    """For the status: how many tools there are, and what is running."""
+    _load()
+    with _lock:
+        live = [r for r in RUNS.values() if r["status"] in LIVE]
+        return {"n": len(TOOLS), "running": [{k: r.get(k) for k in ("id", "label", "icon", "progress", "text", "started")} for r in live]}
+
+
+def quiet() -> bool:
+    """While a tool that uses the GPU runs, the jobs it queues are its steps: the phone hears about the tool, once."""
+    with _lock:
+        return any(r["status"] in LIVE and (TOOLS.get(r["tool"]) or {}).get("gpu") for r in RUNS.values())
+
+
+def log_text(rid: str) -> dict:
+    _load()
+    if rid not in RUNS:
+        raise HikmaError("no such run")
+    text = tail_text(LOGS / f"{rid}.log", 60_000)
+    return {"id": rid, "text": "\n".join(x for x in text.splitlines() if not x.startswith("@"))}
+
+
+# ---------- starting, watching, stopping ----------
+
+
+def launcher() -> str:
+    """systemd: the tool runs as its own unit of the user's service manager, so it outlives a dashboard restart.
+    process: a plain child process, where there is no such manager."""
+    if _state["launcher"] is None:
+        ok = shutil.which("systemd-run", path=ENV["PATH"]) and run(["systemctl", "--user", "show", "-p", "Version"], 5)[0] == 0
+        _state["launcher"] = "systemd" if ok else "process"
+    return _state["launcher"]
+
+
+def _unit(rid: str) -> str:
+    return f"hikma-tool-{rid}.service"
+
+
+def _launch(r: dict, argv: list[str]) -> None:
+    LOGS.mkdir(parents=True, exist_ok=True)
+    os.chmod(FOLDER, 0o700)
+    log = LOGS / f"{r['id']}.log"
+    env = {"PATH": ENV["PATH"], "PYTHONUNBUFFERED": "1", "HIKMA_TOOL_RUN": r["id"]}
+    r["launcher"] = launcher()
+    if r["launcher"] == "systemd":
+        cmd = ["systemd-run", "--user", "--quiet", f"--unit={_unit(r['id'])}", f"--description=Hikma tool: {r['label']}"]
+        cmd += [f"--property=StandardOutput=append:{log}", f"--property=StandardError=append:{log}", "--property=RemainAfterExit=yes"]
+        cmd += ["--property=TimeoutStopSec=20", f"--working-directory={HOME}", *(f"--setenv={k}={v}" for k, v in env.items()), "--", *argv]
+        code, out = run(cmd, 20)
+        if code:
+            raise HikmaError(f"the tool could not be started: {out[:300]}")
+    else:
+        with open(log, "ab") as f:
+            PROCS[r["id"]] = subprocess.Popen(
+                argv, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=HOME, env={**ENV, **env}, start_new_session=True
+            )
+    _watch()
+
+
+def _where(r: dict) -> tuple[str, int | None]:
+    """running, done, failed, gone (cut off: no trace of it is left) or unknown (ask again later), and its exit code."""
+    if r.get("launcher") == "systemd":
+        code, out = run(
+            [
+                "systemctl",
+                "--user",
+                "show",
+                _unit(r["id"]),
+                "-p",
+                "LoadState",
+                "-p",
+                "ActiveState",
+                "-p",
+                "SubState",
+                "-p",
+                "ExecMainStatus",
+            ],
+            10,
+        )
+        d = dict(x.split("=", 1) for x in out.splitlines() if "=" in x)
+        if code or "LoadState" not in d:
+            return "unknown", None
+        if d["LoadState"] == "not-found" or d.get("ActiveState") == "inactive":
+            return "gone", None
+        status = int(d["ExecMainStatus"]) if d.get("ExecMainStatus", "").isdigit() else None
+        if d.get("ActiveState") == "failed":
+            return "failed", status
+        if d.get("SubState") == "exited":
+            return ("done" if status == 0 else "failed"), status
+        return "running", None
+    p = PROCS.get(r["id"])
+    if p is None:
+        return "gone", None
+    code = p.poll()
+    return ("running", None) if code is None else (("done" if code == 0 else "failed"), code)
+
+
+def _tidy(r: dict) -> None:
+    """Let go of a finished run's unit or process."""
+    if r.get("launcher") == "systemd":
+        run(["systemctl", "--user", "stop", _unit(r["id"])], 30)
+        run(["systemctl", "--user", "reset-failed", _unit(r["id"])], 10)
+    else:
+        PROCS.pop(r["id"], None)
+
+
+def _read(r: dict) -> None:
+    """Take in what the tool printed since the last look."""
+    try:
+        with open(LOGS / f"{r['id']}.log", "rb") as f:
+            f.seek(r.get("pos", 0))
+            data = f.read(1 << 20)
+    except OSError:
+        return
+    end = data.rfind(b"\n")
+    if end < 0:
+        return
+    r["pos"] = r.get("pos", 0) + end + 1
+    for line in data[:end].decode(errors="replace").splitlines():
+        line = line.strip()
+        if line.startswith("@progress "):
+            m = re.match(r"@progress\s+(\d{1,3})\s*(.*)", line)
+            if m:
+                r["progress"], r["text"] = min(100, int(m.group(1))), m.group(2)[:200]
+        elif line.startswith("@result "):
+            path = line[8:].strip()
+            if path and path not in r["results"] and len(r["results"]) < 40:
+                r["results"].append(path)
+        elif line.startswith("@job "):
+            r["job"] = line[5:].strip()[:500]
+        elif line:
+            r["last"] = line[:300]
+
+
+def _took(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600} h {s % 3600 // 60} min" if s >= 3600 else f"{s // 60} min {s % 60} s" if s >= 60 else f"{s} s"
+
+
+def _finish(r: dict, status: str, detail: str = "") -> None:
+    r.update(status=status, ended=time.time(), detail=detail)
+    took = r["ended"] - r["started"]
+    if status == "done":
+        r["progress"] = 100
+        made = f": {Path(r['results'][0]).name}" if r["results"] else ""
+        events.log_event("job_done", f"{r['label']} finished in {_took(took)}{made}", r["by"], {"took": int(took)})
+    elif status == "failed":
+        events.log_event("job_failed", f"{r['label']} failed: {detail or 'see its log'}", r["by"], {"took": int(took)})
+    elif status == "interrupted":
+        events.log_event("error", f"{r['label']} was cut off after {_took(took)}", r["by"])
+    _save()
+
+
+def tick() -> None:
+    """One look at every running tool: read its new lines, and notice when it has ended."""
+    with _lock:
+        live = [r for r in RUNS.values() if r["status"] in LIVE]
+    for r in live:
+        where, code = _where(r)
+        with _lock:
+            if r["status"] not in LIVE:  # cancelled meanwhile
+                continue
+            before = (r.get("progress"), r.get("text"), len(r["results"]), r.get("job"))
+            _read(r)
+            if where in ("done", "failed"):
+                _tidy(r)
+                _finish(r, where, "" if where == "done" else (r.get("last") or f"it ended with code {code}"))
+            elif where == "gone":
+                _finish(r, "interrupted", "it was cut off")
+            elif before != (r.get("progress"), r.get("text"), len(r["results"]), r.get("job")):
+                _save()
+
+
+def _watch() -> None:
+    with _lock:
+        if _state["watching"]:
+            return
+        _state["watching"] = True
+
+    def loop():
+        while True:
+            time.sleep(1.5)
+            try:
+                tick()
+            except Exception as e:  # a watcher that dies would leave every run "running" for ever
+                print(f"tools: {e}", flush=True)
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
+def _busy(tool: dict) -> None:
+    with _lock:
+        for r in RUNS.values():
+            if r["status"] not in LIVE:
+                continue
+            if r["tool"] == tool["name"]:
+                raise HikmaError(f"{tool['label']} is already running; wait for it or cancel it")
+            if tool["gpu"] and (TOOLS.get(r["tool"]) or {}).get("gpu"):
+                raise HikmaError(f"{r['label']} is running and uses the GPU too; wait for it or cancel it")
+
+
+def tool_run(body: dict, source: str = "hikma") -> dict:
+    _load()
+    tool = TOOLS.get(str(body.get("tool", "")))
+    if not tool:
+        raise HikmaError("no such tool")
+    argv, shown = build(tool, body.get("values") or {})
+    _busy(tool)
+    rid = uuid.uuid4().hex[:10]
+    r = {
+        "id": rid,
+        "tool": tool["name"],
+        "label": tool["label"],
+        "icon": tool["icon"],
+        "status": "running",
+        "started": time.time(),
+        "ended": None,
+        "by": source,
+        "progress": None,
+        "text": "",
+        "shown": shown,
+        "argv": argv,
+        "results": [],
+        "job": None,
+        "detail": "",
+        "resumes": 0,
+        "pos": 0,
+    }
+    with _lock:
+        RUNS[rid] = r
+        try:
+            _launch(r, argv)
+        except HikmaError:
+            del RUNS[rid]
+            raise
+        _save()
+    events.log_event("job", f"{tool['label']} started", source)
+    return {"message": f"{tool['label']} started", "id": rid}
+
+
+def tool_resume(body: dict, source: str = "hikma", auto: bool = False) -> dict:
+    """Carry on a run that was cut off, failed or was cancelled, from the work it kept."""
+    _load()
+    with _lock:
+        r = RUNS.get(str(body.get("id", "")))
+        tool = TOOLS.get(r["tool"]) if r else None
+        if not r or not tool:
+            raise HikmaError("no such run")
+        if r["status"] in LIVE:
+            raise HikmaError("it is still running")
+        if not tool["resume"] or not r.get("job"):
+            raise HikmaError("this tool keeps no work to carry on from; start it again")
+        _busy(tool)
+        argv = tool["argv"] + [a.replace("{job}", r["job"]) for a in tool["resume"]]
+        r.update(status="running", ended=None, detail="", resumes=r.get("resumes", 0) + 1)
+        try:
+            _launch(r, argv)
+        except HikmaError as e:
+            _finish(r, "failed", str(e))
+            raise
+        _save()
+    events.log_event("job", f"{r['label']} carried on" + (" by itself after the stop" if auto else ""), source)
+    return {"message": f"{r['label']} carries on where it stopped", "id": r["id"]}
+
+
+def tool_cancel(body: dict, source: str = "hikma") -> str:
+    _load()
+    with _lock:
+        r = RUNS.get(str(body.get("id", "")))
+        if not r or r["status"] not in LIVE:
+            raise HikmaError("that run is not running")
+        _read(r)
+        r["status"] = "cancelling"
+    if r.get("launcher") == "systemd":
+        run(["systemctl", "--user", "stop", _unit(r["id"])], 40)  # SIGTERM first, so the tool can stop the jobs it queued
+        run(["systemctl", "--user", "reset-failed", _unit(r["id"])], 10)
+    else:
+        p = PROCS.pop(r["id"], None)
+        if p and p.poll() is None:
+            try:
+                os.killpg(p.pid, 15)
+                p.wait(20)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, 9)
+            except ProcessLookupError:
+                pass
+    with _lock:
+        _read(r)
+        _finish(r, "cancelled", "you stopped it")
+    events.log_event("action", f"{r['label']} stopped", source)
+    return f"{r['label']} stopped"
+
+
+def tool_forget(body: dict, source: str = "hikma") -> str:
+    """Take finished runs off the list (their results stay where they are)."""
+    _load()
+    with _lock:
+        ids = [k for k, r in RUNS.items() if r["status"] not in LIVE and (body.get("id") in (None, "", k))]
+        if body.get("id") and not ids:
+            raise HikmaError("that run is still running, or is not on the list")
+        for k in ids:
+            del RUNS[k]
+            (LOGS / f"{k}.log").unlink(missing_ok=True)
+        _save()
+    return f"{len(ids)} removed from the list" if len(ids) != 1 else "Removed from the list"
+
+
+def start(wait: float = 90) -> None:
+    """When the dashboard service starts: pick up tools that are still running, and deal with those that were cut off."""
+    _load()
+    with _lock:
+        live = [r for r in RUNS.values() if r["status"] in LIVE or r["status"] == "cancelling"]
+    again = []
+    for r in live:
+        where, _ = ("gone", None) if r["status"] == "cancelling" else _where(r)
+        if where in ("gone", "unknown") and r.get("launcher") != "systemd":
+            where = "gone"  # a plain child process ended with the dashboard that started it
+        if where != "gone":
+            continue  # still running, or just ended: the watcher takes it from here
+        with _lock:
+            _read(r)
+            tool = TOOLS.get(r["tool"])
+            carry = (
+                AUTO_RESUME and tool and tool["resume"] and r.get("job") and r.get("resumes", 0) < RESUMES and r["status"] != "cancelling"
+            )
+            _finish(r, "cancelled" if r["status"] == "cancelling" else "interrupted", "it was cut off")
+            if carry:
+                again.append(r["id"])
+    if live:
+        _watch()
+    if again:
+
+        def later():
+            time.sleep(wait)  # the services it needs are still starting
+            for rid in again:
+                try:
+                    tool_resume({"id": rid}, "hikma", auto=True)
+                except HikmaError as e:
+                    print(f"tools: could not carry on {rid}: {e}", flush=True)
+
+        threading.Thread(target=later, daemon=True).start()
+
+
+ACTIONS = {
+    "tool-run": lambda b, src: tool_run(b, src),
+    "tool-resume": lambda b, src: tool_resume(b, src),
+    "tool-cancel": lambda b, src: tool_cancel(b, src),
+    "tool-forget": lambda b, src: tool_forget(b, src),
+}
+GET = {
+    "/api/tools": lambda p: view(),
+    "/api/tool-log": lambda p: log_text(p.get("id", "")),
+}

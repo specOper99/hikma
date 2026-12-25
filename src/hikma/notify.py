@@ -76,6 +76,8 @@ def maybe_push(kind, text, meta):
         c = notify_config()
         if kind == "job_done" and meta.get("took") is not None and meta["took"] < c.get("min_job_seconds", 0):
             return
+        if kind == "job_done" and meta.get("quiet"):
+            return
         webhooks.send_all(kind, text)
         if c.get("enabled") and c.get("kinds", {}).get(kind):
             threading.Thread(target=push, args=(text, kind), daemon=True).start()
