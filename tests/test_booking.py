@@ -185,3 +185,15 @@ def test_the_command_line_books_shows_and_waits(gpu, monkeypatch, capsys):
     assert "Waiting for: a ComfyUI job" in capsys.readouterr().out
     assert cli.main(["gpu", "release", "--as", "bench"]) == 0 and booking.claim() is None
     assert cli.main(["gpu", "party"]) == 1
+
+
+def test_a_booking_shows_at_once_also_when_the_status_is_a_few_seconds_old(gpu, monkeypatch):
+    from hikma import actions, now, status
+
+    old = {"comfy": {}, "chat_jobs": [], "gpu": {"claim": None, "using": [], "free": True}}  # taken before the booking
+    monkeypatch.setattr(status, "cached_status", lambda: old)
+    c = booking.gpu_claim({"minutes": 5}, "a session")
+    assert actions.GET_ROUTES["/api/gpu"]({})["claim"]["id"] == c["id"]
+    assert now.view(old)["gpu"]["claim"]["by"] == "a session"
+    booking.gpu_release({"id": c["id"]}, "a session")
+    assert actions.GET_ROUTES["/api/gpu"]({})["claim"] is None and actions.GET_ROUTES["/api/gpu"]({})["free"]

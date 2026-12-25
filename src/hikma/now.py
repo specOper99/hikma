@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 
-from . import jobmem, ledger, preview, settings, slow, status, studio
+from . import booking, jobmem, ledger, preview, settings, slow, status, studio
 
 
 def _left(usual: dict | None, elapsed: float) -> int | None:
@@ -64,7 +64,7 @@ def view(s: dict | None = None, now: float | None = None) -> dict:
     waiting += [{"kind": "held", "id": h["id"], "label": h["title"], "due": h["due"]} for h in studio.held_view()]
     return {
         "t": now,
-        "gpu": s.get("gpu"),
+        "gpu": booking.view(s),  # read now: the status is up to five seconds old, a booking made a moment ago is not
         "memory": {"total": ram.get("total"), "used": ram.get("used"), "owners": s.get("gpu_breakdown")},
         "watts": (m.get("gpu") or {}).get("power"),
         "chat": s.get("chat_jobs") or [],

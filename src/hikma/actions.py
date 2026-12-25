@@ -60,7 +60,7 @@ ACTIONS.update(
         **preview.ACTIONS,
     }
 )
-GET_ROUTES = {"/api/planner": lambda p: llm.planner(), "/api/gpu": lambda p: status.cached_status()["gpu"]}
+GET_ROUTES = {"/api/planner": lambda p: llm.planner(), "/api/gpu": lambda p: booking.view(status.cached_status())}
 for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools, ledger, now, preview):
     GET_ROUTES.update(_m.GET)
 
