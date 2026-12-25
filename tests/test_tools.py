@@ -426,3 +426,29 @@ def test_every_unfinished_download_is_listed_and_saved(tmp_path, monkeypatch):
     admin.save_downloads()
     saved = json.loads((tmp_path / "downloads.json").read_text())
     assert sum(t["status"] == "running" for t in saved) == 35 and len(saved) == 65
+
+
+def test_tools_in_the_settings_file_load_when_hikma_starts(tmp_path):
+    """The settings are read at import. A field with a default once crashed there, before any test could see it."""
+    import subprocess
+    from pathlib import Path
+
+    program = tmp_path / "prog"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    (tmp_path / "config.toml").write_text(
+        f'[dashboard]\ndata_dir = "{tmp_path / "data"}"\n[tools]\nupload_max_gib = 2\n'
+        f'[[tools.list]]\nname = "film"\ncommand = ["{program}"]\n'
+        'fields = [{ name = "scenes", kind = "number", flag = "--scenes", min = 2, max = 12, default = 5 },'
+        ' { name = "shape", kind = "choice", flag = "--shape", options = ["wide", "tall"], default = "wide" },'
+        ' { name = "idea", kind = "text", required = true }]\n'
+        '[[tools.list]]\nname = "broken"\ncommand = ["/nowhere/at-all"]\n'
+    )
+    code = (
+        "from hikma import tools; print(sorted(tools.TOOLS), len(tools.PROBLEMS), tools.UPLOAD_MAX // 2**30, "
+        "tools.build(tools.TOOLS['film'], {'idea': 'x'})[0][1:])"
+    )
+    env = {**os.environ, "HIKMA_CONFIG": str(tmp_path / "config.toml"), "PYTHONPATH": str(Path(__file__).parents[1] / "src")}
+    got = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+    assert got.returncode == 0, got.stderr[-600:]
+    assert got.stdout.strip() == "['film'] 1 2 ['--scenes=5', '--shape=wide', 'x']"

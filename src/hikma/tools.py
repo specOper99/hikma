@@ -147,12 +147,6 @@ def _field(f, seen: set) -> dict:
     return out
 
 
-_opts = CFG["tools"]
-TOOLS, PROBLEMS = parse(_opts.get("list", []))
-UPLOAD_MAX = int(float(_opts.get("upload_max_gib", 4)) * 2**30)
-AUTO_RESUME = bool(_opts.get("auto_resume", True))
-
-
 # ---------- from the form to the command ----------
 
 
@@ -719,6 +713,12 @@ def start(wait: float = 90) -> None:
 
         threading.Thread(target=later, daemon=True).start()
 
+
+# read the settings last: checking a field's default needs the functions above
+_opts = CFG["tools"]
+TOOLS, PROBLEMS = parse(_opts.get("list", []))
+UPLOAD_MAX = int(float(_opts.get("upload_max_gib", 4)) * 2**30)
+AUTO_RESUME = bool(_opts.get("auto_resume", True))
 
 ACTIONS = {
     "tool-run": lambda b, src: tool_run(b, src),
