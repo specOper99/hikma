@@ -202,6 +202,7 @@ const SHOTS = [
   { name: "overview-ar", hash: "overview", prefs: { lang: "ar", scheme: "dark" }, size: SIZES[0] },
   { name: "models", hash: "models", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0] },
   { name: "create", hash: "create", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], press: "Upscale video" },
+  { name: "tools", hash: "tools", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], press: "Idea to film" },
   { name: "power-cuts", hash: "hardware", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], clip: ["p-h-crash", "p-h-power"] },
   { name: "phone", hash: "overview", prefs: { lang: "en", scheme: "dark" }, size: SIZES[1] },
 ];

@@ -30,6 +30,8 @@ hikma demo                    # http://127.0.0.1:8099 with made-up data; nothing
 |---|---|---|
 | ![The Models page: installed chat models with size, context and status](docs/screenshots/models.png) | ![The Create page warning that a video job will not fit next to the loaded chat model](docs/screenshots/create.png) | ![The Sudden stops panel, and the calendar of power cuts by hour and by day](docs/screenshots/power-cuts.png) |
 
+![The Tools page: a program of your own with its form, here one that turns an idea into a short film](docs/screenshots/tools.png)
+
 The pictures are taken from the demo: the machine, the models and the jobs in them are made up.
 
 ## What it does
