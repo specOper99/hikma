@@ -25,11 +25,20 @@ start image and press **Make it**. Leave the seed empty for a new variation each
 
 **Gallery.** Everything ComfyUI saved, with its prompt, model and seed. Deleted files go to the server's Trash.
 
+**Chat.** *Saved chats* lists your conversations; they are kept in this browser only. With a model that can see,
+add a picture with the picture button, by pasting it or by dropping it on the message box. *Ask another model* under
+an answer asks a second model the same question and shows both answers side by side; the chat server holds one model
+at a time, so the other model is loaded in place of the current one, which takes up to a minute.
+
 **Memory check for Create.** GPU memory is ordinary system memory on these machines, so a job that needs more than
 is free can freeze the computer. While a ComfyUI job runs, Hikma notes the most memory ComfyUI held, and keeps that
 peak for the workflow. Before you queue another job of that workflow, Create compares the peak with what is free now.
 If it will not fit, it says by how much, offers Video mode (which unloads the chat model), and asks before queuing
 anyway. A workflow that has never run here is not checked.
+
+**Later.** *Later* on Create keeps the request and queues it when the clock next shows the time you choose, also
+after a restart or a power cut (up to six hours late). In an hour when the power often goes, it suggests the next calm
+hour. Waiting jobs are listed on the page and can be cancelled.
 
 ## Manage
 
@@ -38,6 +47,9 @@ anyway. A workflow that has never run here is not checked.
   this machine. Downloads continue after a dropped connection or a restart, and are checked before they are installed.
 - *What fits in memory*: what each model needs at each context length. Move the slider to keep memory free for video.
 - *Files on disk*: which model uses each file; the *Unused* filter finds what can go.
+- *Which model for what*: write a line about each model (what it is good for); Hikma adds when it was last used, its
+  requests in the last 30 days and its speed. Below it, *Could be tidied away* lists models unused for a month, files
+  that no model uses and leftover downloads.
 - *Settings* (the sliders button on a model, or `hikma model-set`): its context length; a **thinking limit** for a
   model that spends its whole answer thinking; a **LoRA**, a small add-on file from the chat model folder that changes
   how the model answers; and **your own chat template**, for a model whose built-in template the chat server refuses.
@@ -97,7 +109,9 @@ off). Put the router on the UPS too, or you will not get the alert.
 
 Customize (the sliders button) → *Language*: English, العربية, کوردی (Sorani), اردو, Français, Türkçe, or Automatic,
 which follows the browser. Arabic, Kurdish and Urdu turn the whole layout right-to-left. The translations other than
-Arabic were not checked by native speakers yet: corrections are welcome (see CONTRIBUTING). Names, prompts, chat messages and log lines stay as they are. Some server messages,
+Arabic were not checked by native speakers yet. To correct one, open Customize → *Review this translation*: every
+phrase is listed next to its translation, a correction is used at once in your browser, and *Save to a file* gives
+you a file to attach to an issue so it reaches everyone. Names, prompts, chat messages and log lines stay as they are. Some server messages,
 such as older Activity entries, stay in English. The choice is kept per browser.
 
 ## Alerts

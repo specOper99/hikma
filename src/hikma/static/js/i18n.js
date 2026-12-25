@@ -106,7 +106,7 @@ export const unseen = () => [...missing].sort();  // phrases the pages showed th
 export function setCorrection(key, value) {
   const c = corrections();
   if (value == null || !String(value).trim() || value === base[key]) delete c[key];
-  else if (holders(key) !== holders(value)) return "The translation must keep the same {…} parts as the English phrase.";
+  else if (holders(key) !== holders(value)) return "The translation must keep the same parts in curly brackets as the English phrase.";
   else c[key] = String(value);
   try { localStorage.setItem(OWN(), JSON.stringify(c)); } catch (e) { return "This browser could not save the correction."; }
   load({ ...base, ...c }, true);

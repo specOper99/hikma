@@ -16,6 +16,17 @@ matters; the release page is for the notes.
 `node scripts/browser-test.mjs --shots docs/screenshots` takes the README pictures from the demo, so they never
 show a real machine.
 
+## The browser demo
+
+Every push to `main` rebuilds the demo that runs in the browser and publishes it to GitHub Pages
+(`.github/workflows/pages.yml`): <https://specoper99.github.io/hikma/>. To look at it before pushing:
+
+```bash
+python3 scripts/build-demo-site.py /tmp/site/hikma
+(cd /tmp/site && python3 -m http.server 8095 --bind 127.0.0.1) &
+node scripts/browser-test.mjs --site http://127.0.0.1:8095/hikma
+```
+
 ## PyPI
 
 Until Hikma is on PyPI, people install it straight from GitHub:

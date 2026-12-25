@@ -5,10 +5,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Your own services.** List any systemd unit or Docker container under `[services] extra` in the settings and it
+  appears on the dashboard like the built-in ones: status, start and stop, logs, health check, uptime, the schedule.
+  A user service or container that uses the GPU gets its own line in the GPU memory breakdown.
+- **Chat.** Conversations are kept as a list (in the browser), a picture can be attached for models that can see
+  (paste, drop or pick it), and "Ask another model" puts a second model's answer beside the first.
+- **Review a translation.** Customize → *Review this translation* lists every phrase next to its translation. A
+  correction is used at once in that browser and can be saved to a file to send to the project.
+- **Which model for what** on the Models page: your own note per model, when it was last used, its requests and
+  speed, and what could be tidied away (models unused for a month, files no model uses, leftover downloads).
+- **Hold a job until later.** Create has a *Later* button: Hikma keeps the request and queues it at the chosen time,
+  also after a restart. After a risky hour the power-cut calendar suggests the next calm one.
+- **A demo in the browser.** `scripts/build-demo-site.py` writes the demo as plain files that need no server (a
+  service worker answers for it), and GitHub Pages publishes it, so the dashboard can be tried from a link.
+
 ### Fixed
+- Text marked as not to be translated (what you type in chat, prompts, log lines, names) was translated anyway in
+  every language but English, because the marking never reached the page. It is left alone now.
 - The setup check now compares the folder where Hikma stages downloads with the one the root helper accepts. When
   the two differed (a `staging_dir` kept from an older setup), model installs and chat templates failed with "the file
   must be in the staging folder" and nothing said why. The error message now points to the check as well.
+- A system service that could not be started named a script that no longer exists.
 
 ## [0.4.0] - 2026-12-24
 

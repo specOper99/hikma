@@ -29,8 +29,7 @@ export function TranslateReview({ ui, onClose }) {
     <div class="dh"><b>Review this translation</b><span class="tag" translate="no">${LANGS[code]?.name || code}</span><span class="grow"></span>
       <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
     ${code === "en" ? html`<p class="pnote trnote">English is the language Hikma is written in. Choose another language under Customize to review it.</p>` : html`
-    <p class="pnote trnote">Each row is an English phrase and its translation. Correct what reads wrong; your wording is used in this browser at once.
-      Keep parts such as {0} or {a} as they are: a number or a name goes there.</p>
+    <p class="pnote trnote">Each row is an English phrase and its translation. Correct what reads wrong: your wording is used in this browser at once. Keep the parts in curly brackets as they are, because a number or a name goes there.</p>
     <div class="trbar"><div class="inp-i"><${I} n="search" /><input class="inp" value=${q} onInput=${e => { setQ(e.currentTarget.value); setLimit(60); }} placeholder="Search in English or in the translation" aria-label="Search phrases" /></div>
       <${Seg} label="Which phrases" value=${show} onChange=${v => { setShow(v); setLimit(60); }} options=${[["all", "All"], ["missing", "Not translated"], ["mine", `My corrections (${n})`]]} /></div>
     <div class="trlist">

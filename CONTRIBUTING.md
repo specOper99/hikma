@@ -47,7 +47,8 @@ The interface is written in English and translated in the browser (`src/hikma/st
 2. Add the language to `LANGS` in `i18n.js` (its own name, and `rtl` or `ltr`).
 3. Run `node scripts/check-i18n.mjs`.
 
-To improve one: the key is the English text exactly as the page shows it. A number is written `{0}`, `{1}`… and a
+To improve one without touching code: choose the language, open Customize → *Review this translation*, correct the
+phrases, press *Save to a file* and attach the file to an issue. To improve one in the file: the key is the English text exactly as the page shows it. A number is written `{0}`, `{1}`… and a
 changing name `{a}`, `{b}`…, and the same placeholders must be in the translation. `python3 scripts/i18n-keys.py ar`
 lists phrases in the code that the Arabic file lacks; `hikmaUntranslated()` in the browser console lists what the pages
 you visited showed without a translation. When you add words to a page, add them to `ar.js` too if you can; untranslated

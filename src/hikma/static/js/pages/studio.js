@@ -148,8 +148,8 @@ export function ChatPage({ S, ui }) {
   const answer = (a, key) => html`<div class="ans" key=${key}>
     ${a.think && html`<details class="think"><summary>Thinking (${a.think.length.toLocaleString(loc())} characters)</summary><div class="prose" translate="no" dir="auto">${a.think}</div></details>`}
     <${Rich} text=${a.content} />
-    <div class="mstats"><span translate="no">${nameOf(a.model)}</span>${a.stats ? [a.stats.tokens && `${a.stats.tokens} tokens`,
-      a.stats.tps && `${a.stats.tps.toFixed(1)} tok/s`, a.stats.wait != null && `first word after ${a.stats.wait.toFixed(1)} s`].filter(Boolean).map(x => " · " + x).join("") : ""}
+    <div class="mstats"><span translate="no">${nameOf(a.model)}</span>${a.stats ? html` · ${[a.stats.tokens && `${a.stats.tokens} tokens`,
+      a.stats.tps && `${a.stats.tps.toFixed(1)} tok/s`, a.stats.wait != null && `first word after ${a.stats.wait.toFixed(1)} s`].filter(Boolean).join(" · ")}` : ""}
       <button class="btn sm icon ghost" title="Copy" aria-label="Copy answer" onClick=${() => { navigator.clipboard?.writeText(a.content); ui.toast("Copied"); }}><${I} n="copy" /></button></div>
   </div>`;
   const bubble = (m, i) => m.role === "assistant" ? html`<div class=${"msg assistant" + (m.alts?.length ? " wide" : "")} key=${i}>

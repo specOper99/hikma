@@ -118,6 +118,25 @@ battery to keep under Hardware → *Power cuts*.
 
 This part has unit tests but has not been tried on a real UPS yet. Test it once: pull the plug and watch the dashboard.
 
+### Your own services
+
+Anything else you run on the machine can sit on the dashboard next to the built-in services. Add it to the settings
+file and restart Hikma:
+
+```toml
+[services]
+extra = [
+  { name = "tts", label = "Text to speech", detail = "reads answers aloud", kind = "user", unit = "my-tts.service", health = "http://127.0.0.1:1237/health" },
+  { name = "notes", label = "Notes app", kind = "docker", container = "notes" },
+]
+```
+
+`kind` is `user` (a systemd user unit: the easiest, and Hikma can start and stop it without any extra permission),
+`system` (needs the polkit rule in `packaging/polkit/`) or `docker`. `health` is optional: an address that answers when
+the service is well. Each service gets a status, start and stop, logs, a health check and a place in the schedule; a
+user service or container that uses the GPU also gets its own line in the GPU memory breakdown (the first three).
+`hikma doctor` says so when an entry cannot be used.
+
 ## 6. Your other devices
 
 Install [Tailscale](https://tailscale.com/download) on the server and on your phone or laptop, then:
