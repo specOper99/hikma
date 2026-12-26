@@ -1049,6 +1049,11 @@ dialog.compare:not([open]) { display: none; }
 .m3d.light { background: #e6e4e0; color: #26272b; }
 .m3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: 0; }
 .m3d canvas:active { cursor: grabbing; }
+.m3d.measuring canvas, .m3d.measuring canvas:active { cursor: crosshair; }
+.m3d-info .tag { margin-inline: 8px 6px; }
+.m3d-over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.m3d-over line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; }
+.m3d-over circle { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
 .m3d canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .m3d-wait { place-self: center; display: grid; justify-items: center; gap: 8px; text-align: center; padding: 24px; max-width: 420px; }
 .m3d-wait p { margin: 0; }

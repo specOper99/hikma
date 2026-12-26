@@ -164,6 +164,7 @@ OUTPUT_TYPES = {
     ".mov": "video",
     ".glb": "3d",
     ".stl": "3d",
+    ".spz": "3d",
     ".wav": "audio",
     ".mp3": "audio",
     ".flac": "audio",

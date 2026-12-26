@@ -194,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Cache-Control", "private, max-age=300")
         self.send_header("X-Content-Type-Options", "nosniff")
-        if path.suffix.lower() in (".glb", ".stl"):
+        if path.suffix.lower() in (".glb", ".stl", ".spz"):
             self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
         self.end_headers()
         with open(path, "rb") as f:

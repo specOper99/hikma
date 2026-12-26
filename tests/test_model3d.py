@@ -1,6 +1,7 @@
 """3D models in the Gallery: which files count, their card pictures, and the demo's two sample models."""
 
 import base64
+import gzip
 import json
 import shutil
 import struct
@@ -60,7 +61,7 @@ def out(monkeypatch, tmp_path):
 
 
 def test_glb_and_stl_files_are_3d_models():
-    assert config.OUTPUT_TYPES[".glb"] == config.OUTPUT_TYPES[".stl"] == "3d"
+    assert config.OUTPUT_TYPES[".glb"] == config.OUTPUT_TYPES[".stl"] == config.OUTPUT_TYPES[".spz"] == "3d"
 
 
 def test_the_gallery_lists_3d_models_with_the_rest(out):
@@ -144,7 +145,7 @@ def test_keeping_a_models_picture_is_an_operators_action():
     )
 
 
-def test_the_demo_has_two_models_the_viewer_can_read():
+def test_the_demo_has_three_models_the_viewer_can_read():
     glb, stl = demo.model_file("3d/vase_00001_.glb"), demo.model_file("parts/bracket/bracket.stl")
     magic, version, length = struct.unpack("<4sII", glb[:12])
     assert (magic, version, length) == (b"glTF", 2, len(glb))
@@ -154,10 +155,14 @@ def test_the_demo_has_two_models_the_viewer_can_read():
     views = doc["bufferViews"]
     assert views[-1]["byteOffset"] + views[-1]["byteLength"] == doc["buffers"][0]["byteLength"]
     (count,) = struct.unpack("<I", stl[80:84])
-    assert len(stl) == 84 + 50 * count and count == 32
+    assert len(stl) == 84 + 50 * count and count == 20
+    spz = gzip.decompress(demo.model_file("3d/pomegranate_00002_.spz"))
+    magic, version, points, colour_detail, fraction_bits = struct.unpack("<IIIBB", spz[:14])
+    assert (magic, version, colour_detail, fraction_bits) == (0x5053474E, 2, 0, 12)
+    assert len(spz) == 16 + points * (9 + 1 + 3 + 3 + 3) and points == 7900
     world = demo.World()
     g = world.gallery(60)
-    assert g["counts"] == {"image": 7, "video": 3, "3d": 2, "audio": 0} and g["count"] == 12
+    assert g["counts"] == {"image": 7, "video": 3, "3d": 3, "audio": 0} and g["count"] == 13
     assert [i["rel"] for i in g["items"] if i["type"] == "3d"] == list(demo.MODELS_3D)
     assert [i["mtime"] for i in g["items"]] == sorted((i["mtime"] for i in g["items"]), reverse=True)
     assert world.post("model-picture", {"file": demo.MODELS_3D[0], "picture": ""}) == "Kept"

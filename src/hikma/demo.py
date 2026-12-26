@@ -12,6 +12,7 @@ queues an invented job that takes half a minute, and Chat answers with a canned 
 from __future__ import annotations
 
 import functools
+import gzip
 import html
 import json
 import math
@@ -2012,13 +2013,52 @@ Loading the chat model Atlas again.
 The film is 38 seconds long: ~/Pictures/AI/films/20260101-lighthouse/20260101-lighthouse.mp4"""
 
 
-MODELS_3D = ("3d/vase_00001_.glb", "parts/bracket/bracket.stl")
+MODELS_3D = ("3d/vase_00001_.glb", "parts/bracket/bracket.stl", "3d/pomegranate_00002_.spz")
 
 
 @functools.cache
 def model_file(name: str) -> bytes:
-    """A small 3D model for the Gallery's viewer: a glazed vase (GLB, coloured at each corner) or a shelf bracket (STL)."""
-    return _bracket_stl() if name.endswith(".stl") else _vase_glb()
+    """A small 3D model for the Gallery's viewer: a glazed vase (GLB, coloured at each corner), a shelf bracket (STL)
+    or a pomegranate as a cloud of soft points (SPZ)."""
+    return _bracket_stl() if name.endswith(".stl") else _pomegranate_spz() if name.endswith(".spz") else _vase_glb()
+
+
+def _pomegranate_spz() -> bytes:
+    """Gaussian splats, version 2 of the format: a header, then one list for each property, inside gzip."""
+    light = (0.37, 0.74, 0.56)
+    places, alphas, colours, sizes, turns = bytearray(), bytearray(), bytearray(), bytearray(), bytearray()
+
+    def splat(p, n, rgb, wide, thin) -> None:
+        for v in p:
+            places.extend((round(v * 4096) & 0xFFFFFF).to_bytes(3, "little"))
+        alphas.append(235)
+        lit = 0.5 + 0.5 * max(0.0, sum(a * b for a, b in zip(n, light, strict=True)))  # splats carry their light with them
+        colours.extend(max(0, min(255, round((((c * lit - 0.5) / 0.282095) * 0.15 + 0.5) * 255))) for c in rgb)
+        sizes.extend(max(0, min(255, round((math.log(s) + 10) * 16))) for s in (wide, wide, thin))
+        q = (-n[1], n[0], 0.0, 1 + n[2]) if n[2] > -0.999 else (1.0, 0.0, 0.0, 0.0)  # turns the flat side to face along n
+        length = math.sqrt(sum(v * v for v in q))
+        turns.extend(round(v / length * 127.5 + 127.5) for v in q[:3])
+
+    body = 7000
+    for i in range(body):  # evenly over a slightly flattened ball
+        y = 1 - 2 * (i + 0.5) / body
+        r, ang = math.sqrt(1 - y * y), i * 2.399963
+        n = (r * math.cos(ang), y, r * math.sin(ang))
+        speck = 0.5 + 0.5 * math.sin(i * 12.9898) * math.sin(ang * 7 + y * 9)
+        splat((0.42 * n[0], 0.39 * n[1] - 0.04, 0.42 * n[2]), n, (0.74 + 0.1 * speck, 0.1 + 0.07 * speck, 0.13), 0.013, 0.004)
+    for i in range(900):  # the crown: six points standing on top
+        t, ang = (i % 15) / 14, 2 * math.pi * (i // 15) / 60
+        out = 0.06 + 0.05 * t * (0.55 + 0.45 * math.cos(ang * 6))
+        splat(
+            (out * math.cos(ang), 0.33 + 0.13 * t, out * math.sin(ang)),
+            (math.cos(ang), 0.2, math.sin(ang)),
+            (0.6, 0.27, 0.14),
+            0.008,
+            0.003,
+        )
+    count = body + 900
+    raw = struct.pack("<IIIBBBB", 0x5053474E, 2, count, 0, 12, 0, 0) + bytes(places + alphas + colours + sizes + turns)
+    return gzip.compress(raw, 6, mtime=0)
 
 
 def _vase_glb() -> bytes:
@@ -2079,28 +2119,15 @@ def _vase_glb() -> bytes:
 
 
 def _bracket_stl() -> bytes:
-    """An L-shaped shelf bracket, 60 x 40 x 50 mm and 5 mm thick, with a rib in its corner."""
-
-    def box(x0, y0, z0, x1, y1, z1):
-        v = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
-        quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
-        return [(v[a], v[b], v[c]) for a, b, c, d in quads for a, b, c in ((a, b, c), (a, c, d))]
-
-    def rib(x0, x1):  # a triangle between the two plates, with thickness
-        a, b = [(x, 5, 5) for x in (x0, x1)], [(x, 32, 5) for x in (x0, x1)]
-        c = [(x, 5, 40) for x in (x0, x1)]
-        return [
-            (a[0], b[0], c[0]),
-            (a[1], c[1], b[1]),
-            (b[0], b[1], c[1]),
-            (b[0], c[1], c[0]),
-            (a[0], a[1], b[1]),
-            (a[0], b[1], b[0]),
-            (a[0], c[0], c[1]),
-            (a[0], c[1], a[1]),
-        ]
-
-    tris = box(0, 0, 0, 60, 40, 5) + box(0, 0, 5, 60, 5, 50) + rib(27.5, 32.5)
+    """An L-shaped shelf bracket, 60 x 40 x 50 mm and 5 mm thick: one closed solid, as a part to print has to be."""
+    profile = [(0, 0), (40, 0), (40, 5), (5, 5), (5, 50), (0, 50)]  # the L, seen from its end (y, z), going round to the left
+    near, far = [(0, y, z) for y, z in profile], [(60, y, z) for y, z in profile]
+    tris = []
+    for i in range(1, len(profile) - 1):  # the two ends, each a fan from the outer corner
+        tris += [(far[0], far[i], far[i + 1]), (near[0], near[i + 1], near[i])]
+    for i in range(len(profile)):  # the six sides between them
+        j = (i + 1) % len(profile)
+        tris += [(near[i], near[j], far[j]), (near[i], far[j], far[i])]
     out = b"Hikma demo: a shelf bracket".ljust(80, b" ") + struct.pack("<I", len(tris))
     for t in tris:
         out += struct.pack("<12fH", 0, 0, 0, *t[0], *t[1], *t[2], 0)  # the viewer works the facing of each triangle out itself
@@ -2155,7 +2182,8 @@ class DemoHandler(Handler):
         if path.startswith("/static/"):
             return self.send_static(path.removeprefix("/static/"))
         if path == "/api/output" and params.get("f") in MODELS_3D:
-            return self.send(200, model_file(params["f"]), "model/stl" if params["f"].endswith(".stl") else "model/gltf-binary")
+            kind = {"stl": "model/stl", "glb": "model/gltf-binary"}.get(params["f"].rsplit(".", 1)[-1], "application/octet-stream")
+            return self.send(200, model_file(params["f"]), kind)
         if path in ("/api/thumb", "/api/output"):
             return self.send(200, picture(params.get("f", "demo"), path == "/api/thumb"), "image/svg+xml")
         try:

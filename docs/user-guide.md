@@ -29,13 +29,21 @@ already made: open a result in the Gallery and choose **Make more like this**. T
 start image and press **Make it**. Leave the seed empty for a new variation each time.
 
 **Gallery.** Everything ComfyUI saved, with its prompt, model and seed. Deleted files go to the server's Trash.
-A **3D model** (a GLB or STL file) opens in a viewer: drag to turn it, scroll or pinch to zoom, drag with the right
+A **3D model** (a GLB, STL or SPZ file) opens in a viewer: drag to turn it, scroll or pinch to zoom, drag with the right
 button (or two fingers) to move it, double-click to put it back. *Turn* lets it spin by itself and *Light background*
 suits dark models. The arrow keys, + and - do the same from the keyboard. The model is drawn by your own device, so
 looking at one costs the server nothing but sending the file; a large model takes a moment over a slow connection.
-The first time a model is opened its picture is kept for its Gallery card. A printable part (STL) also shows its
-width, depth and height in the file's own units. Files packed with Draco or meshopt, and splat files, are not drawn:
-download those.
+The first time a model is opened its picture is kept for its Gallery card.
+
+A printable part (STL) also shows its width, depth and height in the file's own units, and whether it is a **closed
+solid**, which a printer needs: every edge must belong to exactly two faces. A closed part shows its volume in cm³
+(taking the file to be in millimetres); one that is not says how many edges are open or shared by too many faces.
+*Measure* gives the distance between two points: press it, then click two places on the model. A click near a corner
+takes the corner itself, so an edge can be measured exactly. It works on GLB models too.
+
+A **splat file** (SPZ, versions 2 and 3: a cloud of soft coloured points, which some 3D models write beside their
+mesh) is drawn as points; it has no surface to measure. Files packed with Draco or meshopt, and splat files of other
+versions, are not drawn: download those.
 
 **Chat.** *Saved chats* lists your conversations; they are kept in this browser only. With a model that can see,
 add a picture with the picture button, by pasting it or by dropping it on the message box. *Ask another model* under

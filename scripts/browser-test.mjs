@@ -250,14 +250,17 @@ async function pressTheButtons() {
 
   /* a 3D model opens in a viewer that draws it, and can be turned, lit from a light backdrop and put back */
   const webgl = await evaluate(`(() => { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); })()`);
+  const webgl2 = await evaluate(`!!document.createElement("canvas").getContext("webgl2")`);
   const pixels = () => evaluate(`(() => { const c = document.querySelector("dialog.viewer .m3d canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
     c.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));  // asks for a draw; ours runs right after it, before the frame is shown
     return new Promise(res => requestAnimationFrame(() => { const at = (x, y) => { const p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return [...p]; };
       res({ corner: at(2, c.height - 3), middle: at(c.width >> 1, c.height >> 1) }); })); })()`);
-  for (const [file, says] of [["vase", "triangles"], ["bracket", "60 × 40 × 50"]]) {
+  for (const [file, says] of [["vase", "triangles"], ["bracket", "60 × 40 × 50"], ["pomegranate", "7,900 points"]]) {
     await evaluate(`[...document.querySelectorAll("main .cards > *")].find(c => c.getAttribute("aria-label").includes("${file}")).click()`);
     if (!webgl) {  // this Chrome has no WebGL at all: the viewer must say so in words
       await until(`(document.querySelector("dialog.viewer .m3d-wait")?.innerText || "").includes("cannot draw 3D models")`, "the viewer saying that this browser cannot draw");
+    } else if (file === "pomegranate" && !webgl2) {  // splats need the newer WebGL
+      await until(`(document.querySelector("dialog.viewer .m3d-wait")?.innerText || "").includes("cannot draw splat files")`, "the viewer saying that this browser cannot draw splats");
     } else if (await until(`(document.querySelector("dialog.viewer .m3d-bar2")?.innerText || "").includes("${says}")`, `the 3D viewer showing the ${file} (${says})`)) {
       const dark = await pixels();
       if (String(dark.corner) === String(dark.middle)) fail(where, `the ${file} was not drawn: the middle of the viewer is as empty as its corner`);
@@ -266,6 +269,18 @@ async function pressTheButtons() {
       await sleep(150);
       if ((await pixels()).corner[0] < 200) fail(where, "the 3D viewer's backdrop did not turn light");
       if (!await click("Reset view", `document.querySelector("dialog.viewer")`)) fail(where, "the 3D viewer has no Reset view button");
+      if (file === "bracket") {  // a part to print: is it a closed solid, and how far is it between two points of it
+        await until(`(document.querySelector("dialog.viewer .m3d-info")?.innerText || "").includes("Closed solid")`, "the bracket found to be a closed solid");
+        if (!await evaluate(`document.querySelector("dialog.viewer .m3d-info").innerText.includes("25.5")`)) fail(where, "the bracket's volume is not 25.5 cm³");
+        await click("Measure", `document.querySelector("dialog.viewer")`);
+        await until(`(document.querySelector("dialog.viewer .m3d-hint")?.innerText || "").includes("Click two points")`, "the measuring hint");
+        await evaluate(`(() => { const c = document.querySelector("dialog.viewer .m3d canvas"), b = c.getBoundingClientRect();
+          for (const dx of [-12, 14]) for (const type of ["pointerdown", "pointerup"])
+            c.dispatchEvent(new PointerEvent(type, { pointerId: 7, button: 0, clientX: b.left + b.width / 2 + dx, clientY: b.top + b.height / 2, bubbles: true })); })()`);
+        await until(`/Distance:\\s*\\d/.test(document.querySelector("dialog.viewer .m3d-hint")?.innerText || "")`, "a distance between two points of the bracket");
+        await until(`document.querySelector("dialog.viewer .m3d-over line").style.display !== "none"`, "the line between the two measured points");
+      }
+      if (file === "pomegranate" && await evaluate(`!!document.querySelector("dialog.viewer .m3d-acts").innerText.includes("Measure")`)) fail(where, "a splat file offers measuring, which needs a surface");
     }
     await click("Close", `document.querySelector("dialog.viewer")`);
     await until(`!document.querySelector("dialog.viewer")`, "the 3D viewer closed");
