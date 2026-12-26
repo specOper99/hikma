@@ -28,7 +28,7 @@ export function ChatKeysPanel({ S, ui }) {
       ${A.address.tailscale && html`<small class="muted">On this machine itself: <code translate="no">${A.address.local}</code></small>`}</div>
     <div class="rows">${A.keys.map(k => html`<div key=${k.id} class="keyrow"><span class=${"led" + (k.on ? " ok" : "")}></span>
         <div class="nm"><b translate="no">${k.name}</b>
-          <small>${k.on ? "" : html`<span>switched off</span> · `}<span>${`${k.today.requests.toLocaleString(loc())} requests today`}</span> · <span>${k.daily ? `${tok(k.today.tokens)} of ${tok(k.daily)} tokens today` : `${tok(k.today.tokens)} tokens today, no limit`}</span> · <span>${k.last_used ? "used " + ago(k.last_used) : "never used"}</span></small></div>
+          <small>${k.on ? "" : html`<span>switched off</span><span> · </span>`}<span>${`${k.today.requests.toLocaleString(loc())} requests today`}</span> · <span>${k.daily ? `${tok(k.today.tokens)} of ${tok(k.daily)} tokens today` : `${tok(k.today.tokens)} tokens today, no limit`}</span> · <span>${k.last_used ? "used " + ago(k.last_used) : "never used"}</span></small></div>
         <${Toggle} checked=${k.on} disabled=${ui.busy.has("ckey:" + k.id)} onChange=${on => set(k, { on })} label=${(k.on ? "Switch off " : "Switch on ") + k.name} />
         <button class="btn sm ghost" onClick=${() => setEdit(edit?.id === k.id ? null : { id: k.id, value: k.daily || "" })}>Limit</button>
         <button class="btn sm ghost danger" disabled=${ui.busy.has("ckey:" + k.id)} onClick=${() => remove(k)}>Remove</button>
@@ -36,7 +36,7 @@ export function ChatKeysPanel({ S, ui }) {
           <input class="inp num-in" type="number" min="0" step="1000" placeholder="no limit" value=${edit.value} onInput=${e => setEdit({ id: k.id, value: e.currentTarget.value })} aria-label=${"Tokens a day for " + k.name} />
           <span class="muted sm">tokens a day (empty for no limit)</span><button class="btn sm">Save</button><button type="button" class="btn sm ghost" onClick=${() => setEdit(null)}>Cancel</button></form>`}</div>`)}
       ${!A.keys.length && html`<div><small class="muted">No keys yet. Make one for each phone app, editor or person, so you can see who uses what and stop one without the others.</small></div>`}</div>
-    ${made ? html`<div class="padded"><div class="tokenbox"><b>Copy the key for "${made.name}" now: it won't be shown again.</b>
+    ${made ? html`<div class="padded"><div class="tokenbox"><b>${`Copy the key for "${made.name}" now: it won't be shown again.`}</b>
         <div class="copyline"><code translate="no">${made.key}</code><button class="btn sm" onClick=${() => { navigator.clipboard?.writeText(made.key); ui.toast("Key copied"); }}><${I} n="copy" />Copy</button></div>
         <small class="muted">In the app, enter it as the API key, with the address above as the base URL.</small>
         <button class="btn sm ghost" onClick=${() => setMade(null)}>Done</button></div></div>`
@@ -45,7 +45,7 @@ export function ChatKeysPanel({ S, ui }) {
         <label class="field"><span>Tokens a day</span><input class="inp num-in" type="number" min="0" step="1000" value=${daily} onInput=${e => setDaily(e.currentTarget.value)} placeholder="no limit" /></label>
         <button class="btn" disabled=${!name.trim()}><${I} n="plus" />Make key</button></form>`}
     <div class="padded"><small class="muted">${open
-      ? html`<span>The chat server's own address is also shared on Tailscale and asks for no key (Sharing: ${open.label}). Switch that off if every device should need a key.</span> `
+      ? html`<span>${`The chat server's own address is also shared on Tailscale and asks for no key (Sharing: ${open.label}). Switch that off if every device should need a key.`}</span> `
       : null}<span>Programs on this machine itself still reach the chat server directly, without a key.</span> <span>A key works only for a model that is loaded: it cannot load or change one.</span></small></div>
   <//>`;
 }
@@ -56,7 +56,7 @@ export function KeyUsagePanel({ days }) {
   if (!A || !A.keys || !A.keys.length) return null;
   const rows = [...A.keys].sort((a, b) => b.used.in + b.used.out - a.used.in - a.used.out);
   return html`<${Panel} id="st-keys" span=${6} title="Chat API keys" icon="key-round">
-    <div class="table mstat"><div class="tr th"><span>Key</span><span>Requests</span><span>Written</span><span>Read</span></div>
+    <div class="table mstat"><div class="tr th"><span>Key</span><span>Requests</span><span>Written</span><span>Read in</span></div>
       ${rows.map(k => html`<div class="tr" key=${k.id}><span class="nm"><b translate="no">${k.name}</b><small>${k.on ? (k.last_used ? "used " + ago(k.last_used) : "never used") : "switched off"}</small></span>
         <span class="num">${k.used.requests.toLocaleString(loc())}</span><span class="num">${tok(k.used.out)}</span><span class="num">${tok(k.used.in)}</span></div>`)}</div><//>`;
 }
