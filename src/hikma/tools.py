@@ -49,6 +49,9 @@ UPLOADS = FOLDER / "uploads"
 LOGS = FOLDER / "logs"
 FILE = FOLDER / "runs.json"
 MADE = FOLDER / "made.json"  # tools added in the dashboard
+ANSWERS = FOLDER / "answers"  # <run id>/<question id>.json: what a person answered to a tool's question
+ASK_BYTES = 40_000  # the longest question line a tool may print
+ASK_ITEMS = 40
 
 _lock = threading.RLock()
 RUNS: dict[str, dict] = {}
@@ -352,9 +355,72 @@ def _result(path: str) -> dict:
     return out
 
 
+def parse_ask(line: str) -> dict:
+    """A tool's question, from the JSON after `@ask`. Raises HikmaError with what is wrong with it.
+
+    {"id": "stills", "title": "…", "text": "…", "wait": 3600, "otherwise": "what happens when nobody answers",
+     "items": [{"id": "1", "label": "Scene 1", "file": "/…/1.png", "text": "…", "edit": true}],
+     "choices": [{"id": "go", "label": "Make the clips"}, {"id": "redo", "label": "Redo the marked ones", "marks": true}]}"""
+    if len(line.encode()) > ASK_BYTES:
+        raise HikmaError("the question is too long")
+    try:
+        q = json.loads(line)
+    except ValueError:
+        raise HikmaError("the question is not JSON") from None
+    name = lambda v: isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}", v)
+    words = lambda v, n: " ".join(v.split())[:n] if isinstance(v, str) else ""
+    if not isinstance(q, dict) or not name(q.get("id")) or not words(q.get("title"), 1):
+        raise HikmaError("a question needs an id (letters, digits, hyphens) and a title")
+    choices = []
+    for c in q.get("choices") or []:
+        if not isinstance(c, dict) or not name(c.get("id")) or not words(c.get("label"), 1) or c["id"] in {x["id"] for x in choices}:
+            raise HikmaError("each choice needs its own id and a label")
+        choices.append({"id": c["id"], "label": words(c["label"], 40), "marks": c.get("marks") is True})
+    if not 1 <= len(choices) <= 4:
+        raise HikmaError("a question needs one to four choices")
+    items = []
+    for it in q.get("items") or []:
+        if not isinstance(it, dict) or not name(it.get("id")) or it["id"] in {x["id"] for x in items}:
+            raise HikmaError("each item needs its own id")
+        text = it["text"][:2000] if isinstance(it.get("text"), str) else ""
+        file = it["file"][:500] if isinstance(it.get("file"), str) and it["file"].startswith("/") else None
+        items.append(
+            {"id": it["id"], "label": words(it.get("label"), 80) or it["id"], "text": text, "file": file, "edit": it.get("edit") is True}
+        )
+    if len(items) > ASK_ITEMS:
+        raise HikmaError(f"a question can show at most {ASK_ITEMS} items")
+    if any(c["marks"] for c in choices) and not items:
+        raise HikmaError("a choice that needs marked items needs items")
+    wait = q.get("wait")
+    wait = max(30, min(float(wait), 7 * 86400)) if isinstance(wait, (int, float)) and not isinstance(wait, bool) else None
+    return {
+        "id": q["id"],
+        "title": words(q["title"], 120),
+        "text": q["text"][:600] if isinstance(q.get("text"), str) else "",
+        "items": items,
+        "choices": choices,
+        "wait": wait,
+        "otherwise": words(q.get("otherwise"), 160),
+    }
+
+
+def _ask_public(q: dict) -> dict:
+    items = [
+        {**{k: it[k] for k in ("id", "label", "text", "edit")}, "file": _result(it["file"]) if it["file"] else None} for it in q["items"]
+    ]
+    return {
+        **{k: q[k] for k in ("id", "title", "text", "choices", "otherwise")},
+        "items": items,
+        "since": q["since"],
+        "until": q.get("until"),
+    }
+
+
 def public(r: dict) -> dict:
     tool = TOOLS.get(r["tool"])
     return {
+        **({"ask": _ask_public(r["ask"])} if r.get("ask") and r["status"] in LIVE else {}),
+        **({"answered": r["answered"]} if r.get("answered") else {}),
         **{
             k: r.get(k)
             for k in ("id", "tool", "label", "icon", "status", "started", "ended", "by", "progress", "text", "shown", "detail", "resumes")
@@ -395,9 +461,12 @@ def summary() -> dict:
     _load()
     with _lock:
         live = [r for r in RUNS.values() if r["status"] in LIVE]
+        asks = {r["id"]: r["ask"]["title"] for r in live if r.get("ask")}
         running = [{k: r.get(k) for k in ("id", "tool", "label", "icon", "progress", "text", "started", "by")} for r in live]
         for r in running:
             r["gpu"] = bool((TOOLS.get(r["tool"]) or {}).get("gpu"))
+            if r["id"] in asks:
+                r["ask"] = asks[r["id"]]  # it waits for a person's answer to this question
         waiting = sorted((r for r in RUNS.values() if r["status"] == "queued"), key=lambda r: r["queued"])
         queued = [{k: r.get(k) for k in ("id", "tool", "label", "icon", "at", "after")} for r in waiting]
         return {"n": len(TOOLS), "running": running, "queued": queued}
@@ -437,7 +506,10 @@ def _launch(r: dict, argv: list[str]) -> None:
     LOGS.mkdir(parents=True, exist_ok=True)
     os.chmod(FOLDER, 0o700)
     log = LOGS / f"{r['id']}.log"
-    env = {"PATH": ENV["PATH"], "PYTHONUNBUFFERED": "1", "HIKMA_TOOL_RUN": r["id"]}
+    answers = ANSWERS / r["id"]  # where a tool that asks a question finds the answer
+    answers.mkdir(parents=True, exist_ok=True)
+    os.chmod(answers, 0o700)
+    env = {"PATH": ENV["PATH"], "PYTHONUNBUFFERED": "1", "HIKMA_TOOL_RUN": r["id"], "HIKMA_TOOL_ANSWERS": str(answers)}
     held = booking.claim()
     if held:  # it was started by the holder, or "anyway": the tool itself need not wait for the booking to end
         mine = held["id"] == r.get("claim") or (booking.passes(held) and not booking.over())
@@ -529,8 +601,66 @@ def _read(r: dict) -> None:
                 r["results"].append(path)
         elif line.startswith("@job "):
             r["job"] = line[5:].strip()[:500]
+        elif line.startswith("@ask "):
+            _asked(r, line[5:])
+        elif line.startswith("@answered"):  # the tool took an answer, or stopped waiting for one
+            if r.get("ask") and line[9:].strip() in ("", r["ask"]["id"]):
+                r["ask"] = None
         elif line:
             r["last"] = line[:300]
+
+
+def _asked(r: dict, line: str) -> None:
+    """A tool printed a question. It is shown on its run, and the phone hears that the tool waits."""
+    try:
+        q = parse_ask(line)
+    except HikmaError as e:
+        r["last"] = f"its question could not be shown: {e}"
+        return
+    if (ANSWERS / r["id"] / f"{q['id']}.json").exists():
+        return  # asked again after being carried on: the answer given before the stop is still there for the tool
+    now = time.time()
+    r["ask"] = {**q, "since": now, "until": now + q["wait"] if q["wait"] else None}
+    r.pop("answered", None)
+    events.log_event("ask", f"{r['label']} waits for your answer: {q['title']}", r["by"])
+
+
+def tool_answer(body: dict, source: str = "hikma") -> str:
+    """Answer the question a running tool asked: {id: run, ask: question id, choice: id, marks: {item id: {text}}}.
+    The answer is a file the tool waits for; nothing a person types becomes part of a command."""
+    _load()
+    with _lock:
+        r = RUNS.get(str(body.get("id", "")))
+        q = r.get("ask") if r and r["status"] in LIVE else None
+        if not q or q["id"] != str(body.get("ask", "")):
+            raise HikmaError("that question is no longer open")
+        choice = next((c for c in q["choices"] if c["id"] == body.get("choice")), None)
+        if not choice:
+            raise HikmaError("choose one of: " + ", ".join(c["label"] for c in q["choices"]))
+        items = {it["id"]: it for it in q["items"]}
+        raw = body.get("marks") or {}
+        if not isinstance(raw, dict) or not set(raw) <= set(items):
+            raise HikmaError("marks must name items of the question")
+        marks = {}
+        for k, v in raw.items():
+            text = v.get("text") if isinstance(v, dict) else None
+            if text is not None and (not items[k]["edit"] or not isinstance(text, str)):
+                raise HikmaError(f"the text of {items[k]['label']} cannot be changed")
+            marks[k] = {"text": text[:2000]} if text is not None and text.strip() and text != items[k]["text"] else {}
+        if choice["marks"] and not marks:
+            raise HikmaError(f"mark at least one item for “{choice['label']}”")
+        folder = ANSWERS / r["id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = folder / f".{q['id']}.{os.getpid()}.tmp"
+        tmp.write_text(
+            json.dumps({"ask": q["id"], "choice": choice["id"], "marks": marks if choice["marks"] else {}, "by": source, "t": time.time()})
+        )
+        os.chmod(tmp, 0o600)
+        tmp.replace(folder / f"{q['id']}.json")
+        r["ask"], r["answered"] = None, {"ask": q["id"], "title": q["title"], "choice": choice["label"], "t": time.time()}
+        _save()
+    events.log_event("action", f"{r['label']}: “{choice['label']}” was answered to “{q['title']}”", source)
+    return f"Answered: {choice['label']}"
 
 
 def _took(seconds: float) -> str:
@@ -539,7 +669,7 @@ def _took(seconds: float) -> str:
 
 
 def _finish(r: dict, status: str, detail: str = "") -> None:
-    r.update(status=status, ended=time.time(), detail=detail)
+    r.update(status=status, ended=time.time(), detail=detail, ask=None)  # a run that has ended asks nothing
     took = r["ended"] - r["started"]
     ledger.finished(
         "tool:" + r["id"],
@@ -565,6 +695,11 @@ def _finish(r: dict, status: str, detail: str = "") -> None:
     _save()
 
 
+def _seen(r: dict) -> tuple:
+    """What a look at a run can change; the runs are saved when it did."""
+    return (r.get("progress"), r.get("text"), len(r["results"]), r.get("job"), (r.get("ask") or {}).get("since"))
+
+
 def tick() -> None:
     """One look at every running tool: read its new lines, and notice when it has ended."""
     with _lock:
@@ -574,14 +709,14 @@ def tick() -> None:
         with _lock:
             if r["status"] not in LIVE:  # cancelled meanwhile
                 continue
-            before = (r.get("progress"), r.get("text"), len(r["results"]), r.get("job"))
+            before = _seen(r)
             _read(r)
             if where in ("done", "failed"):
                 _tidy(r)
                 _finish(r, where, "" if where == "done" else (r.get("last") or f"it ended with code {code}"))
             elif where == "gone":
                 _finish(r, "interrupted", "it was cut off")
-            elif before != (r.get("progress"), r.get("text"), len(r["results"]), r.get("job")):
+            elif before != _seen(r):
                 _save()
 
 
@@ -868,6 +1003,7 @@ def tool_forget(body: dict, source: str = "hikma") -> str:
         for k in ids:
             del RUNS[k]
             (LOGS / f"{k}.log").unlink(missing_ok=True)
+            shutil.rmtree(ANSWERS / k, ignore_errors=True)
         _save()
     return f"{len(ids)} removed from the list" if len(ids) != 1 else "Removed from the list"
 
@@ -1048,6 +1184,7 @@ ACTIONS = {
     "tool-resume": lambda b, src: tool_resume(b, src),
     "tool-cancel": lambda b, src: tool_cancel(b, src),
     "tool-forget": lambda b, src: tool_forget(b, src),
+    "tool-answer": lambda b, src: tool_answer(b, src),
     "tool-save": lambda b, src: tool_save(b, src),
     "tool-delete": lambda b, src: tool_delete(b, src),
 }

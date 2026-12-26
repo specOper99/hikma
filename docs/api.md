@@ -127,6 +127,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/tool-cancel` | operator | `{"id": "<run id; a waiting run leaves the queue, with the steps that follow it>"}` |
 | `/api/tool-resume` | operator | `{"id": "<run id>", "_": "carry on a run that was cut off, failed or was stopped"}` |
 | `/api/tool-forget` | operator | `{"id": "<run id, or omit for every finished run>"}` |
+| `/api/tool-answer` | operator | `{"id": "<run id>", "ask": "<id of the question the run shows under 'ask'>", "choice": "<id of one of its choices>", "marks": {"<item id>": {"text": "optional: the item's text, changed"}}, "_": "answers the question a running tool asked (see docs/tools.md); marks are for a choice that says it needs them"}` |
 | `/api/live-preview` | operator | `{"on": true, "_": "show the picture forming for jobs queued from here; each step takes a little longer"}` |
 | `/api/tool-save` | admin | `{"tool": {"name": "my-tool", "label": "My tool", "command": ["<a program in an editor folder>"], "fields": []}}` |
 | `/api/tool-delete` | admin | `{"name": "<a tool that was added in the dashboard>"}` |

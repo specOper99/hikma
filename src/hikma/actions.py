@@ -261,6 +261,13 @@ API_HELP = {
     "POST /api/tool-cancel": {"id": "<run id; a waiting run leaves the queue, with the steps that follow it>"},
     "POST /api/tool-resume": {"id": "<run id>", "_": "carry on a run that was cut off, failed or was stopped"},
     "POST /api/tool-forget": {"id": "<run id, or omit for every finished run>"},
+    "POST /api/tool-answer": {
+        "id": "<run id>",
+        "ask": "<id of the question the run shows under 'ask'>",
+        "choice": "<id of one of its choices>",
+        "marks": {"<item id>": {"text": "optional: the item's text, changed"}},
+        "_": "answers the question a running tool asked (see docs/tools.md); marks are for a choice that says it needs them",
+    },
     "GET /api/ledger?n=60&steps=": "finished jobs and tool runs, newest first: time, peak memory, GPU energy (steps=1: tools' jobs too)",
     "GET /api/now": "everything that runs (chat, ComfyUI, tools, downloads), what waits, the cost so far, and what slows it down",
     "GET /api/preview": "live preview: whether it is on, and the newest picture of the running job (a data: URL) when there is one",

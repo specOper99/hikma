@@ -159,6 +159,27 @@ async function pressTheButtons() {
   await click("Log", film("done"));
   await until(`(document.querySelector("dialog[open] pre") || {}).innerText?.includes("Job folder")`, "the log of a run");
   await click("Close", `document.querySelector("dialog[open]")`);
+
+  /* a tool that asks before it goes on: mark a picture, change its words, have it made again, then approve */
+  const ask = `document.querySelector("main .runs .ask")`;
+  await type("main .createform textarea", "A keeper finds a letter in a bottle");
+  await evaluate(`document.querySelector('main .createform input[aria-label="Let me approve the pictures first"]').click()`);
+  await click("Start");
+  await until(`${ask}?.querySelectorAll(".ask-it img").length === 3`, "the question of a tool with its three pictures", 20000);
+  if (!await evaluate(`${ask}.querySelectorAll(".ask-acts .btn")[1].disabled`)) fail(where, "a choice for marked items can be pressed with nothing marked");
+  await evaluate(`${ask}.querySelectorAll(".ask-it")[1].querySelector(".btn").click()`);
+  await until(`!!${ask}.querySelector(".ask-it.on textarea")`, "the text of a marked item to change");
+  await evaluate(`(() => { const el = ${ask}.querySelector(".ask-it.on textarea");
+    Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, "The keeper reads the letter by lamplight"); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await click("Make the marked pictures again", ask);
+  await until(`!${ask} && document.querySelector("main .runs").innerText.includes("Making the marked pictures again")`, "the tool working on the answer");
+  await until(`(${ask}?.innerText || "").includes("The keeper reads the letter by lamplight")`, "the question asked again with the changed words", 15000);
+  await evaluate(`location.hash = "#now"`);
+  await until(`!!document.querySelector("main .nowlist .asknote")`, "the waiting tool on the Now page");
+  await evaluate(`location.hash = "#tools"`);
+  await click("Make the clips", ask);
+  await until(`[...document.querySelectorAll("main .runs .task.done")].filter(t => t.querySelector("b").innerText === "Idea to film").length === 3`, "the tool finished after its question was answered", 40000);
+  await evaluate(`document.querySelector('main .createform input[aria-label="Let me approve the pictures first"]')?.click()`);
   await click("Recording to minutes");
   await until(`!!document.querySelector("main .createform .drop")`, "the file field of a tool");
   await click("From the Gallery");

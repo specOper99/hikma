@@ -95,7 +95,7 @@ function BackupBox({ ui }) {
     </div><//>`;
 }
 
-export const KINDS = { action: "Actions", mode: "Mode changes", job: "Jobs started", job_done: "Jobs finished", job_failed: "Jobs failed", alert: "Alerts", error: "Errors", service: "Services", model: "Models", newer: "Newer models" };
+export const KINDS = { action: "Actions", mode: "Mode changes", job: "Jobs started", job_done: "Jobs finished", job_failed: "Jobs failed", alert: "Alerts", error: "Errors", service: "Services", model: "Models", newer: "Newer models", ask: "Questions from tools" };
 export function ActivityPage() {
   const [E] = useJSON("events?n=3000", [], 15000);
   const [kind, setKind] = useState("all"), [src, setSrc] = useState("all"), [q, setQ] = useState(""), [lim, setLim] = useState(200);

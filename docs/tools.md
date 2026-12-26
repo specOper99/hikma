@@ -76,6 +76,62 @@ as failed, with the last line it printed as the reason.
 When someone presses *Stop*, the program gets the TERM signal and twenty seconds to stop work it started elsewhere
 (a queued ComfyUI job, for example) before it is ended.
 
+## Asking before going on
+
+A tool can stop in the middle and ask a person: "are these pictures right before I spend an hour on the clips?".
+It prints one line, `@ask` followed by JSON, and waits for a file:
+
+```
+@ask {"id": "stills-1", "title": "Are these pictures right?", "text": "Each clip takes six minutes.",
+      "items": [{"id": "1", "label": "Scene 1", "file": "/…/scene-1.png", "text": "a kite over a hill", "edit": true}],
+      "choices": [{"id": "go", "label": "Make the clips"},
+                  {"id": "redo", "label": "Make the marked pictures again", "marks": true}],
+      "wait": 3600, "otherwise": "it goes on with these pictures"}
+```
+
+(All on one line.) The run then shows the question on the Tools page, with each item's picture when its `file` is
+inside the outputs folder, and the phone gets an alert (*Questions from tools*, on by default). What the fields mean:
+
+| field | |
+|---|---|
+| `id` | names this question: letters, digits, `.`, `_`, `-`. Use a new id for every new question (`stills-2` for the second round) |
+| `title`, `text` | what is asked, and a line or two of explanation |
+| `choices` | one to four buttons, each `{id, label}`. With `"marks": true` the choice works on marked items, so it needs at least one |
+| `items` | optional, up to 40: `{id, label, file, text, edit}`. `edit: true` lets the person change the item's text when they mark it |
+| `wait`, `otherwise` | optional: how many seconds the tool will wait, and in words what it does then. The page shows both; the waiting itself is the tool's job |
+
+The answer arrives as `$HIKMA_TOOL_ANSWERS/<id>.json`:
+
+```json
+{"ask": "stills-1", "choice": "redo", "marks": {"1": {"text": "a red kite over a hill"}}, "by": "dashboard (phone)", "t": 1798290000}
+```
+
+`marks` holds the marked items, each with `text` only when it was changed. So the program waits until that file
+exists (look once a second), reads it, prints `@answered stills-1` and goes on. If it gives up waiting it prints
+`@answered stills-1` too, which takes the question off the page. A minimal version in Python:
+
+```python
+import json, os, pathlib, time
+
+def ask(question: dict) -> dict | None:
+    box = os.environ.get("HIKMA_TOOL_ANSWERS")
+    if not box:                                   # started by hand, not from the dashboard: nobody to ask
+        return None
+    print("@ask " + json.dumps(question), flush=True)
+    file, end = pathlib.Path(box) / f"{question['id']}.json", time.time() + question.get("wait", 3600)
+    while not file.exists() and time.time() < end:
+        time.sleep(1)
+    print("@answered", question["id"], flush=True)
+    return json.loads(file.read_text()) if file.exists() else None
+```
+
+A run that waits still counts as running: a tool that uses the GPU keeps other GPU tools out while it waits, so give
+`wait` a sensible length. The answer is kept with the run. If the machine stops while a question is open and the run
+is carried on, the program asks the same question again (same `id`): an answer that was given before the stop is
+still there and is read at once, and the page does not ask twice. Only what the question allows can come back: one
+of its choices, marks for its own items, and text for items marked `edit`. Nothing a person types becomes part of a
+command.
+
 ## Carrying on after a power cut
 
 A tool that can continue from saved work prints `@job <folder>` early on and lists how it is started again:
@@ -132,6 +188,6 @@ program that itself asks the dashboard for something, such as unloading the chat
 ## API
 
 `GET /api/tools` lists the tools with their forms and the runs with progress and results; `POST /api/tool-run`,
-`/api/tool-cancel`, `/api/tool-resume`, `/api/tool-forget` and `/api/tool-upload` act on them, and
+`/api/tool-cancel`, `/api/tool-resume`, `/api/tool-forget`, `/api/tool-answer` and `/api/tool-upload` act on them, and
 `GET /api/tool-log?id=` returns what a run printed. Administrators also have `GET /api/tool-editor`,
 `POST /api/tool-save` and `/api/tool-delete`. See [api.md](api.md).

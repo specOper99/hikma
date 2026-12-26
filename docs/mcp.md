@@ -47,6 +47,7 @@ Any client that reads a list of MCP servers:
 | `side_by_side_run` | have two chat models answer the same prompts, one after the other (minutes of GPU: ask first) | yes |
 | `tools`, `tool_log` | your tools with their forms and latest runs; what a run printed | no |
 | `tool_run`, `tool_cancel` | start a tool or add it to the queue; stop one | yes |
+| `tool_answer` | answer the question a running tool asks before it goes on, as the user says | yes |
 | `mode`, `model` | switch chat/video/on/off; load or unload a chat model | yes |
 
 The tools that change something carry the protocol's hints for that, so a client can ask you first. The booking an

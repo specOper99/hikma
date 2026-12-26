@@ -14,6 +14,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   in turn and then puts back the one that was loaded. It is refused while the GPU is booked by someone else, a
   ComfyUI job runs, a chat request is being answered, or a model would not fit in memory. Prompts and answers stay
   in the data folder; the activity log gets the models' names and the count only.
+- **A tool can ask before it goes on.** A program prints one `@ask` line with a question, the things it has made so
+  far and up to four choices; its run on the Tools page then shows the pictures and the buttons, the Now page says
+  that it waits, and the phone gets an alert (*Questions from tools*). Items can be marked, and their text changed
+  where the tool allows it: "make these two pictures again, with these words". The answer reaches the program as a
+  file, so nothing a person types becomes part of a command, and it survives a restart of the dashboard and a power
+  cut. See [docs/tools.md](docs/tools.md).
 
 ## [0.6.0] - 2026-12-26
 

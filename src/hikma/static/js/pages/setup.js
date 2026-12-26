@@ -30,7 +30,7 @@ export function PlannerPanel({ S }) {
 }
 
 /* ---------------- webhooks (Health page) ---------------- */
-const KIND_TEXT = { job_done: "Finished jobs", job_failed: "Failed jobs", alert: "Problems", newer: "Newer models" };
+const KIND_TEXT = { job_done: "Finished jobs", job_failed: "Failed jobs", alert: "Problems", newer: "Newer models", ask: "Questions from tools" };
 const FORMAT_TEXT = { json: "JSON (Home Assistant, n8n, your own)", discord: "Discord", slack: "Slack or Mattermost" };
 
 export const WebhooksPanel = (props) => props.S.me?.role === "admin" ? html`<${Webhooks} ...${props} />` : null;  // admins only

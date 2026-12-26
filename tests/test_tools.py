@@ -24,11 +24,35 @@ if "--slow" in args:
 if "--fail" in args:
     print("Stopped: the model did not answer", flush=True)
     sys.exit(1)
+{ask}
 out = pathlib.Path({outputs!r}) / "made" / "result.mp4"
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_bytes(b"video")
 print("@result", out, flush=True)
 print("@progress 100 Done", flush=True)
+"""
+
+# With --ask the program stops after its pictures and asks, round after round, until the answer is "go".
+ASKS = """
+if "--ask" in args:
+    import json, os
+    answers, n = pathlib.Path(os.environ["HIKMA_TOOL_ANSWERS"]), 1
+    pic = pathlib.Path({outputs!r}) / "made" / "still.png"
+    pic.parent.mkdir(parents=True, exist_ok=True)
+    pic.write_bytes(b"picture")
+    while True:
+        items = [dict(id="1", label="Scene 1", file=str(pic), text="a kite", edit=True), dict(id="2", label="Scene 2", text="a hill")]
+        choices = [dict(id="go", label="Make the clips"), dict(id="redo", label="Redo the marked ones", marks=True)]
+        ask = dict(id=f"stills-{{n}}", title="Are these pictures right?", items=items, choices=choices, wait=600, otherwise="it goes on")
+        print("@ask " + json.dumps(ask), flush=True)
+        while not (answers / f"stills-{{n}}.json").exists():
+            time.sleep(0.05)
+        got = json.loads((answers / f"stills-{{n}}.json").read_text())
+        print("@answered", ask["id"], flush=True)
+        print("answer", got["choice"], sorted(got["marks"].items()), flush=True)
+        if got["choice"] == "go":
+            break
+        n += 1
 """
 
 
@@ -43,6 +67,7 @@ def box(tmp_path, monkeypatch):
         ("LOGS", folder / "logs"),
         ("FILE", folder / "runs.json"),
         ("MADE", folder / "made.json"),
+        ("ANSWERS", folder / "answers"),
         ("OUTPUTS", outputs),
     ):
         monkeypatch.setattr(tools, name, value)
@@ -52,7 +77,7 @@ def box(tmp_path, monkeypatch):
     said = []
     monkeypatch.setattr(tools.events, "log_event", lambda kind, text, source, meta=None: said.append((kind, text, meta)))
     prog = tmp_path / "my-tool"
-    prog.write_text(SCRIPT.format(python=sys.executable, work=str(tmp_path), outputs=str(outputs)))
+    prog.write_text(SCRIPT.format(python=sys.executable, work=str(tmp_path), outputs=str(outputs), ask=ASKS.format(outputs=str(outputs))))
     prog.chmod(0o755)
     spec = {
         "name": "film",
@@ -66,6 +91,7 @@ def box(tmp_path, monkeypatch):
             {"name": "quality", "label": "Quality", "kind": "choice", "flag": "--quality", "options": ["fast", "best"]},
             {"name": "slow", "label": "Slow", "kind": "check", "flag": "--slow"},
             {"name": "fail", "label": "Fail", "kind": "check", "flag": "--fail"},
+            {"name": "ask", "label": "Ask first", "kind": "check", "flag": "--ask"},
             {"name": "source", "label": "File", "kind": "file", "flag": "--file", "accept": [".wav", ".mp4"]},
         ],
     }
@@ -392,6 +418,166 @@ def test_only_the_newest_finished_runs_are_kept(box):
 
 
 # ---------- the phone hears about the tool once, not about each of its steps ----------
+
+
+# ---------- a tool that asks before it goes on ----------
+
+
+def asking(box, rid, ask_id, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        tools.tick()
+        if (tools.RUNS[rid].get("ask") or {}).get("id") == ask_id:
+            return next(r for r in tools.view()["runs"] if r["id"] == rid)["ask"]
+        time.sleep(0.05)
+    raise AssertionError(f"it did not ask {ask_id}")
+
+
+def test_a_tool_asks_and_goes_on_with_the_answer(box):
+    rid = tools.tool_run({"tool": "film", "values": {"idea": "a kite", "ask": True}}, "dashboard (phone)")["id"]
+    q = asking(box, rid, "stills-1")
+    assert q["title"] == "Are these pictures right?" and q["otherwise"] == "it goes on" and q["until"] == pytest.approx(q["since"] + 600)
+    assert q["items"][0]["file"]["rel"] == "made/still.png" and q["items"][0]["edit"] and q["items"][1]["file"] is None
+    assert [c["label"] for c in q["choices"]] == ["Make the clips", "Redo the marked ones"] and q["choices"][1]["marks"]
+    assert tools.summary()["running"][0]["ask"] == "Are these pictures right?"
+    assert ("ask", "Idea to film waits for your answer: Are these pictures right?") in [x[:2] for x in box.said]
+    for body, why in (
+        ({"ask": "stills-1", "choice": "later"}, "choose one of: Make the clips, Redo the marked ones"),
+        ({"ask": "stills-1", "choice": "redo"}, "mark at least one item"),
+        ({"ask": "stills-1", "choice": "redo", "marks": {"9": {}}}, "marks must name items"),
+        ({"ask": "stills-1", "choice": "redo", "marks": {"2": {"text": "a mountain"}}}, "text of Scene 2 cannot be changed"),
+        ({"ask": "stills-0", "choice": "go"}, "no longer open"),
+    ):
+        with pytest.raises(HikmaError, match=why):
+            tools.tool_answer({"id": rid, **body})
+    said = tools.tool_answer(
+        {"id": rid, "ask": "stills-1", "choice": "redo", "marks": {"1": {"text": "a red kite"}, "2": {}}}, "dashboard (phone)"
+    )
+    assert said == "Answered: Redo the marked ones"
+    file = tools.ANSWERS / rid / "stills-1.json"
+    kept = json.loads(file.read_text())
+    assert (
+        kept["marks"] == {"1": {"text": "a red kite"}, "2": {}}
+        and kept["by"] == "dashboard (phone)"
+        and oct(file.stat().st_mode & 0o777) == "0o600"
+    )
+    shown = tools.view()["runs"][0]
+    assert "ask" not in shown and shown["answered"]["choice"] == "Redo the marked ones"
+    asking(box, rid, "stills-2")  # the program made them again and asks once more
+    tools.tool_answer({"id": rid, "ask": "stills-2", "choice": "go", "marks": {"1": {}}})  # marks mean nothing to this choice
+    r = until(box, rid, "done")
+    assert r["ask"] is None and "ask" not in tools.summary()
+    log = tools.log_text(rid)["text"]
+    assert "answer redo [('1', {'text': 'a red kite'}), ('2', {})]" in log and "answer go []" in log and "@ask" not in log
+    tools.tool_forget({"id": rid})
+    assert not (tools.ANSWERS / rid).exists()
+
+
+def test_a_run_that_ended_asks_nothing(box):
+    rid = tools.tool_run({"tool": "film", "values": {"idea": "x", "ask": True}})["id"]
+    asking(box, rid, "stills-1")
+    tools.tool_cancel({"id": rid})
+    assert "ask" not in tools.view()["runs"][0]
+    with pytest.raises(HikmaError, match="no longer open"):
+        tools.tool_answer({"id": rid, "ask": "stills-1", "choice": "go"})
+
+
+def test_a_question_asked_again_after_a_stop_keeps_its_answer_and_a_tool_can_stop_waiting(box):
+    q = {"id": "voice", "title": "Which voice?", "choices": [{"id": "a", "label": "The first"}, {"id": "b", "label": "The second"}]}
+    r = {"id": "abc", "tool": "film", "label": "Idea to film", "by": "x", "status": "running", "results": [], "started": time.time()}
+    tools.RUNS["abc"] = r
+    tools.LOGS.mkdir(parents=True)
+    log = tools.LOGS / "abc.log"
+    log.write_text("@ask " + json.dumps(q) + "\n")
+    tools._read(r)
+    assert r["ask"]["id"] == "voice" and r["ask"]["until"] is None and tools.view()["runs"][0]["ask"]["items"] == []
+    tools.tool_answer({"id": "abc", "ask": "voice", "choice": "b"})
+    with log.open("a") as f:  # the power went before the program read the answer; carried on, it asks the same again
+        f.write("@ask " + json.dumps(q) + "\n")
+    tools._read(r)
+    assert r["ask"] is None and [x[0] for x in box.said].count("ask") == 1
+    assert json.loads((tools.ANSWERS / "abc" / "voice.json").read_text())["choice"] == "b"
+    with log.open("a") as f:  # another question, which the program gives up waiting for
+        f.write("@ask " + json.dumps({**q, "id": "music"}) + "\n")
+    tools._read(r)
+    assert r["ask"]["id"] == "music"
+    with log.open("a") as f:
+        f.write("@answered music\n@ask not json\n")
+    tools._read(r)
+    assert r["ask"] is None and r["last"] == "its question could not be shown: the question is not JSON"
+
+
+@pytest.mark.parametrize(
+    "q, why",
+    [
+        ({"title": "No id"}, "needs an id"),
+        ({"id": "has space", "title": "x"}, "needs an id"),
+        ({"id": "a", "title": "No choices"}, "one to four choices"),
+        ({"id": "a", "title": "x", "choices": [{"id": str(i), "label": "c"} for i in range(5)]}, "one to four choices"),
+        ({"id": "a", "title": "x", "choices": [{"id": "go", "label": "Go"}, {"id": "go", "label": "Again"}]}, "its own id"),
+        ({"id": "a", "title": "x", "choices": [{"id": "go", "label": "Go", "marks": True}]}, "needs items"),
+        (
+            {"id": "a", "title": "x", "choices": [{"id": "go", "label": "Go"}], "items": [{"id": "1"}, {"id": "1"}]},
+            "each item needs its own id",
+        ),
+        (
+            {"id": "a", "title": "x", "choices": [{"id": "go", "label": "Go"}], "items": [{"id": str(i)} for i in range(41)]},
+            "at most 40 items",
+        ),
+        ({"id": "a", "title": "x" * 50_000, "choices": [{"id": "go", "label": "Go"}]}, "too long"),
+    ],
+)
+def test_a_question_that_is_wrong_says_what_is_wrong(q, why):
+    with pytest.raises(HikmaError, match=why):
+        tools.parse_ask(json.dumps(q))
+
+
+def test_a_question_is_trimmed_to_what_the_page_can_show():
+    q = tools.parse_ask(
+        json.dumps(
+            {
+                "id": "a",
+                "title": "  Two\nlines ",
+                "text": "t" * 900,
+                "wait": 5,
+                "choices": [{"id": "go", "label": "Go " * 40}],
+                "items": [{"id": "1", "file": "relative/path.png", "text": "x" * 3000, "edit": "yes"}],
+            }
+        )
+    )
+    assert q["title"] == "Two lines" and len(q["text"]) == 600 and q["wait"] == 30 and len(q["choices"][0]["label"]) == 40
+    assert q["items"] == [{"id": "1", "label": "1", "text": "x" * 2000, "file": None, "edit": False}]
+
+
+def test_answering_is_for_operators_and_the_phone_hears_of_a_question():
+    from hikma import access, webhooks
+
+    assert access.action_role("tool-answer") == "operator"
+    assert "ask" in notify.NOTIFY_KINDS and "ask" in webhooks.KINDS and "ask" in notify.PUSH_STYLE
+
+
+def test_the_demo_film_asks_about_its_pictures():
+    from hikma import demo
+
+    w = demo.World()
+    w.post("tool-run", {"tool": "film", "values": {"idea": "x", "approve": True}})
+    run = w.tool_runs[0]
+    run["start"] -= 10
+    r = w.tools()["runs"][0]
+    assert r["status"] == "running" and r["progress"] == 30 and r["ask"]["id"] == "stills-1" and len(r["ask"]["items"]) == 3
+    assert w.tools_summary()["running"][0]["ask"] == r["ask"]["title"]
+    with pytest.raises(ValueError, match="mark at least one"):
+        w.post("tool-answer", {"id": run["id"], "ask": "stills-1", "choice": "redo"})
+    w.post("tool-answer", {"id": run["id"], "ask": "stills-1", "choice": "redo", "marks": {"2": {"text": "new words"}}})
+    assert "ask" not in w.tools()["runs"][0]
+    run["redo_until"] = 0
+    again = w.tools()["runs"][0]["ask"]
+    assert again["id"] == "stills-2" and again["items"][1]["text"] == "new words"
+    assert w.post("tool-answer", {"id": run["id"], "ask": "stills-2", "choice": "go"}) == "Answered: Make the clips"
+    r = w.tools()["runs"][0]
+    assert "ask" not in r and r["answered"]["choice"] == "Make the clips"
+    with pytest.raises(ValueError, match="no longer open"):
+        w.post("tool-answer", {"id": run["id"], "ask": "stills-2", "choice": "go"})
 
 
 def test_steps_of_a_running_tool_do_not_reach_the_phone(monkeypatch):

@@ -271,6 +271,22 @@ TOOLS: dict[str, dict] = {
         ("id",),
         STOPS,
     ),
+    "tool_answer": tool(
+        lambda a: act("tool-answer", keep(a, "id", "ask", "choice", "marks"), a),
+        "Answer the question a running tool asks before it goes on (the tools tool shows it as the run's ask: its id, items "
+        "and choices). The question is meant for the person: show it to the user and answer only as they say.",
+        {
+            "id": {"type": "string", "description": "The run"},
+            "ask": {"type": "string", "description": "The question's id"},
+            "choice": {"type": "string", "description": "The id of one of its choices"},
+            "marks": {
+                "type": "object",
+                "description": 'For a choice that works on marked items: {"<item id>": {"text": "<changed text, where allowed>"}}',
+            },
+        },
+        ("id", "ask", "choice"),
+        CHANGES,
+    ),
     "mode": tool(
         lambda a: act("mode", {"mode": a.get("mode"), **({"unload": True} if a.get("unload") else {})}, a),
         "Switch the server: chat (chat model loaded, ComfyUI's memory freed), video (ComfyUI ready; the chat model is unloaded "

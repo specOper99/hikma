@@ -458,7 +458,7 @@ def test_an_alert_kind_added_later_is_on_until_it_is_switched_off(tmp_data, monk
         {"topic": "t", "enabled": True, "kinds": {"job_done": True, "job_failed": True, "alert": False}, "min_job_seconds": 60}
     )
     monkeypatch.setattr(notify.tailscale, "tailscale_info", lambda: {})
-    assert notify.notify_status()["kinds"] == {"job_done": True, "job_failed": True, "alert": False, "newer": True}
+    assert notify.notify_status()["kinds"] == {"job_done": True, "job_failed": True, "alert": False, "newer": True, "ask": True}
 
 
 def test_a_dspark_file_is_a_draft_model():

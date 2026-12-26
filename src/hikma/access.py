@@ -64,6 +64,7 @@ OPERATOR_ACTIONS = {
     "tool-run",
     "tool-resume",
     "tool-cancel",
+    "tool-answer",
     "tool-forget",
     "tool-upload",
 }  # not "schedule-run": a scheduled item can be an admin's action (restart, updates), so running it now is one too

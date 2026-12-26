@@ -63,6 +63,7 @@ function ToolCard({ r, price }) {
       <span class="grow"></span>${r.progress != null && html`<span class="num big2">${Math.round(r.progress)}<small>%</small></span>`}</div>
     ${r.progress != null && html`<div class="track"><i style=${{ width: r.progress + "%" }}></i></div>`}
     <div class="steps-line"><span translate="no" dir="auto">${r.text || ""}</span><span>${leftText(r.left, r.usual) || ""}</span></div>
+    ${r.ask && html`<a class="asknote" href="#tools"><${I} n="message-circle" /><span>It waits for your answer:</span> <span translate="no" dir="auto">${r.ask}</span></a>`}
     <div class="chips">
       ${chip("clock", r.started ? `since ${clock(r.started)}` : null)}
       ${chip("zap", energy(r.wh, price), "Energy the chip has used since this started")}

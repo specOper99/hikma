@@ -71,6 +71,31 @@ function Field({ f, value, onChange, ui, max, follows }) {
       : html`<input class="inp" dir="auto" maxlength=${f.max} value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value)} />`}${hint}</label>`;
 }
 
+/* A question a running tool asks before it goes on: what it made so far, and the choices. An item can be marked
+   (for a choice that works on the marked ones), and its text changed where the tool allows it. */
+function Ask({ r, ui, reload, open }) {
+  const q = r.ask, [marks, setMarks] = useState({});
+  const marking = q.choices.some(c => c.marks), n = Object.keys(marks).length, busy = ui.busy.has("ask:" + r.id);
+  const mark = (it) => setMarks(m => { const o = { ...m }; if (it.id in o) delete o[it.id]; else o[it.id] = it.text; return o; });
+  const answer = (c) => ui.act("ask:" + r.id, "tool-answer", { id: r.id, ask: q.id, choice: c.id,
+    marks: c.marks ? Object.fromEntries(Object.entries(marks).map(([k, text]) => [k, q.items.find(it => it.id === k).edit ? { text } : {}])) : {} }).then(reload);
+  return html`<div class="ask">
+    <div class="ask-h"><${I} n="message-circle" /><b translate="no" dir="auto">${q.title}</b></div>
+    ${q.text && html`<p translate="no" dir="auto">${q.text}</p>`}
+    ${q.items.length > 0 && html`<div class="ask-items">${q.items.map(it => { const on = it.id in marks, f = it.file, pic = f && f.rel && !f.missing && ["image", "video"].includes(f.type);
+      return html`<div class=${"ask-it" + (on ? " on" : "")} key=${it.id}>
+        ${pic ? html`<button class="ask-pic" title="Look at it" aria-label=${"Look at " + it.label} onClick=${() => open(f)}><img loading="lazy" src=${"/api/thumb?f=" + encodeURIComponent(f.rel) + "&m=" + (f.mtime || 0)} alt="" /></button>`
+          : f && f.rel && !f.missing ? html`<button class="chip link" translate="no" onClick=${() => open(f)}><${I} n=${KIND_ICON[f.type] || "file-text"} />${f.name}</button>` : null}
+        <b translate="no" dir="auto">${it.label}</b>
+        ${on && it.edit ? html`<textarea class="inp ta" rows="3" dir="auto" maxlength="2000" aria-label=${"Text of " + it.label} value=${marks[it.id]} onInput=${e => { const v = e.currentTarget.value; setMarks(m => ({ ...m, [it.id]: v })); }}></textarea>`
+          : it.text && html`<small class="muted" translate="no" dir="auto">${it.text}</small>`}
+        ${marking && html`<button class="btn sm" aria-pressed=${String(on)} onClick=${() => mark(it)}><${I} n=${on ? "check" : "circle"} />${on ? "Marked" : "Mark"}</button>`}</div>`; })}</div>`}
+    ${marking && q.items.some(it => it.edit) && html`<small class="muted">Mark an item to change its text.</small>`}
+    <div class="ask-acts">${q.choices.map((c, i) => html`<button key=${c.id} class=${"btn" + (i === 0 ? " primary" : "")} disabled=${busy || (c.marks && !n)} title=${c.marks && !n ? "Mark at least one item first" : null} onClick=${() => answer(c)}><span translate="no">${c.label}</span>${c.marks && n > 0 ? html` <span class="num">(${n})</span>` : null}</button>`)}</div>
+    ${(q.until || q.otherwise) && html`<small class="muted">${q.until ? html`<span>${`Without an answer by ${clock(q.until)}:`}</span> ` : html`<span>Without an answer:</span> `}<span translate="no" dir="auto">${q.otherwise || "the tool decides"}</span></small>`}
+  </div>`;
+}
+
 function Run({ r, ui, reload, onLog }) {
   const [icon, tone] = STATE[r.status] || STATE.running, live = r.status === "running", waits = r.status === "queued";
   const said = Object.entries(r.shown || {}).map(([k, v]) => v === true ? k : String(v)).join(" · ");
@@ -88,7 +113,8 @@ function Run({ r, ui, reload, onLog }) {
       ${!live && !waits && r.status !== "cancelling" && html`<button class="btn sm icon ghost" title="Remove from this list (its files stay)" aria-label="Remove from this list" onClick=${() => act("tool-forget")}><${I} n="x" /></button>`}</div>
     ${live && r.progress != null && html`<div class="track"><i style=${{ width: r.progress + "%" }}></i></div>`}
     ${said && html`<small class="muted runsaid" translate="no" dir="auto">${said}</small>`}
-    <small class=${r.status === "failed" ? "bad-t" : "muted"}>${live ? html`<span translate="no">${r.text || ""}</span>${r.text ? " · " : ""}${`Running for ${dur(now() - r.started)}`}`
+    ${live && r.ask && html`<${Ask} key=${r.ask.id} r=${r} ui=${ui} reload=${reload} open=${open} />`}
+    <small class=${r.status === "failed" ? "bad-t" : "muted"}>${live ? html`<span translate="no">${r.text || ""}</span>${r.text ? " · " : ""}${r.ask ? "Waits for your answer" : `Running for ${dur(now() - r.started)}`}`
       : r.status === "done" ? `Finished in ${dur(r.ended - r.started)}`
       : r.status === "failed" ? html`Failed: <span translate="no">${r.detail}</span>`
       : r.status === "interrupted" ? (r.can_resume ? "It was cut off. It can carry on from the work it kept." : "It was cut off.")

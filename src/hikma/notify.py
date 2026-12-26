@@ -22,6 +22,7 @@ NOTIFY_KINDS = {
     "job_failed": "A job failed",
     "alert": "Problems: a service failed, memory almost full, GPU hot, disk full",
     "newer": "The check for newer models found something new",
+    "ask": "A tool waits for your answer before it goes on",
 }
 
 
@@ -30,6 +31,7 @@ PUSH_STYLE = {
     "job_failed": ("4", "x"),
     "alert": ("4", "warning"),
     "newer": ("2", "sparkles"),
+    "ask": ("4", "raising_hand"),
     "test": ("3", "bell"),
 }
 

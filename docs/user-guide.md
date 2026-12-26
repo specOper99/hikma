@@ -64,6 +64,11 @@ the queue in the evening and it works through the night, one run after another. 
 one you filled in, working on what it made: idea to film, then sharpen, then dub. Under the tool's name the page
 says what its past runs took.
 
+A tool can also **ask before it goes on**, for example a film that shows its pictures before it makes the slow clips.
+The run then shows the question with what it made: look at each picture, **Mark** the ones to change (and change
+their words where the tool allows it), and press one of the buttons. The phone gets an alert when a tool waits, and
+the question says what the tool does if nobody answers in time.
+
 **Compare.** In the Gallery, press *Select*, tick two pictures or two videos, then *Compare*: one lies over the
 other with a slider between them, or they stand side by side. Two videos play in step. Useful for a sharpened video
 next to its original, or an edit next to the picture it started from.

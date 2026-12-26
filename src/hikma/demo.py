@@ -1469,9 +1469,12 @@ class World:
         """One run of a tool as the Tools page shows it; its progress follows the clock."""
         tool = next(t for t in TOOLS if t["name"] == r["tool"])
         gone = self.now() - r["start"]
-        state = r.get("state") or ("queued" if gone < 0 else "done" if gone >= r["secs"] else "running")
+        state = r.get("state") or ("queued" if gone < 0 else "done" if gone >= r["secs"] and not r.get("approve") else "running")
         pct = None if state == "queued" else 100 if state == "done" else r.get("at", int(min(97, 100 * gone / r["secs"])))
         steps = TOOL_STEPS[r["tool"]]
+        ask, redoing = None, r.get("redo_until", 0) > self.now()
+        if r.get("approve") and state == "running" and (pct >= 30 or redoing):  # the pictures are made: it waits before the clips
+            pct, ask = 30, None if redoing else self.tool_ask(r)
         files = [g for g in self.gallery(60)["items"] if g["rel"] in r.get("results", [])] if state == "done" else []
         return {
             "id": r["id"],
@@ -1484,6 +1487,8 @@ class World:
             "by": "dashboard (phone)",
             "progress": pct,
             "text": "" if state == "queued" else "Done" if state == "done" else steps[min(len(steps) - 1, pct * len(steps) // 100)],
+            **({"ask": ask} if ask else {"text": "Making the marked pictures again"} if redoing else {}),
+            **({"answered": r["answered"]} if r.get("answered") else {}),
             **{k: r[k] for k in ("after", "at") if r.get(k)},
             "shown": r["shown"],
             "detail": {"interrupted": "it was cut off", "cancelled": "you stopped it"}.get(state, ""),
@@ -1502,6 +1507,54 @@ class World:
             "can_resume": state in ("interrupted", "cancelled"),
         }
 
+    STILLS = (  # the pictures a film asks about, with the words they were made from
+        ("lighthouse_00001_.png", "A lighthouse at dusk, waves breaking on the rocks below"),
+        ("tea_house_00003_.png", "The keeper pours tea by a small window, a storm lamp beside him"),
+        ("desert_road_00004_.png", "A bottle with a rolled letter lies on wet sand at low tide"),
+    )
+
+    def tool_ask(self, r: dict) -> dict:
+        """The question a film asks once its pictures are made, as the Tools page gets it."""
+        since = r.setdefault("asked", self.now())
+        files = {g["rel"]: g for g in self.gallery(60)["items"]}
+        items = []
+        for i, (rel, text) in enumerate(self.STILLS, 1):
+            g = files[rel]
+            f = {"path": f"{HOME}/Pictures/AI/{rel}", "name": rel, "type": g["type"], "rel": rel, "size": g["size"], "mtime": g["mtime"]}
+            items.append({"id": str(i), "label": f"Scene {i}", "text": r.get("texts", {}).get(str(i), text), "edit": True, "file": f})
+        return {
+            "id": f"stills-{r.get('round', 1)}",
+            "title": "Are these pictures right for the film?",
+            "text": "Each clip takes about six minutes. A picture made again now costs seconds.",
+            "items": items,
+            "choices": [
+                {"id": "go", "label": "Make the clips", "marks": False},
+                {"id": "redo", "label": "Make the marked pictures again", "marks": True},
+            ],
+            "otherwise": "it goes on with these pictures",
+            "since": since,
+            "until": since + 3600,
+        }
+
+    def tool_answer(self, b: dict) -> str:
+        r = next((r for r in self.tool_runs if r["id"] == b.get("id")), None)
+        q = self.tool_run(r).get("ask") if r else None
+        choice = next((c for c in q["choices"] if c["id"] == b.get("choice")), None) if q and q["id"] == b.get("ask") else None
+        if not choice:
+            raise ValueError("that question is no longer open")
+        marks = b.get("marks") if isinstance(b.get("marks"), dict) else {}
+        if choice["marks"]:
+            if not marks or not set(marks) <= {it["id"] for it in q["items"]}:
+                raise ValueError(f"mark at least one item for “{choice['label']}”")
+            texts = {k: str(v["text"])[:2000] for k, v in marks.items() if isinstance(v, dict) and str(v.get("text") or "").strip()}
+            r.update(round=r.get("round", 1) + 1, redo_until=self.now() + 3, texts={**r.get("texts", {}), **texts})
+            r.pop("asked", None)
+        else:
+            r.update(approve=False, start=self.now() - r["secs"] * 0.3)
+        r["answered"] = {"ask": q["id"], "title": q["title"], "choice": choice["label"], "t": self.now()}
+        self.say("action", f"{self.tool_run(r)['label']}: “{choice['label']}” was answered to “{q['title']}”")
+        return f"Answered: {choice['label']}"
+
     def tools(self) -> dict:
         runs = [self.tool_run(r) for r in self.tool_runs]
         tools = [
@@ -1513,7 +1566,11 @@ class World:
         runs = self.tools()["runs"]
         gpu = {t["name"]: t["gpu"] for t in TOOLS}
         running = [
-            {**{k: r[k] for k in ("id", "tool", "label", "icon", "progress", "text", "started", "by")}, "gpu": gpu[r["tool"]]}
+            {
+                **{k: r[k] for k in ("id", "tool", "label", "icon", "progress", "text", "started", "by")},
+                "gpu": gpu[r["tool"]],
+                **({"ask": r["ask"]["title"]} if r.get("ask") else {}),
+            }
             for r in runs
             if r["status"] == "running"
         ]
@@ -1830,6 +1887,8 @@ class World:
                     shown[into] = "the result of the step before"
                 rid = f"run{len(self.tool_runs) + 1}{int(self.now()) % 1000}"
                 run = {"id": rid, "tool": t["name"], "start": start, "secs": 20, "shown": shown, "results": ["video/paper_boat_00002_.mp4"]}
+                if t["name"] == "film" and values.get("approve") is True:
+                    run["approve"] = True  # it stops after its pictures and asks
                 if before:
                     run["after"] = before
                 self.tool_runs.insert(0, run)
@@ -1839,6 +1898,8 @@ class World:
                 return f"{tool['label']} waits in the queue"
             self.say("job", f"{tool['label']} started")
             return f"{tool['label']} started"
+        if name == "tool-answer":
+            return self.tool_answer(b)
         if name in ("tool-cancel", "tool-resume", "tool-forget"):
             r = next((r for r in self.tool_runs if r["id"] == b.get("id")), None)
             if name == "tool-forget":
@@ -1884,6 +1945,7 @@ TOOLS = [  # what an owner might list in the settings: scripts that chain severa
             _f("scenes", "number", "Scenes", min=2, max=12, whole=True, default=5),
             _f("shape", "choice", "Shape", options=["wide", "tall", "square"], default="wide"),
             _f("linked", "check", "Scenes flow into each other"),
+            _f("approve", "check", "Let me approve the pictures first", hint="The film waits for your answer before the slow clips."),
         ],
     },
     {
