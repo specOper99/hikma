@@ -6,6 +6,7 @@ from . import (
     beside,
     blackbox,
     booking,
+    chatkeys,
     comfy,
     doctor,
     health,
@@ -62,10 +63,29 @@ ACTIONS.update(
         **preview.ACTIONS,
         **newer.ACTIONS,
         **beside.ACTIONS,
+        **chatkeys.ACTIONS,
     }
 )
 GET_ROUTES = {"/api/planner": lambda p: llm.planner(), "/api/gpu": lambda p: booking.view(status.cached_status())}
-for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools, ledger, now, preview, newer, beside):
+for _m in (
+    admin,
+    ops,
+    health,
+    studio,
+    access,
+    webhooks,
+    doctor,
+    release,
+    blackbox,
+    library,
+    tools,
+    ledger,
+    now,
+    preview,
+    newer,
+    beside,
+    chatkeys,
+):
     GET_ROUTES.update(_m.GET)
 
 
@@ -180,6 +200,14 @@ API_HELP = {
     "GET /api/tokens": "people, roles and API tokens (without the tokens themselves)",
     "POST /api/token-create": {"name": "home assistant", "role": "viewer | operator | admin"},
     "POST /api/token-revoke": {"id": "<token id>"},
+    "GET /api/chat-keys?days=30": "admin: the keys of the chat API (never the keys themselves), what each used today and in "
+    "these days, and the address they open",
+    "POST /api/chat-key-create": {"name": "phone app", "daily": "optional: tokens a day, 0 or absent for no limit"},
+    "POST /api/chat-key-set": {"id": "<key id>", "on": "optional: false switches the key off", "daily": "optional: tokens a day"},
+    "POST /api/chat-key-remove": {"id": "<key id>"},
+    "GET|POST /v1/...": "the chat API behind a key (Authorization: Bearer hkc_…): /v1/models, /v1/chat/completions, "
+    "/v1/completions, /v1/embeddings, /v1/responses, /v1/messages are passed on to the chat server; a model that is "
+    "not loaded is refused",
     "GET /api/backups": "saved settings backups; download one with /api/backup?name=<name>",
     "POST /api/backup-now": {},
     "GET /api/processes": "processes by CPU and memory, with totals",

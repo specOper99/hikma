@@ -14,6 +14,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   in turn and then puts back the one that was loaded. It is refused while the GPU is booked by someone else, a
   ComfyUI job runs, a chat request is being answered, or a model would not fit in memory. Prompts and answers stay
   in the data folder; the activity log gets the models' names and the count only.
+- **Keys for the chat API** (System → *Chat API keys*, `hikma chat-key new <name> [--daily <tokens>]`,
+  `GET /api/chat-keys`). One key for each person or app: `/v1/...` on the dashboard's port takes
+  `Authorization: Bearer hkc_…` and passes the request on to the chat server, answers streamed as they come. Each
+  key has its own count of requests and tokens (also per range on the Stats page), can have a daily limit of tokens
+  and can be switched off and on. A key is shown once and kept only as a hash; it reaches the chat paths and a
+  loaded model only, so it cannot load or change a model or open anything else on the dashboard. The chat server's
+  own port is as it was: turn its Tailscale share off when every device should need a key.
 - **More in the 3D viewer.** Splat files (SPZ, versions 2 and 3) are drawn in the page as the clouds of soft points
   they are, sorted again only when the view turns. A printable part (STL) says whether it is a closed solid, with its
   volume, or how many edges are open or shared by too many faces. *Measure* gives the distance between two points

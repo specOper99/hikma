@@ -26,6 +26,9 @@ Conventions:
   validated and logged the same way (`events.log_event`).
 - **Every request has a role.** `server.identity()` decides who is asking, `access.py` decides what they may do. A new
   action needs admin unless it is added to `access.OPERATOR_ACTIONS`; a new route that shows secrets goes in `GET_ROLES`.
+- **`/v1` is a separate door.** `chatkeys.door()` answers it before roles are looked at: a chat key is judged by
+  itself, gives no role, and its request goes to the configured chat server and nowhere else. Dashboard tokens do
+  not open it.
 - **Optional services may be missing.** Check `config.SERVICES` before using one (`tests/test_minimal_setup.py`).
 - **Errors meant for people** are `util.HikmaError("plain sentence")`. The server turns them into
   `{"ok": false, "error": ...}`; anything else is a bug.

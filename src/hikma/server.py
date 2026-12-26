@@ -14,6 +14,7 @@ from . import (
     admin,
     blackbox,
     booking,
+    chatkeys,
     events,
     health,
     llm,
@@ -83,7 +84,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         if self.command == "POST":
-            sys.stderr.write("{} {}\n".format(self.headers.get("Tailscale-User-Login", "local"), fmt % args))
+            who = getattr(self, "chat_key", None)  # a request through the /v1 door: the key's name, never the key
+            sys.stderr.write("{} {}\n".format(f"key '{who}'" if who else self.headers.get("Tailscale-User-Login", "local"), fmt % args))
 
     def headers_common(self):
         self.send_header("Cache-Control", "no-store")
@@ -114,11 +116,25 @@ class Handler(BaseHTTPRequestHandler):
             return f"{client} ({device})"
         return f"dashboard ({device}{', ' + who if who and who not in ('this machine', device) else ''})"
 
+    def known_host(self) -> bool:
+        """Is the request addressed to this machine by a name of its own? (Blocks DNS rebinding.)"""
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost", tailscale.tailscale_info().get("dns"))
+
+    def chat_door(self, method: str) -> bool:
+        """/v1/… is the chat API behind a key: judged by that key alone, whoever asks and from wherever."""
+        if not self.path.startswith("/v1/"):
+            return False
+        if not self.known_host():
+            self.send(403, {"error": {"message": "forbidden", "type": "forbidden", "code": "forbidden"}})
+        else:
+            chatkeys.door(self, method)
+        return True
+
     def identity(self):
         """Who is asking and their role, or None to refuse. Blocks DNS rebinding first (Host allowlist).
         See access.py for the roles and how they are assigned."""
-        host = (self.headers.get("Host") or "").split(":")[0]
-        if host not in ("127.0.0.1", "localhost", tailscale.tailscale_info().get("dns")):
+        if not self.known_host():
             return None
         auth = self.headers.get("Authorization")
         if auth:
@@ -226,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.chat_door("GET"):
+            return
         if not self.allowed():
             if TAILSCALE and not tailscale.tailscale_info().get("dns"):
                 return self.send(503, {"error": "Tailscale is still starting; reload in a few seconds"})
@@ -299,6 +317,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": str(e)})
 
     def do_POST(self):
+        if self.chat_door("POST"):
+            return
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         # Browsers send cookies and Tailscale identity on their own, so a browser request must prove it comes from

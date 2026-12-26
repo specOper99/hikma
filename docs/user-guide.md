@@ -122,7 +122,8 @@ next to its original, or an edit next to the picture it started from.
 **Schedule.** Switch modes at night, check for updates, back up settings. By default an action is skipped while a job, a tool
 or chat is running.
 
-**System.** Updates, restart, clean-up, alert thresholds, who is connected, access roles and API tokens, and the setup
+**System.** Updates, restart, clean-up, alert thresholds, who is connected, access roles, API tokens, keys for the
+chat API (see [Automation](#keys-for-the-chat-api)), and the setup
 check.
 
 ## Watch
@@ -233,6 +234,31 @@ scrape_configs:
 ```
 
 The full list of routes is in [api.md](api.md). On the machine itself, `hikma help` lists the same actions as commands.
+
+### Keys for the chat API
+
+The chat server answers anybody who can reach its port. To give each person or app its own way in, make keys under
+System → *Chat API keys* (`hikma chat-key new "phone app" --daily 200000`). A key opens one address, on the
+dashboard's own port:
+
+```bash
+curl -H "Authorization: Bearer hkc_..." https://<machine>.<tailnet>.ts.net:8090/v1/chat/completions \
+  -d '{"messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+In an app, enter that address (ending in `/v1`) as the "base URL" and the key as the API key. What to know:
+
+- A key is shown **once**, when it is made. Hikma keeps only its hash, so a lost key is replaced, not looked up.
+- Each key has its own count of requests and tokens (System, and per range on Stats), may have a **daily limit**
+  of tokens, and can be **switched off** and on again. The limit is looked at before a request starts, so the last
+  request of a day can go past it; it counts again from midnight.
+- A key reaches the chat paths only (`/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`,
+  `/v1/responses`, `/v1/messages`) and only a model that is **loaded**. It cannot load, unload or change a model,
+  and it opens nothing else on the dashboard. With no model named, the loaded one answers.
+- Keys do not close the chat server's own port. Programs on the machine itself still reach it directly, and so does
+  everyone on your tailnet while the *chat* share is on (Overview → Sharing). Switch that share off when every
+  device should need a key; the dashboard's share is the one the keys use.
+- A web page on another site cannot use a key from the browser (no cross-origin headers are sent); apps and scripts can.
 
 **AI assistants.** `hikma mcp` offers the dashboard to an assistant as tools (Model Context Protocol): status, what
 is running, booking the GPU and waiting for it, models, tools, the activity log. See [mcp.md](mcp.md).

@@ -32,6 +32,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/release` | viewer | this version and the newest one on GitHub (checked at most once a day) |
 | `/api/webhooks` | admin | webhooks for alerts (addresses masked) |
 | `/api/tokens` | admin | people, roles and API tokens (without the tokens themselves) |
+| `/api/chat-keys?days=30` | admin | admin: the keys of the chat API (never the keys themselves), what each used today and in these days, and the address they open |
 | `/api/backups` | admin | saved settings backups; download one with /api/backup?name=<name> |
 | `/api/processes` | operator | processes by CPU and memory, with totals |
 | `/api/containers` | viewer | Docker containers with CPU and memory |
@@ -105,6 +106,9 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/webhook-delete` | admin | `{"id": "<webhook id>"}` |
 | `/api/token-create` | admin | `{"name": "home assistant", "role": "viewer \| operator \| admin"}` |
 | `/api/token-revoke` | admin | `{"id": "<token id>"}` |
+| `/api/chat-key-create` | admin | `{"name": "phone app", "daily": "optional: tokens a day, 0 or absent for no limit"}` |
+| `/api/chat-key-set` | admin | `{"id": "<key id>", "on": "optional: false switches the key off", "daily": "optional: tokens a day"}` |
+| `/api/chat-key-remove` | admin | `{"id": "<key id>"}` |
 | `/api/backup-now` | admin | none |
 | `/api/proc-signal` | admin | `{"pid": 1234, "name": "<comm>", "signal": "term \| kill"}` |
 | `/api/container` | admin | `{"name": "<container>", "action": "start \| stop \| restart"}` |

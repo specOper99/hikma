@@ -3,6 +3,7 @@ import { tr } from "../i18n.js";
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, Panel, Seg, Stat, bar, useJSON } from "../components.js";
 import { Compare } from "./compare.js";
+import { KeyUsagePanel } from "./keys.js";
 import { Model3D } from "../viewer3d.js";
 import { usualText } from "./now.js";
 import { ago, api, cap, dur, GB, go, I, KIND_ICON, liveModel, loc, lsGet, lsSet, mname, modeConfirm, riskText, now, takeGoto } from "../lib.js";
@@ -429,7 +430,7 @@ export function Bars({ rows, k, fmt, label }) {
     <div class="ax"><span>${new Date(rows[0].day + "T12:00").toLocaleDateString(loc(), { month: "short", day: "numeric" })}</span><span>today</span></div></div>`;
 }
 
-export function StatsPage({ ui }) {
+export function StatsPage({ S, ui }) {
   const [days, setDays] = useState(30);
   const [D, reload] = useJSON("stats?days=" + days, [days], 60000);
   const [price, setPrice] = useState("");
@@ -460,6 +461,7 @@ export function StatsPage({ ui }) {
           ${D.models.map(m => html`<div class="tr" key=${m.model}><span class="nm"><b>${m.name}</b><small class="mono">${m.model} · ${fmtTok(m.in)} read</small></span>
             <span class="num">${m.req.toLocaleString(loc())}</span><span class="num">${fmtTok(m.out)}</span><span class="num">${m.tps ? m.tps + " tok/s" : "–"}</span></div>`)}</div>`
           : html`<div class="quiet mx">No chat requests in this range.</div>`}<//>
+      ${S?.me?.role === "admin" && html`<${KeyUsagePanel} days=${days} />`}
     </div><div class="col">
       <${Panel} id="st-kinds" span=${6} title="Images & videos" icon="film">
         ${D.kinds.length ? html`<div class="rows">${D.kinds.map(k => html`<div key=${k.kind}><${I} n=${KIND_ICON[k.kind] || "image"} /><div class="nm"><b>${cap(k.kind)}</b>

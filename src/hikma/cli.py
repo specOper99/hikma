@@ -42,6 +42,10 @@
   hikma side-by-side [<model> <model> [--blind]]
                                         the same prompts to two chat models, one after the other: the past runs with
                                         your picks, or start a run (uses the GPU; puts back the model that was loaded)
+  hikma chat-keys                       keys of the chat API: who has one, what each used, and the address they open
+  hikma chat-key new <name> [--daily <tokens>]   make a key (printed once; nobody can show it again)
+  hikma chat-key off|on|remove <name>   stop a key for a while, let it work again, or take it away
+  hikma chat-key limit <name> <tokens>  tokens a day for a key (0: no limit)
   hikma download <owner/name> <file>... [--comfy <folder>] [--as <id>] [--ctx N]
                                         download (verified) into the chat models, or a ComfyUI folder;
                                         --as adds it to the chat server's list under that name
@@ -78,6 +82,7 @@ from . import (
     beside,
     blackbox,
     booking,
+    chatkeys,
     comfy,
     doctor,
     events,
@@ -258,7 +263,7 @@ def gpu_command(args: list[str], src: str) -> int:
     return 0
 
 
-def dash_post(action, body):
+def dash_post(action, body, whole=False):
     """Long jobs run inside the dashboard service, so they outlive this command."""
     body = {**body, **ALLOW}
     req = urllib.request.Request(
@@ -275,7 +280,7 @@ def dash_post(action, body):
         raise HikmaError(f"the dashboard service is not reachable ({e}); start it with: systemctl --user start {DASH_UNIT}") from None
     if not d.get("ok"):
         raise HikmaError(d.get("error", "failed"))
-    return d["message"]
+    return d if whole else d["message"]
 
 
 def main(argv):
@@ -428,6 +433,29 @@ def main(argv):
                 raise HikmaError("usage: hikma side-by-side [<model> <model> [--blind]]")
             else:
                 print("\n".join(beside.report()))
+        elif cmd == "chat-keys":
+            print("\n".join(chatkeys.report()))
+        elif cmd == "chat-key":
+            usage = HikmaError("usage: hikma chat-key new <name> [--daily <tokens>] | off|on|remove <name> | limit <name> <tokens>")
+            if len(args) < 2:
+                raise usage
+            daily = take_flag(args, "--daily")
+            what, name = args[0], args[1]
+            if what == "new":
+                made = dash_post("chat-key-create", {"name": name, "daily": daily or 0}, whole=True)
+                print(f"{made['message']}\n\n  {made['key']}\n\nAddress for apps: {chatkeys.view()['address']['local']}")
+            else:
+                key = next((k for k in chatkeys.view()["keys"] if k["name"] == name), None)
+                if not key:
+                    raise HikmaError(f"no key is called '{name}'; see: hikma chat-keys")
+                if what in ("off", "on"):
+                    print(dash_post("chat-key-set", {"id": key["id"], "on": what == "on"}))
+                elif what == "limit" and len(args) == 3:
+                    print(dash_post("chat-key-set", {"id": key["id"], "daily": args[2]}))
+                elif what == "remove":
+                    print(dash_post("chat-key-remove", {"id": key["id"]}))
+                else:
+                    raise usage
         elif cmd == "hf-files":
             for g in admin.hf_files(args[0])["groups"]:
                 print(

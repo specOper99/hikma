@@ -5,6 +5,7 @@ import { GB, I, ago, api, fmtN, liveModel, mname, now, riskText } from "../lib.j
 import { Services } from "../overview.js";
 import { NewerPanel } from "./newer.js";
 import { BesidePanel } from "./beside.js";
+import { ChatKeysPanel } from "./keys.js";
 import { AlertRulesPanel, SessionsPanel } from "./ops.js";
 import { PlannerPanel, SetupPanel, VersionRow } from "./setup.js";
 
@@ -384,7 +385,7 @@ export function SystemPage({ S, ui }) {
             <div class="end"><button class="btn sm" disabled=${ui.busy.has("clean:" + k) || (root && !sys.helper)} onClick=${() => clean(k, "Clean up " + t.toLowerCase(), txt)}>Clean</button></div></div>`)}
         </div><//>
     </div></div>
-    <div class="duo"><div class="col"><${SessionsPanel} /><${AccessPanel} S=${S} ui=${ui} /></div><div class="col"><${AlertRulesPanel} ui=${ui} /><${SetupPanel} /></div></div>
+    <div class="duo"><div class="col"><${SessionsPanel} /><${AccessPanel} S=${S} ui=${ui} /><${ChatKeysPanel} S=${S} ui=${ui} /></div><div class="col"><${AlertRulesPanel} ui=${ui} /><${SetupPanel} /></div></div>
     <${Services} S=${S} ui=${ui} span=${12} />
     ${typed && html`<${TypeConfirm} c=${typed} onDone=${typed.res} />`}
   </div>`;

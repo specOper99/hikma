@@ -321,6 +321,33 @@ async function pressTheButtons() {
   await sbs("side-by-side-prompts", { prompts: [] });
   await sbs("side-by-side-pick", { id: made[1].id, row: 2, pick: "" });
 
+  /* keys for the chat API: make one (shown once), limit it, switch it off, remove it; its use shows on Stats */
+  const keys = `document.querySelector("#p-s-chatkeys")`, typeIn = (el, text) => evaluate(`(() => { const el = ${el};
+    Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await evaluate(`location.hash = "#system"`);
+  await until(`${keys}?.querySelectorAll(".keyrow").length === 3 && ${keys}.innerText.includes("/v1")`, "the chat API keys with the address they open");
+  await typeIn(`${keys}.querySelector(".tokenform input")`, "kitchen tablet");
+  await typeIn(`${keys}.querySelectorAll(".tokenform input")[1]`, "30000");
+  await click("Make key", keys);
+  await until(`${keys}.querySelector(".tokenbox code")?.innerText.startsWith("hkc_") && ${keys}.querySelectorAll(".keyrow").length === 4`, "the new key, shown once");
+  await click("Done", keys);
+  const row = `[...${keys}.querySelectorAll(".keyrow")].pop()`;
+  await until(`!${keys}.querySelector(".tokenbox") && ${row}.innerText.includes("0 of 30k tokens today")`, "the new key's row with its limit");
+  if ((await evaluate(`${keys}.innerText`)).includes("hkc_")) fail(where, "a chat key is still on the page after Done");
+  await click("Limit", row);
+  await typeIn(`${row}.querySelector(".keylimit input")`, "");
+  await click("Save", row);
+  await until(`${row}.innerText.includes("no limit") && !${row}.querySelector(".keylimit")`, "a key with its limit taken off");
+  await evaluate(`${row}.querySelector(".switch, [role=switch], input[type=checkbox]").click()`);
+  await until(`${row}.innerText.includes("switched off")`, "a key switched off");
+  await evaluate(`location.hash = "#stats"`);
+  await until(`document.querySelector("#p-st-keys")?.querySelectorAll(".tr").length === 5 && document.querySelector("#p-st-keys").innerText.includes("kitchen tablet")`, "each key's use on the Stats page");
+  await evaluate(`location.hash = "#system"`);
+  await until(`${keys}?.querySelectorAll(".keyrow").length === 4`, "the keys again");
+  await click("Remove", row);
+  await click("Remove", `document.querySelector("dialog[open]")`);
+  await until(`${keys}.querySelectorAll(".keyrow").length === 3`, "the key removed");
+
   await evaluate(`location.hash = "#overview"`);
   await until(`!!document.querySelector("main .panel")`, "the Overview page");
   if (!await click("Video")) fail(where, "no Video mode button");

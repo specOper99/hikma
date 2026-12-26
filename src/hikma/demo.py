@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import gzip
+import hashlib
 import html
 import json
 import math
@@ -23,7 +24,7 @@ import time
 import urllib.parse
 from http.server import ThreadingHTTPServer
 
-from . import __version__
+from . import __version__, chatkeys
 from .server import MANIFEST, STATIC, Handler
 
 GIB = 2**30
@@ -114,6 +115,11 @@ class World:
         self.newer_checked = self.t0 - 2 * 86400
         self.held: list[dict] = []  # Create requests waiting for their time
         self.beside_prompts: list[str] = []  # the visitor's own Side by side prompts
+        self.chat_keys: list[dict] = [
+            self.chat_key("phone app", 40, 200_000, on=True, hours=0.4, share=0.46),
+            self.chat_key("code editor", 9, 0, on=True, hours=3, share=0.38),
+            self.chat_key("family tablet", 21, 50_000, on=False, hours=70, share=0.16),
+        ]
         self.beside_runs: list[dict] = [self.beside_run("cedar", "atlas", self.t0 - 86400, picks=["b", "same", None])]
         self.claim: dict | None = None  # the booking of the GPU
         self.preview_on = False
@@ -1433,6 +1439,7 @@ class World:
             "/api/library": self.library,
             "/api/model-updates": self.model_updates,
             "/api/side-by-side": self.side_by_side,
+            "/api/chat-keys": lambda: self.chat_keys_view(max(1, min(100, int(p.get("days") or 30)))),
             "/api/held": lambda: [{k: h[k] for k in ("id", "title", "due", "added", "count")} for h in self.held],
             "/api/tools": self.tools,
             "/api/gpu": self.gpu,
@@ -1699,7 +1706,47 @@ class World:
 
     # ---------- POST ----------
 
-    def post(self, name: str, b: dict) -> str:
+    def chat_key(self, name: str, days_old: float, daily: int, on: bool, hours: float | None, share: float) -> dict:
+        return {
+            "id": hashlib.sha256(name.encode()).hexdigest()[:8],
+            "name": name,
+            "created": self.t0 - 86400 * days_old,
+            "last_used": None if hours is None else self.t0 - 3600 * hours,
+            "on": on,
+            "daily": daily,
+            "share": share,
+        }
+
+    def chat_keys_view(self, days: int) -> dict:
+        """The keys of the chat API with what each used: a fixed share of the invented chat use."""
+        rows = self.stats(min(90, days))["days"]
+        total = {k: sum(r[k] for r in rows) for k in ("requests", "tokens_in", "tokens_out")}
+        today = rows[-1] if rows else {"requests": 0, "tokens_in": 0, "tokens_out": 0}
+        keys = []
+        for k in self.chat_keys:
+            s, live = k["share"] * 0.6, k["on"] and k["share"]
+            keys.append(
+                {
+                    **{f: k[f] for f in ("id", "name", "created", "last_used", "on", "daily")},
+                    "today": {
+                        "requests": int(today["requests"] * s) if live else 0,
+                        "tokens": int((today["tokens_in"] + today["tokens_out"]) * s) if live else 0,
+                    },
+                    "used": {
+                        "requests": int(total["requests"] * s),
+                        "in": int(total["tokens_in"] * s),
+                        "out": int(total["tokens_out"] * s),
+                    },
+                }
+            )
+        return {
+            "keys": keys,
+            "days": days,
+            "address": {"local": "http://127.0.0.1:8090/v1", "tailscale": f"https://{HOST}:8090/v1"},
+            "routes": [f"{m} {path}" for m, paths in chatkeys.ROUTES.items() for path in paths],
+        }
+
+    def post(self, name: str, b: dict) -> str | dict:
         """Carry out an action on the invented machine. Most only say that the demo changes nothing."""
         if name == "mode":
             mode = self.chosen = b.get("mode")
@@ -1800,6 +1847,24 @@ class World:
             return "Looking for newer models. The list on the Models page fills in when it is done."
         if name == "model-picture":
             return "Kept"
+        if name == "chat-key-create":
+            title = str(b.get("name", "")).strip()[:60]
+            if not title or any(k["name"] == title for k in self.chat_keys):
+                raise ValueError("give the key a name that no other key has")
+            self.chat_keys.append(self.chat_key(title, 0, max(0, int(b.get("daily") or 0)), on=True, hours=None, share=0))
+            return {"message": f"Key '{title}' made. Copy it now: it is shown only once.", "key": "hkc_demo-" + "0" * 34}
+        if name in ("chat-key-set", "chat-key-remove"):
+            key = next((k for k in self.chat_keys if k["id"] == b.get("id")), None)
+            if not key:
+                raise ValueError("no such key")
+            if name == "chat-key-remove":
+                self.chat_keys.remove(key)
+                return f"Key '{key['name']}' removed"
+            if "on" in b:
+                key["on"] = bool(b["on"])
+            if "daily" in b:
+                key["daily"] = max(0, int(b["daily"] or 0))
+            return f"Key '{key['name']}' changed"
         if name == "side-by-side":
             one, two = str(b.get("a", "")), str(b.get("b", ""))
             if not self.model(one) or not self.model(two) or one == two:
@@ -2209,7 +2274,8 @@ class DemoHandler(Handler):
         if name == "chat-stream":
             return self.stream()
         try:
-            return self.send(200, {"ok": True, "message": self.world.post(name, body if isinstance(body, dict) else {})})
+            said = self.world.post(name, body if isinstance(body, dict) else {})
+            return self.send(200, {"ok": True, **said} if isinstance(said, dict) else {"ok": True, "message": said})
         except (ValueError, TypeError) as e:
             return self.send(400, {"ok": False, "error": str(e)})
 

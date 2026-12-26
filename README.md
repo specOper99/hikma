@@ -125,6 +125,8 @@ Hikma controls a machine, so it is careful about who can reach it:
 - It listens on **127.0.0.1 only**. Remote access goes through `tailscale serve`, which adds the visitor's
   identity; Hikma then accepts the machine owner, and people the owner has listed with a **role** (viewer, operator
   or admin). No passwords to leak. Scripts use **API tokens** with a role, stored only as hashes and revocable.
+  Apps that only chat get a **chat API key** instead: it reaches the loaded model through `/v1`, with its own count
+  and daily limit, and nothing else.
 - Requests must name an allowed host (blocks DNS rebinding). Actions are POST-only, need a custom header and
   a same-origin request (blocks cross-site request forgery). Nothing changes state on GET.
 - The dashboard runs as your user. Root-only steps go through `hikma-root`, a short script with an allowlist

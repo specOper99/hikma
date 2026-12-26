@@ -909,6 +909,13 @@ main a { overflow-wrap: anywhere; }  /* long addresses (Tailscale names) wrap on
 .rolechip { font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: .05em; padding: 2px 6px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); vertical-align: middle; margin-inline-start: 6px; }
 .tokenbox { display: grid; gap: 8px; padding: 12px; border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--line2)); border-radius: var(--r); background: var(--accent-soft); }
 .tokenbox .copyline code { user-select: all; }
+/* keys for the chat API */
+.keyaddr { display: grid; gap: 6px; padding-block-end: 4px; }
+.keyrow { flex-wrap: wrap; }
+.keyrow .nm { min-width: 180px; }
+.keyrow .nm small { white-space: normal; }
+.keylimit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 1 0 100%; padding-inline-start: 20px; }
+.keylimit .num-in, .tokenform .num-in { width: 130px; }
 .tokenform { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .tokenform .field:first-child { flex: 1; min-width: 160px; }
 
