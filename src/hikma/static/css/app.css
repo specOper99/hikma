@@ -1028,3 +1028,43 @@ dialog.compare:not([open]) { display: none; }
 .cmp-side figcaption { padding: 6px 10px; color: #fff; font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 700px) { .cmp-side { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 .jobcard .shot { width: 100%; max-height: 320px; object-fit: contain; border-radius: var(--r-sm); background: #000; }
+
+/* Models page: newer models */
+.rows.newer > * { align-items: flex-start; }
+.rows.newer .nm { display: grid; gap: 4px; min-width: 0; }
+.rows.newer .nm b > span:first-child { overflow-wrap: anywhere; }
+.rows.newer .grp { min-height: 0; padding-block: 6px; background: var(--inset); font-size: 12.5px; color: var(--muted); }
+.rows.newer .say { color: var(--ink); opacity: .9; }
+.rows.newer .end { padding-top: 2px; }
+.newer-foot { display: grid; gap: 8px; padding: 12px var(--pad) var(--pad); border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.newer-foot p { margin: 0; line-height: 1.9; } .newer-foot p .btn { margin-inline-start: 6px; vertical-align: middle; }
+.newer-foot .lib { margin: 0; }
+.newer-foot .field.wide { display: grid; gap: 4px; max-width: 520px; }
+.pnote.warn-t { color: var(--warn); }
+#p-m-newer .side-sub { margin-top: 14px; padding-bottom: 6px; }
+#p-m-newer .side-sub + .pnote { margin-top: 0; }
+
+/* ---- 3D model viewer ---- */
+.m3d { position: relative; place-self: stretch; min-height: 240px; display: grid; background: #1b1c1e; color: #e9e7e2; }
+.m3d.light { background: #e6e4e0; color: #26272b; }
+.m3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: 0; }
+.m3d canvas:active { cursor: grabbing; }
+.m3d canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.m3d-wait { place-self: center; display: grid; justify-items: center; gap: 8px; text-align: center; padding: 24px; max-width: 420px; }
+.m3d-wait p { margin: 0; }
+.m3d-bar { width: 220px; height: 4px; border-radius: 2px; background: rgb(128 128 128 / .35); overflow: hidden; }
+.m3d-bar i { display: block; height: 100%; background: var(--accent); }
+.m3d-bar2 { position: absolute; inset-inline: 0; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 22px 12px 10px; font-size: 12px; background: linear-gradient(transparent, rgb(0 0 0 / .5)); pointer-events: none; }
+.m3d.light .m3d-bar2 { background: linear-gradient(transparent, rgb(255 255 255 / .7)); }
+.m3d-bar2 > * { pointer-events: auto; }
+.m3d-hint { opacity: .72; flex: 1; min-width: 0; }
+.m3d-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
+.m3d-note { position: absolute; top: 8px; inset-inline-start: 12px; margin: 0; font-size: 12px; opacity: .8; }
+.m3d .btn { background: rgb(255 255 255 / .1); border-color: rgb(255 255 255 / .24); color: inherit; backdrop-filter: blur(6px); }
+.m3d .btn:hover { background: rgb(255 255 255 / .2); }
+.m3d.light .btn { background: rgb(0 0 0 / .06); border-color: rgb(0 0 0 / .22); }
+.m3d.light .btn:hover { background: rgb(0 0 0 / .12); }
+.m3d .btn[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #fff; }
+.stage.s3d { max-height: none; place-items: stretch; }
+.media:not(.viewer) .stage.s3d { height: min(72vh, 720px); }
+@media (max-width: 700px) { .m3d-hint { display: none; } .media:not(.viewer) .stage.s3d { height: 62vh; } }

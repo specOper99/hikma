@@ -11,9 +11,12 @@ queues an invented job that takes half a minute, and Chat answers with a canned 
 
 from __future__ import annotations
 
+import functools
 import html
 import json
 import math
+import re
+import struct
 import threading
 import time
 import urllib.parse
@@ -105,6 +108,9 @@ class World:
         self.jobs: list[dict] = []  # queued by Create: {id, tpl, start, secs}
         self.extra_events: list[dict] = []
         self.notes: dict[str, str] = {}
+        self.newer_hidden: list[str] = []  # findings the visitor took off the Newer models list
+        self.newer_words: list[str] = []
+        self.newer_checked = self.t0 - 2 * 86400
         self.held: list[dict] = []  # Create requests waiting for their time
         self.claim: dict | None = None  # the booking of the GPU
         self.preview_on = False
@@ -289,6 +295,16 @@ class World:
                     "mtime": int(self.t0 - i * 2700),
                 }
             )
+        for i, rel in enumerate(MODELS_3D):
+            out.append(
+                {
+                    "path": f"{HOME}/Pictures/AI/{rel}",
+                    "name": rel,
+                    "type": "3d",
+                    "size": len(model_file(rel)),
+                    "mtime": int(self.t0 - 1500 - i * 5400),
+                }
+            )
         return out
 
     def comfy(self) -> dict:
@@ -463,11 +479,12 @@ class World:
             "alerts": [],
             "notify": {
                 "enabled": self.notify_on,
-                "kinds": {"job_done": True, "job_failed": True, "alert": True},
+                "kinds": {"job_done": True, "job_failed": True, "alert": True, "newer": True},
                 "kind_labels": {
                     "job_done": "A video or image job finished",
                     "job_failed": "A job failed",
                     "alert": "A problem (service down, memory, heat, disk)",
+                    "newer": "The check for newer models found something new",
                 },
                 "min_job_seconds": 60,
                 "server": f"https://{HOST}:2586",
@@ -639,6 +656,93 @@ class World:
             )
         return out
 
+    def model_updates(self) -> dict:
+        """The Newer models list: invented models that came out after the invented ones this machine has."""
+        day = lambda ago: time.strftime("%Y-%m-%d", time.localtime(self.t0 - ago * 86400))
+        findings = [
+            {
+                "key": "changed:example/Qalam-OCR-4B-GGUF:1f0c9a7e2b44",
+                "kind": "changed",
+                "repo": "example/Qalam-OCR-4B-GGUF",
+                "names": ["Qalam-OCR-4B"],
+                "files": ["Qalam-OCR-4B-GGUF/Qalam-OCR-4B-Q8_0.gguf"],
+                "updated": day(3),
+                "chat": True,
+            },
+            {
+                "key": "newer:cedar-lab/Cedar-2-27B-Instruct",
+                "kind": "newer",
+                "repo": "cedar-lab/Cedar-2-27B-Instruct",
+                "have": "cedar-lab/Cedar-27B-Instruct",
+                "names": ["Cedar-27B-Instruct"],
+                "released": day(6),
+                "downloads": 48200,
+                "likes": 310,
+                "gated": False,
+                "license": "apache-2.0",
+                "chat": True,
+                "builds": [{"repo": "example/Cedar-2-27B-Instruct-GGUF", "downloads": 21900}],
+                "wanted": [],
+            },
+            {
+                "key": "look:juniper-ai/Juniper-40B-A4B-GGUF",
+                "kind": "look",
+                "repo": "juniper-ai/Juniper-40B-A4B-GGUF",
+                "purpose": "text-generation",
+                "released": day(11),
+                "downloads": 312000,
+                "likes": 940,
+                "gated": False,
+                "license": "apache-2.0",
+                "based_on": "juniper-ai/Juniper-40B-A4B",
+                "chat": True,
+                "file": "Juniper-40B-A4B-Q8_0.gguf",
+                "size": 43_100_000_000,
+                "fit": "fits",
+                "card": {
+                    "summary": "A general chat model that also reads pictures. Its page reports 71.2 on its coding test against 66.0 for Atlas-35B-A3B.",
+                    "verdict": "better",
+                    "by": "Atlas-35B-A3B",
+                },
+            },
+            {
+                "key": "look:inkwell/Inkwell-2",
+                "kind": "look",
+                "repo": "inkwell/Inkwell-2",
+                "purpose": "text-to-image",
+                "released": day(20),
+                "downloads": 87400,
+                "likes": 1210,
+                "gated": True,
+                "license": "other",
+                "based_on": None,
+                "chat": False,
+            },
+        ]
+        return {
+            "checked": self.newer_checked,
+            "running": False,
+            "findings": [f for f in findings if f["key"] not in self.newer_hidden],
+            "hidden": [{"key": k, "name": k.split(":")[1]} for k in self.newer_hidden],
+            "left_out": {"build": 14, "older": 6, "smaller": 9, "too big": 2},
+            "notes": [],
+            "new": ["newer:cedar-lab/Cedar-2-27B-Instruct", "look:juniper-ai/Juniper-40B-A4B-GGUF"],
+            "files": {
+                "total": 14,
+                "known": 12,
+                "unknown": [
+                    {
+                        "path": "/models/comfy/vae/sketchbook_vae.safetensors",
+                        "label": "vae/sketchbook_vae.safetensors",
+                        "size": 335_000_000,
+                    },
+                    {"path": "/models/comfy/loras/paper_grain.safetensors", "label": "loras/paper_grain.safetensors", "size": 172_000_000},
+                ],
+            },
+            "words": self.newer_words,
+            "days": 90,
+        }
+
     def library(self) -> dict:
         notes = [
             "everyday questions, sees pictures",
@@ -735,8 +839,8 @@ class World:
 
     def gallery(self, limit: int) -> dict:
         items = []
-        for i, o in enumerate(self.outputs()[:limit]):
-            video = o["type"] == "video"
+        for i, o in enumerate(self.outputs()):
+            video, solid = o["type"] == "video", o["type"] == "3d"
             t = TEMPLATES[2 if video else i % 2]
             items.append(
                 {
@@ -744,24 +848,24 @@ class World:
                     "mtime": o["mtime"],
                     "size": o["size"],
                     "type": o["type"],
-                    "w": 864 if video else 1024,
-                    "h": 480 if video else 1024,
+                    "w": None if solid else 864 if video else 1024,
+                    "h": None if solid else 480 if video else 1024,
                     "duration": 5.0 if video else None,
-                    "has_workflow": True,
-                    "prompt": t[4],
-                    "models": t[3],
+                    "has_workflow": not solid,
+                    "prompt": None if solid else t[4],
+                    "models": [] if solid else t[3],
                     "loras": [],
-                    "seed": 1000 + i,
-                    "steps": 8,
-                    "wf_kind": t[2],
+                    "seed": None if solid else 1000 + i,
+                    "steps": None if solid else 8,
+                    "wf_kind": "3d" if solid else t[2],
                 }
             )
-        n = len(self.outputs())
+        items.sort(key=lambda g: -g["mtime"])
         return {
-            "items": items,
-            "count": n,
-            "bytes": sum(o["size"] for o in self.outputs()),
-            "counts": {"image": n - 3, "video": 3, "3d": 0, "audio": 0},
+            "items": items[:limit],
+            "count": len(items),
+            "bytes": sum(g["size"] for g in items),
+            "counts": {k: sum(1 for g in items if g["type"] == k) for k in ("image", "video", "3d", "audio")},
         }
 
     def checks(self) -> dict:
@@ -1134,7 +1238,7 @@ class World:
                 "roles": ["viewer", "operator", "admin"],
                 "tokens": [],
             },
-            "/api/webhooks": {"items": [], "formats": ["json", "discord", "slack"], "kinds": ["job_done", "job_failed", "alert"]},
+            "/api/webhooks": {"items": [], "formats": ["json", "discord", "slack"], "kinds": ["job_done", "job_failed", "alert", "newer"]},
             "/api/logs": {"name": p.get("name"), "text": "demo log line 1\ndemo log line 2\ndemo log line 3\n"},
             "/api/container-logs": {"text": "demo container log\n"},
             "/api/help": {"demo": "This is the demo. The real server lists every route here."},
@@ -1216,6 +1320,7 @@ class World:
                     "model": {"label": "Chat model", "keys": {"action": ["load", "unload"], "model": "model"}},
                     "service": {"label": "Service", "keys": {"action": ["start", "stop", "restart"], "name": "service"}},
                     "backup-now": {"label": "Save a backup", "keys": {}},
+                    "model-updates-check": {"label": "Look for newer models", "keys": {"pages": ["skip", "read"]}},
                 },
                 "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
             },
@@ -1256,6 +1361,7 @@ class World:
             "/api/fit": self.fit,
             "/api/tasks": self.tasks,
             "/api/library": self.library,
+            "/api/model-updates": self.model_updates,
             "/api/held": lambda: [{k: h[k] for k in ("id", "title", "due", "added", "count")} for h in self.held],
             "/api/tools": self.tools,
             "/api/gpu": self.gpu,
@@ -1561,6 +1667,20 @@ class World:
                 raise ValueError("that job is no longer waiting")
             self.held = [h for h in self.held if h["id"] != b.get("id")]
             return "Cancelled"
+        if name == "model-updates-check":
+            self.newer_checked = self.now()
+            return "Looking for newer models. The list on the Models page fills in when it is done."
+        if name == "model-picture":
+            return "Kept"
+        if name == "model-updates-hide":
+            key = str(b.get("key", ""))
+            self.newer_hidden = [k for k in self.newer_hidden if k != key] + ([key] if b.get("on", True) else [])
+            return "Hidden" if b.get("on", True) else "Shown again"
+        if name == "model-updates-set":
+            self.newer_words = [w for w in re.split(r"[,\s]+", str(b.get("words", ""))) if w][:8]
+            return "Saved"
+        if name == "model-origin":
+            return "Saved"
         if name == "model-note":
             if not self.model(b.get("id")):
                 raise ValueError("no such model")
@@ -1740,6 +1860,101 @@ Loading the chat model Atlas again.
 The film is 38 seconds long: ~/Pictures/AI/films/20260101-lighthouse/20260101-lighthouse.mp4"""
 
 
+MODELS_3D = ("3d/vase_00001_.glb", "parts/bracket/bracket.stl")
+
+
+@functools.cache
+def model_file(name: str) -> bytes:
+    """A small 3D model for the Gallery's viewer: a glazed vase (GLB, coloured at each corner) or a shelf bracket (STL)."""
+    return _bracket_stl() if name.endswith(".stl") else _vase_glb()
+
+
+def _vase_glb() -> bytes:
+    rings, around = 56, 72
+    pos, col, idx = [], [], []
+    for r in range(rings + 1):
+        t = r / rings  # foot to lip
+        radius = 0.14 + 0.28 * math.exp(-(((t - 0.36) / 0.24) ** 2)) + 0.07 * (max(0.0, t - 0.82) / 0.18) ** 1.5  # belly, neck, flared lip
+        band = 0.5 + 0.5 * math.sin(t * 34)  # a faint ripple in the glaze
+        shade = [0.02 + 0.1 * t, 0.2 + 0.25 * t, 0.26 + 0.2 * t] if t < 0.86 else [0.55, 0.42, 0.24]
+        for a in range(around):
+            ang = 2 * math.pi * a / around
+            pos += [radius * math.cos(ang), t * 1.25, radius * math.sin(ang)]
+            col += [c * (0.9 + 0.1 * band) for c in shade]
+    for r in range(rings):
+        for a in range(around):
+            p, q = r * around + a, r * around + (a + 1) % around
+            idx += [p, p + around, q, q, p + around, q + around]
+    foot = len(pos) // 3  # the closed foot, so it does not look hollow from below
+    pos += [0.0, 0.0, 0.0]
+    col += [0.02, 0.2, 0.26]
+    for a in range(around):
+        idx += [foot, a, (a + 1) % around]
+    count = len(pos) // 3
+    blob = struct.pack(f"<{len(pos)}f", *pos) + struct.pack(f"<{len(col)}f", *col) + struct.pack(f"<{len(idx)}H", *idx)
+    lo, hi = ([min(pos[k::3]) for k in range(3)], [max(pos[k::3]) for k in range(3)])
+    doc = {
+        "asset": {"version": "2.0", "generator": "Hikma demo"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0, "name": "vase", "translation": [0, -0.6, 0]}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "COLOR_0": 1}, "indices": 2, "material": 0}]}],
+        "materials": [
+            {"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.6}, "doubleSided": True}
+        ],
+        "buffers": [{"byteLength": len(blob)}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": count * 12, "target": 34962},
+            {"buffer": 0, "byteOffset": count * 12, "byteLength": count * 12, "target": 34962},
+            {"buffer": 0, "byteOffset": count * 24, "byteLength": len(idx) * 2, "target": 34963},
+        ],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": count, "type": "VEC3", "min": lo, "max": hi},
+            {"bufferView": 1, "componentType": 5126, "count": count, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5123, "count": len(idx), "type": "SCALAR"},
+        ],
+    }
+    text = json.dumps(doc, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    blob += b"\0" * (-len(blob) % 4)
+    return (
+        struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(blob))
+        + struct.pack("<I4s", len(text), b"JSON")
+        + text
+        + struct.pack("<I4s", len(blob), b"BIN\0")
+        + blob
+    )
+
+
+def _bracket_stl() -> bytes:
+    """An L-shaped shelf bracket, 60 x 40 x 50 mm and 5 mm thick, with a rib in its corner."""
+
+    def box(x0, y0, z0, x1, y1, z1):
+        v = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+        quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        return [(v[a], v[b], v[c]) for a, b, c, d in quads for a, b, c in ((a, b, c), (a, c, d))]
+
+    def rib(x0, x1):  # a triangle between the two plates, with thickness
+        a, b = [(x, 5, 5) for x in (x0, x1)], [(x, 32, 5) for x in (x0, x1)]
+        c = [(x, 5, 40) for x in (x0, x1)]
+        return [
+            (a[0], b[0], c[0]),
+            (a[1], c[1], b[1]),
+            (b[0], b[1], c[1]),
+            (b[0], c[1], c[0]),
+            (a[0], a[1], b[1]),
+            (a[0], b[1], b[0]),
+            (a[0], c[0], c[1]),
+            (a[0], c[1], a[1]),
+        ]
+
+    tris = box(0, 0, 0, 60, 40, 5) + box(0, 0, 5, 60, 5, 50) + rib(27.5, 32.5)
+    out = b"Hikma demo: a shelf bracket".ljust(80, b" ") + struct.pack("<I", len(tris))
+    for t in tris:
+        out += struct.pack("<12fH", 0, 0, 0, *t[0], *t[1], *t[2], 0)  # the viewer works the facing of each triangle out itself
+    return out
+
+
 def picture(name: str, small: bool) -> bytes:
     """A placeholder for an output file: two colours picked from its name, and the name."""
     n = sum(name.encode())
@@ -1787,6 +2002,8 @@ class DemoHandler(Handler):
             return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
         if path.startswith("/static/"):
             return self.send_static(path.removeprefix("/static/"))
+        if path == "/api/output" and params.get("f") in MODELS_3D:
+            return self.send(200, model_file(params["f"]), "model/stl" if params["f"].endswith(".stl") else "model/gltf-binary")
         if path in ("/api/thumb", "/api/output"):
             return self.send(200, picture(params.get("f", "demo"), path == "/api/thumb"), "image/svg+xml")
         try:

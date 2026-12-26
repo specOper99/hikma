@@ -21,7 +21,7 @@ from .config import DATA
 from .util import HikmaError
 
 FORMATS = ("json", "discord", "slack")
-KINDS = ("job_done", "job_failed", "alert")
+KINDS = ("job_done", "job_failed", "alert", "newer")
 _lock = threading.Lock()
 _last: dict[str, dict] = {}  # id -> last delivery result, for the dashboard
 

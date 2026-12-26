@@ -1,6 +1,7 @@
 /* Hikma dashboard · components.js */
 import { html, useState, useEffect, useRef, useCallback } from "./preact.js";
 import { GB, I, ago, api } from "./lib.js";
+import { Model3D } from "./viewer3d.js";
 
 /* ---------------- small components ---------------- */
 export function Toggle({ checked, disabled, onChange, label }) {
@@ -58,8 +59,8 @@ export function Media({ o, onClose }) {
     <div class="dh"><b>${o.name}</b><span class="mono muted" style="font-size:12px">${GB(o.size)} · ${ago(o.mtime)}</span>
       <a class="btn sm" href=${src} target="_blank" rel="noopener"><${I} n=${o.type === "3d" ? "download" : "maximize-2"} />${o.type === "3d" ? "Download" : "Full size"}</a>
       <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
-    <div class="stage">${o.type === "image" ? html`<img src=${src} alt=${o.name} />` : o.type === "video" ? html`<video src=${src} controls autoplay playsinline></video>`
-      : html`<div style="color:#fff;padding:48px;text-align:center">3D model (.glb). Download it to open in Blender or a 3D viewer.</div>`}</div>
+    <div class=${"stage" + (o.type === "3d" ? " s3d" : "")}>${o.type === "image" ? html`<img src=${src} alt=${o.name} />` : o.type === "video" ? html`<video src=${src} controls autoplay playsinline></video>`
+      : html`<${Model3D} src=${src} name=${o.name} size=${o.size} />`}</div>
   <//>`;
 }
 export function Confirm({ c, onDone }) {

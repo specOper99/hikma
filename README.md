@@ -32,6 +32,10 @@ hikma demo                    # http://127.0.0.1:8099 with made-up data; nothing
 
 ![The Tools page: a program of your own with its form, here one that turns an idea into a short film](docs/screenshots/tools.png)
 
+| | |
+|---|---|
+| ![A 3D model from the Gallery in the viewer: it can be turned, zoomed and moved](docs/screenshots/model-3d.png) | ![Newer models on the Models page: what was replaced or released since you got yours, and what is worth a look](docs/screenshots/newer-models.png) |
+
 The pictures are taken from the demo: the machine, the models and the jobs in them are made up.
 
 ## What it does
@@ -41,10 +45,10 @@ The pictures are taken from the demo: the machine, the models and the jobs in th
 | **Overview** | GPU memory by owner, live readings, one-click modes (Chat, Video, All on, All off), and what chat and ComfyUI are doing right now, side by side. |
 | **Chat** | Talk to the loaded model from the dashboard, with saved conversations and pictures for models that can see; put a second model's answer beside the first; run repeatable speed tests. |
 | **Create** | Make images and videos from your own ComfyUI workflows: edit the prompt, size, steps or seed, upload a start image, queue several at once or hold a job until a calmer hour. Templates come from the workflow ComfyUI saves inside every result. Hikma learns how much memory each workflow needs and **warns before a job that will not fit** next to the loaded chat model. |
-| **Gallery** | Everything ComfyUI made, with the prompt, model and seed of each file; "make more like this"; compare two with a slider; delete to the Trash. |
+| **Gallery** | Everything ComfyUI made, with the prompt, model and seed of each file; "make more like this"; compare two with a slider; **3D models open in a viewer** you can turn and zoom; delete to the Trash. |
 | **Tools** | **Your own programs** with a form: a script that chains several models, a converter, a backup. Start one from your phone, send it a file, follow its progress, open what it made. It keeps running when the dashboard restarts and carries on by itself after a power cut. Queue runs for the night, or chain tools so that each works on what the one before made. See [docs/tools.md](docs/tools.md). |
 | **Now** | **Everything that is running, in one place**: chat requests, the ComfyUI job, tools and downloads, with memory, energy so far and when each should end, a line that says **why it is slow** when it is, and a record of what every finished job took. **Book the GPU** so that nothing else is started on it while you work; tools, scheduled actions and AI assistants respect the booking. Looking costs the work nothing. |
-| **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. Each model has **settings**: context length, a thinking limit, a LoRA, and your own chat template when the built-in one fails. **Which model for what** keeps your note for each model next to how much it is used. A **memory planner** shows what each model needs at every context length, with room kept free for video. |
+| **Models** | Search Hugging Face, see whether a model fits in memory, download with resume and checksum checks, add it to llama.cpp, remove models and unused files. **Newer models**: a check that lists what was replaced or released since you got yours, and what is worth a look, without downloading anything. Each model has **settings**: context length, a thinking limit, a LoRA, and your own chat template when the built-in one fails. **Which model for what** keeps your note for each model next to how much it is used. A **memory planner** shows what each model needs at every context length, with room kept free for video. |
 | **Health** | 30+ checks, from "does each service answer" to a **Strix Halo tuning checklist** (TTM limit, firmware VRAM, kernel, ROCm, MES firmware, GPU hangs, llama.cpp flags), plus per-service uptime history. |
 | **Stats** | Tokens per day and per model, images and videos made, chip energy and its cost. |
 | **Sudden stops** | A black box saves readings every 3 seconds. After a crash, Hikma says what most likely happened (a power cut, heat, memory, a hang) and shows the minutes before. After a power cut it loads the same chat model again and offers to re-run the jobs that were cut off. With a UPS it shuts down cleanly before the battery is empty. A **power-cut calendar** shows at which hours the power usually goes and how long it stays off, and warns before long work in a risky hour. |

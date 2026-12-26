@@ -39,6 +39,8 @@ jobs:
         run: node scripts/check-css.mjs
       - name: Check the translations
         run: node scripts/check-i18n.mjs
+      - name: The 3D file reader reads GLB and STL files
+        run: node scripts/check-model3d.mjs
 
   browser:
     runs-on: ubuntu-latest

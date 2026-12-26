@@ -12,6 +12,7 @@ from . import (
     library,
     llm,
     modes,
+    newer,
     notify,
     now,
     ops,
@@ -58,10 +59,11 @@ ACTIONS.update(
         **tools.ACTIONS,
         **booking.ACTIONS,
         **preview.ACTIONS,
+        **newer.ACTIONS,
     }
 )
 GET_ROUTES = {"/api/planner": lambda p: llm.planner(), "/api/gpu": lambda p: booking.view(status.cached_status())}
-for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools, ledger, now, preview):
+for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools, ledger, now, preview, newer):
     GET_ROUTES.update(_m.GET)
 
 
@@ -105,6 +107,16 @@ API_HELP = {
     "GET /api/inventory": "chat model presets, every model file and who uses it, ComfyUI model folders, disk space",
     "GET /api/library": "per chat model: your note, last use, requests, speed; and what could be tidied away",
     "POST /api/model-note": {"id": "<model id>", "note": "what this model is good for (empty removes it)"},
+    "GET /api/model-updates": "the last check for newer models: files replaced in their repository, newer versions from the "
+    "same publisher, versions with your 'also look for' words, a shortlist of other new models; and how many files have a known source",
+    "POST /api/model-updates-check": {
+        "cards": "optional true: have the loaded chat model read each new model's page (uses the GPU for a few minutes)",
+        "names": "optional true: also search Hugging Face for files with no known source; this sends their file names as search words",
+        "_": "runs in the background (GET /api/tasks); nothing is ever downloaded or removed by it",
+    },
+    "POST /api/model-updates-hide": {"key": "<a finding's key>", "on": True, "_": "take a finding off the list (on: false puts it back)"},
+    "POST /api/model-updates-set": {"words": ["<also look for versions whose name has this word>"], "days": 90},
+    "POST /api/model-origin": {"path": "<a model file>", "repo": "owner/name (empty forgets it)", "_": "say where a file came from"},
     "GET /api/hf/search?q=<text>&kind=gguf|all": "search Hugging Face",
     "GET /api/hf/files?repo=<owner/name>": "model files in a Hugging Face repository (split GGUFs grouped)",
     "GET /api/system": "versions, update state, background tasks, cleanup sizes",
@@ -193,7 +205,12 @@ API_HELP = {
     },
     "POST /api/speedtest": {"model": "qwen4"},
     "GET /api/gallery?type=all|image|video|3d&q=<text>&offset=0&limit=60": "output files with prompt, models, seed",
-    "GET /api/thumb?f=<file>": "small JPEG preview",
+    "GET /api/thumb?f=<file>": "small JPEG preview (of a 3D model: the picture its viewer kept, or one beside it with the same name)",
+    "POST /api/model-picture": {
+        "file": "3d/x.glb",
+        "picture": "data:image/jpeg;base64,…",
+        "_": "the 3D viewer keeps the picture it drew, for the Gallery card",
+    },
     "POST /api/output-delete": {"files": ["video/x.mp4"], "_": "moves to the trash"},
     "GET /api/templates": "image/video templates with their editable fields and the peak memory of past runs",
     "GET /api/create-fit?template=<id>": "whether a job from this template fits in memory now, from the peak of its past runs",

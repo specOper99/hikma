@@ -41,6 +41,8 @@ Any client that reads a list of MCP servers:
 | `models` | what each chat model needs and whether it fits now; notes, last use, speed | no |
 | `ledger` | finished jobs and tool runs with time, peak memory and energy | no |
 | `events`, `checks` | the activity log; the health checks with their fixes | no |
+| `model_updates` | newer models than the ones installed: replaced files, newer versions, what is worth a look | no |
+| `model_updates_check` | start that check (reading the model pages uses the GPU: only when asked) | yes |
 | `tools`, `tool_log` | your tools with their forms and latest runs; what a run printed | no |
 | `tool_run`, `tool_cancel` | start a tool or add it to the queue; stop one | yes |
 | `mode`, `model` | switch chat/video/on/off; load or unload a chat model | yes |

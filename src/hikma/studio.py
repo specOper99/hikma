@@ -298,32 +298,41 @@ def gallery(p):
     }
 
 
+PICTURES = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _thumb_file(rel, p):
+    return DATA / "thumbs" / (hashlib.sha1(f"{rel}|{int(p.stat().st_mtime)}".encode()).hexdigest()[:20] + ".jpg")
+
+
 def thumb(h, rel):
     p = (OUTPUTS / rel).resolve()
     if not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file():
         return h.send(404, {"error": "not found"})
     kind = OUTPUT_TYPES.get(p.suffix.lower())
-    if kind not in ("image", "video"):
+    if kind not in ("image", "video", "3d"):
         return h.send(404, {"error": "no preview"})
-    tdir = DATA / "thumbs"
-    tdir.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha1(f"{rel}|{int(p.stat().st_mtime)}".encode()).hexdigest()[:20]
-    t = tdir / f"{key}.jpg"
+    t = _thumb_file(rel, p)
+    t.parent.mkdir(parents=True, exist_ok=True)
     if not t.exists():
+        src = p
+        if kind == "3d":
+            # the server draws no 3D: the picture is the one the viewer kept on the first look (model_picture), or one
+            # that the program which made the model left beside it under the same name (part.stl, part.png)
+            src = next((x for x in (p.with_suffix(e) for e in PICTURES) if x.is_file()), None)
+            if not src:
+                return h.send(404, {"error": "no preview"})
         dur = (media_info(rel).get("duration") or 0) if kind == "video" else 0
         # a third of the way in: first frames are often black or still fading in
         cmd = (
             ["ffmpeg", "-v", "error", "-y"]
             + (["-ss", f"{max(0.3, dur * 0.35):.2f}"] if kind == "video" else [])
-            + ["-i", str(p), "-frames:v", "1", "-vf", "scale='min(480,iw)':-2", "-q:v", "4", str(t)]
+            + ["-i", str(src), "-frames:v", "1", "-vf", "scale='min(480,iw)':-2", "-q:v", "4", str(t)]
         )
         rc, _out = run(cmd, timeout=40)
         if rc != 0 or not t.exists():
             return h.send(404, {"error": "no preview"})
-        # keep the folder small: newest 600 previews
-        olds = sorted(tdir.glob("*.jpg"), key=lambda x: x.stat().st_mtime)[:-600]
-        for o in olds:
-            o.unlink(missing_ok=True)
+        _thumbs_trim()
     data = t.read_bytes()
     h.send_response(200)
     h.send_header("Content-Type", "image/jpeg")
@@ -332,6 +341,60 @@ def thumb(h, rel):
     h.headers_common()
     h.end_headers()
     h.wfile.write(data)
+
+
+def _thumbs_trim():
+    """Keep the folder small: the newest 600 previews."""
+    for old in sorted((DATA / "thumbs").glob("*.jpg"), key=lambda x: x.stat().st_mtime)[:-600]:
+        old.unlink(missing_ok=True)
+
+
+def model_picture(body):
+    """Keep the picture that the 3D viewer drew of a model in someone's browser, for the model's Gallery card."""
+    rel = str(body.get("file") or "")
+    p = (OUTPUTS / rel).resolve()
+    if not rel or not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file() or OUTPUT_TYPES.get(p.suffix.lower()) != "3d":
+        raise HikmaError("that is not a 3D model in the Gallery")
+    head, _, data = str(body.get("picture") or "").partition(",")
+    try:
+        raw = base64.b64decode(data, validate=True) if head == "data:image/jpeg;base64" else b""
+    except ValueError:
+        raw = b""
+    if not raw.startswith(b"\xff\xd8\xff") or len(raw) > 280_000:
+        raise HikmaError("the picture must be a small JPEG")
+    t = _thumb_file(rel, p)
+    if t.exists():
+        return "This model already has its picture"
+    t.parent.mkdir(parents=True, exist_ok=True)
+    new = t.with_suffix(".new")
+    new.write_bytes(raw)
+    # ffmpeg draws it again, as a JPEG and nothing else: what is kept is a real picture of the usual size, whatever was sent
+    rc, _out = run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "mjpeg",
+            "-i",
+            str(new),
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale='min(480,iw)':-2",
+            "-q:v",
+            "4",
+            str(t),
+        ],
+        timeout=20,
+    )
+    new.unlink(missing_ok=True)
+    if rc != 0 or not t.exists():
+        t.unlink(missing_ok=True)
+        raise HikmaError("the picture could not be read")
+    _thumbs_trim()
+    return "Kept"
 
 
 def output_delete(body, source="hikma"):
@@ -978,6 +1041,7 @@ def energy_price(body, source="hikma"):
 ACTIONS = {
     "speedtest": lambda b, src: speedtest(b, src),
     "output-delete": lambda b, src: output_delete(b, src),
+    "model-picture": lambda b, src: model_picture(b),
     "template": lambda b, src: template_save(b, src),
     "create": lambda b, src: create(b, src),
     "create-later": lambda b, src: create_later(b, src),

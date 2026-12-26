@@ -187,6 +187,20 @@ TOOLS: dict[str, dict] = {
     ),
     "gpu_release": tool(t_release, "End this session's booking of the GPU.", {"over": OVER}, hints=CHANGES),
     "models": tool(t_models, "Chat models: what each needs in memory and whether it fits now, notes, last use and speed."),
+    "model_updates": tool(
+        lambda a: keep(call("model-updates"), "checked", "running", "findings", "left_out", "notes", "new", "words", "ok", "error"),
+        "The last check for newer models: files replaced in their repository, newer versions from the same publisher, versions the "
+        "owner asked to look for, and a shortlist of other new models. It suggests; downloading is the owner's decision.",
+    ),
+    "model_updates_check": tool(
+        lambda a: act("model-updates-check", keep(a, "cards", "names"), a),
+        "Start a check for newer models on Hugging Face (a minute or two, in the background; read the result with model_updates).",
+        {
+            "cards": {"type": "boolean", "description": "Have the loaded chat model read each new model's page. Uses the GPU: ask first."},
+            "names": {"type": "boolean", "description": "Also search for files with no known source. Sends their file names: ask first."},
+        },
+        hints=CHANGES,
+    ),
     "ledger": tool(
         lambda a: call(f"ledger?n={int(a.get('n', 20))}"),
         "Finished jobs and tool runs with the time, peak memory and energy of each: to estimate how long something takes.",

@@ -624,10 +624,14 @@ SCHED_ACTIONS = {
     "power": {"label": "Power profile", "keys": {"profile": ["performance", "balanced", "power-saver"]}},
     "updates-check": {"label": "Check for updates", "keys": {}},
     "updates-install": {"label": "Install updates", "keys": {}},
+    "model-updates-check": {"label": "Look for newer models", "keys": {"pages": ["skip", "read"]}},
     "cleanup": {"label": "Clean up", "keys": {"kind": ["docker", "journal", "comfy-temp", "staging"]}},
     "backup-now": {"label": "Back up Hikma's settings", "keys": {}},
     "reboot": {"label": "Restart the computer", "keys": {}},
 }
+
+
+QUIET_ACTIONS = ("updates-check", "cleanup", "backup-now", "model-updates-check")  # these take nothing a running job needs
 
 
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -663,6 +667,8 @@ def describe(item):
         return f"Power profile: {b.get('profile')}"
     if a == "cleanup":
         return f"Clean up: {b.get('kind')}"
+    if a == "model-updates-check":
+        return "Look for newer models" + (" and read their pages" if b.get("pages") == "read" else "")
     return SCHED_ACTIONS[a]["label"]
 
 
@@ -738,7 +744,7 @@ def _busy():
 
 def _run_item(it, manual=False):
     src = f"schedule ({it['title']})" if not manual else "dashboard (run now)"
-    why = _busy() if it.get("when_idle", True) and it["action"] not in ("updates-check", "cleanup", "backup-now") else None
+    why = _busy() if it.get("when_idle", True) and it["action"] not in QUIET_ACTIONS else None
     if why:
         res = {"t": time.time(), "ok": False, "text": f"skipped: {why}"}
         events.log_event("action", f"Scheduled action skipped ({why}): {it['title']}", "schedule")

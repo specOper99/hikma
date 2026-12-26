@@ -75,7 +75,7 @@ function Run({ r, ui, reload, onLog }) {
   const [icon, tone] = STATE[r.status] || STATE.running, live = r.status === "running", waits = r.status === "queued";
   const said = Object.entries(r.shown || {}).map(([k, v]) => v === true ? k : String(v)).join(" · ");
   const act = (name, confirm) => ui.act("tool:" + r.id, name, { id: r.id }, confirm).then(reload);
-  const open = (x) => ["image", "video"].includes(x.type) ? ui.setMedia({ path: x.rel, name: x.name, size: x.size || 0, mtime: x.mtime || now(), type: x.type }) : window.open("/api/output?f=" + encodeURIComponent(x.rel), "_blank", "noopener");
+  const open = (x) => ["image", "video", "3d"].includes(x.type) ? ui.setMedia({ path: x.rel, name: x.name, size: x.size || 0, mtime: x.mtime || now(), type: x.type }) : window.open("/api/output?f=" + encodeURIComponent(x.rel), "_blank", "noopener");
   return html`<div class=${"task " + r.status}>
     <div class="t1 wraps"><svg class=${"i " + tone} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + icon} /></svg>
       <b translate="no">${r.label}</b><span class="grow"></span>

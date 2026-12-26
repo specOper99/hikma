@@ -21,10 +21,17 @@ NOTIFY_KINDS = {
     "job_done": "A video or image job finished",
     "job_failed": "A job failed",
     "alert": "Problems: a service failed, memory almost full, GPU hot, disk full",
+    "newer": "The check for newer models found something new",
 }
 
 
-PUSH_STYLE = {"job_done": ("3", "white_check_mark"), "job_failed": ("4", "x"), "alert": ("4", "warning"), "test": ("3", "bell")}
+PUSH_STYLE = {
+    "job_done": ("3", "white_check_mark"),
+    "job_failed": ("4", "x"),
+    "alert": ("4", "warning"),
+    "newer": ("2", "sparkles"),
+    "test": ("3", "bell"),
+}
 
 
 def notify_config():
@@ -79,7 +86,7 @@ def maybe_push(kind, text, meta):
         if kind == "job_done" and meta.get("quiet"):
             return
         webhooks.send_all(kind, text)
-        if c.get("enabled") and c.get("kinds", {}).get(kind):
+        if c.get("enabled") and c.get("kinds", {}).get(kind, True):  # a kind added after the choices were saved is on
             threading.Thread(target=push, args=(text, kind), daemon=True).start()
     except Exception as e:  # alerts are best effort: never break the action that caused them
         print(f"alerts: {e}", flush=True)
@@ -91,7 +98,7 @@ def notify_status():
     port = SHARES.get("alerts", (2586,))[0]
     return {
         "enabled": c["enabled"],
-        "kinds": c["kinds"],
+        "kinds": {k: c["kinds"].get(k, True) for k in NOTIFY_KINDS},
         "kind_labels": NOTIFY_KINDS,
         "min_job_seconds": c["min_job_seconds"],
         "server": f"https://{host}:{port}",

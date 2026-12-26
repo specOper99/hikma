@@ -32,6 +32,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Live preview** of a job queued from Create, on the Now page. Off unless turned on, since it is the one feature
   here that costs a job time on each step.
 - **`hikma mcp`**: the dashboard as tools for AI assistants (Model Context Protocol). See [docs/mcp.md](docs/mcp.md).
+- **Newer models** on the Models page (`hikma model-updates`, `GET /api/model-updates`). A check asks Hugging Face
+  about the models you have and lists: files that were **replaced** in their repository since you downloaded them,
+  a **newer version** from the same publisher, **versions with your words** (set words such as `instruct` and it
+  looks for builds whose name has one), and a short **worth a look** list of recent, popular models for what the
+  machine already does. It leaves out builds of what you have, anything smaller or not newer, and what would not
+  fit in memory, and says how many of each. *Read their pages* has the loaded chat model read each new model's page
+  and say what it claims; it never loads a model for that. Hikma only lists: every download stays your own click,
+  and a finding you do not want is hidden with one. The check can run from the Schedule page and send an alert when
+  something new appears. Only public repository names go to Hugging Face; searching by your own file names is a
+  separate step that asks first.
+- **3D models open in the Gallery.** A GLB or STL file is drawn in the page: drag to turn, scroll or pinch to zoom,
+  right-drag to move, a light or dark backdrop. It is drawn by the browser of whoever looks at it, so a preview
+  takes nothing from the AI jobs. The first look leaves a picture for the model's Gallery card. Results of tools
+  and the Overview's latest results open the same way.
 
 ### Changed
 - **Video mode unloads the chat model only when it has to.** It keeps the model loaded when the largest video job

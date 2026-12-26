@@ -188,7 +188,7 @@ export function VideoSide({ S, ui }) {
   const c = S.comfy, cj = S.comfy_jobs, p = c.progress;
   const jobs = cj?.jobs || [], done = cj?.done || [];
   const run = jobs.find(j => j.state === "running"), queued = jobs.filter(j => j.state === "queued");
-  const open = (f) => { const o = (S.outputs || []).find(x => x.path === f) || { path: f, name: f.split("/").pop(), type: /\.(mp4|webm|mov)$/i.test(f) ? "video" : /\.glb$/i.test(f) ? "3d" : "image", size: 0, mtime: now() }; ui.setMedia(o); };
+  const open = (f) => { const o = (S.outputs || []).find(x => x.path === f) || { path: f, name: f.split("/").pop(), type: /\.(mp4|webm|mov)$/i.test(f) ? "video" : /\.(glb|stl)$/i.test(f) ? "3d" : "image", size: 0, mtime: now() }; ui.setMedia(o); };
   const stop = (j) => ui.act("comfy-cancel", "comfy-cancel", { id: j.id }, j.state === "running"
     ? { title: "Stop the running job?", text: "ComfyUI stops after the current step. The partial result is not saved.", yes: "Stop job", danger: true } : null);
   const kindIcon = { video: "film", image: "image", "3d": "box" };

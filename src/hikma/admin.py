@@ -446,10 +446,11 @@ def hf_search(q, kind="gguf", limit=24):
     ]
 
 
-def hf_files(repo):
+def hf_files(repo, get=None):
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]*/[\w.-]+", repo or "", re.ASCII):
         raise HikmaError("repository must look like owner/name")
-    tree = hf_get(f"{HF}/api/models/{repo}/tree/main?recursive=true", timeout=30)
+    url = f"{HF}/api/models/{repo}/tree/main?recursive=true"
+    tree = get(url) if get else hf_get(url, timeout=30)
     files = [
         {"path": f["path"], "size": f.get("size", 0), "sha256": (f.get("lfs") or {}).get("oid")}
         for f in tree
@@ -497,7 +498,7 @@ def file_role(name: str) -> str:
     low = Path(name).name.lower()
     if re.search(r"(^|[-_.])mmproj([-_.]|$)", low):
         return "vision"
-    return "draft" if re.match(r"^(mtp|dflash|draft)[-_]", low) else "model"
+    return "draft" if re.match(r"^(mtp|dflash|dspark|draft)[-_]", low) else "model"
 
 
 def preset_files(installed: list[str]) -> tuple[str | None, str | None, str | None]:
@@ -761,6 +762,10 @@ def _download_locked(t, repo, files, target, subdir, preset, job):
     except OSError:
         pass
     _inv["t"] = 0
+    from . import newer  # imported here: that module imports this one
+
+    with contextlib.suppress(Exception):  # where each file came from, for the check for newer models
+        newer.record_download(repo, files, [os.path.realpath(p) if target == "chat" else p for p in installed])
     msg = f"installed {len(installed)} file{'s' if len(installed) > 1 else ''}"
     if target == "chat" and preset:
         main, mm, dr = preset_files(installed)

@@ -119,6 +119,9 @@ def test_the_browser_demo_is_built_with_an_answer_for_every_route(tmp_path):
     assert "__BUILT__" not in sw and (out / "app.html").read_text() == (out / "static/index.html").read_text()
     for f in ("index.html", "boot.js", "icon.svg", "manifest.webmanifest", ".nojekyll", "static/js/app.js", "static/js/i18n/ar.js"):
         assert (out / f).exists(), f
+    for rel in demo.MODELS_3D:  # the 3D viewer needs real files, and the service worker looks for them here
+        assert (out / "files" / rel).read_bytes() == demo.model_file(rel)
+    assert 'HERE + "files/"' in sw
     # every variant the service worker looks for is one the builder writes
     for name in ("history", "uptime", "stats", "create-fit", "preset-template", "log-search", "media-info"):
         assert f'{name}: "' in sw or f'"{name}": "' in sw

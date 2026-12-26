@@ -165,6 +165,7 @@ class Handler(BaseHTTPRequestHandler):
             ".webm": "video/webm",
             ".mov": "video/quicktime",
             ".glb": "model/gltf-binary",
+            ".stl": "model/stl",
             ".wav": "audio/wav",
             ".mp3": "audio/mpeg",
             ".flac": "audio/flac",
@@ -193,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Cache-Control", "private, max-age=300")
         self.send_header("X-Content-Type-Options", "nosniff")
-        if path.suffix.lower() == ".glb":
+        if path.suffix.lower() in (".glb", ".stl"):
             self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
         self.end_headers()
         with open(path, "rb") as f:
@@ -332,7 +333,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "unknown action"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            cap = {"restore": 2_000_000, "comfy-upload": 36_000_000, "create": 400_000, "create-later": 400_000}.get(name, 10000)
+            cap = {
+                "restore": 2_000_000,
+                "comfy-upload": 36_000_000,
+                "create": 400_000,
+                "create-later": 400_000,
+                "model-picture": 400_000,
+            }.get(name, 10000)
             body = json.loads(self.rfile.read(min(n, cap)) or b"{}")
             if isinstance(body, dict) and body.get("force") and not access.allows(self.ident["role"], "admin"):
                 # "force" skips a memory check that keeps the computer from freezing

@@ -18,6 +18,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/fit` | viewer | for each chat model: estimated memory need and whether loading it now leaves enough free |
 | `/api/inventory` | viewer | chat model presets, every model file and who uses it, ComfyUI model folders, disk space |
 | `/api/library` | viewer | per chat model: your note, last use, requests, speed; and what could be tidied away |
+| `/api/model-updates` | viewer | the last check for newer models: files replaced in their repository, newer versions from the same publisher, versions with your 'also look for' words, a shortlist of other new models; and how many files have a known source |
 | `/api/hf/search?q=<text>&kind=gguf\|all` | admin | search Hugging Face |
 | `/api/hf/files?repo=<owner/name>` | admin | model files in a Hugging Face repository (split GGUFs grouped) |
 | `/api/system` | viewer | versions, update state, background tasks, cleanup sizes |
@@ -44,7 +45,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/checks` | viewer | run health checks (services answer, network, memory, disk, safety nets) |
 | `/api/backup` | admin | download settings, schedule, phone-alert settings and llama.ini as JSON |
 | `/api/gallery?type=all\|image\|video\|3d&q=<text>&offset=0&limit=60` | viewer | output files with prompt, models, seed |
-| `/api/thumb?f=<file>` | viewer | small JPEG preview |
+| `/api/thumb?f=<file>` | viewer | small JPEG preview (of a 3D model: the picture its viewer kept, or one beside it with the same name) |
 | `/api/templates` | viewer | image/video templates with their editable fields and the peak memory of past runs |
 | `/api/create-fit?template=<id>` | viewer | whether a job from this template fits in memory now, from the peak of its past runs |
 | `/api/held` | viewer | Create requests that wait for their time: id, title, when they are due |
@@ -79,6 +80,10 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/jobs-rerun` | operator | `{"ids": ["<optional: only these cut-off jobs>"], "_": "queue jobs a sudden stop cut off"}` |
 | `/api/jobs-dismiss` | operator | none |
 | `/api/model-note` | admin | `{"id": "<model id>", "note": "what this model is good for (empty removes it)"}` |
+| `/api/model-updates-check` | operator | `{"cards": "optional true: have the loaded chat model read each new model's page (uses the GPU for a few minutes)", "names": "optional true: also search Hugging Face for files with no known source; this sends their file names as search words", "_": "runs in the background (GET /api/tasks); nothing is ever downloaded or removed by it"}` |
+| `/api/model-updates-hide` | operator | `{"key": "<a finding's key>", "on": true, "_": "take a finding off the list (on: false puts it back)"}` |
+| `/api/model-updates-set` | admin | `{"words": ["<also look for versions whose name has this word>"], "days": 90}` |
+| `/api/model-origin` | admin | `{"path": "<a model file>", "repo": "owner/name (empty forgets it)", "_": "say where a file came from"}` |
 | `/api/download` | admin | `{"repo": "owner/name", "files": ["path/in/repo.gguf"], "target": "chat \| comfy:<folder>", "folder": "<subfolder for chat models>", "preset": {"id": "newmodel", "ctx": 65536}}` |
 | `/api/task-cancel` | operator | `{"id": "<task id>"}` |
 | `/api/task-clear` | admin | none |
@@ -105,6 +110,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/restore` | admin | `{"backup": "<contents of a backup file>", "parts": ["settings.json", "schedule.json"]}` |
 | `/api/chat-stream` | operator | `{"model": "qwen4", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 2048, "temperature": 0.7, "thinking": false, "_": "server-sent events, as the OpenAI API streams"}` |
 | `/api/speedtest` | operator | `{"model": "qwen4"}` |
+| `/api/model-picture` | operator | `{"file": "3d/x.glb", "picture": "data:image/jpeg;base64,…", "_": "the 3D viewer keeps the picture it drew, for the Gallery card"}` |
 | `/api/output-delete` | admin | `{"files": ["video/x.mp4"], "_": "moves to the trash"}` |
 | `/api/template` | operator | `{"file": "<output file>", "or job": "<ComfyUI job id>", "or id": "<template id> + name/favorite/delete"}` |
 | `/api/create` | operator | `{"template": "<id>", "texts": {"6.text": "a cat"}, "numbers": {"3.steps": 8}, "seeds": {"3.seed": "random"}, "images": {"10.image": "<uploaded name>"}, "count": 1, "force": "true queues a job even when its past peak memory would not fit now"}` |

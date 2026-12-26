@@ -29,6 +29,13 @@ already made: open a result in the Gallery and choose **Make more like this**. T
 start image and press **Make it**. Leave the seed empty for a new variation each time.
 
 **Gallery.** Everything ComfyUI saved, with its prompt, model and seed. Deleted files go to the server's Trash.
+A **3D model** (a GLB or STL file) opens in a viewer: drag to turn it, scroll or pinch to zoom, drag with the right
+button (or two fingers) to move it, double-click to put it back. *Turn* lets it spin by itself and *Light background*
+suits dark models. The arrow keys, + and - do the same from the keyboard. The model is drawn by your own device, so
+looking at one costs the server nothing but sending the file; a large model takes a moment over a slow connection.
+The first time a model is opened its picture is kept for its Gallery card. A printable part (STL) also shows its
+width, depth and height in the file's own units. Files packed with Draco or meshopt, and splat files, are not drawn:
+download those.
 
 **Chat.** *Saved chats* lists your conversations; they are kept in this browser only. With a model that can see,
 add a picture with the picture button, by pasting it or by dropping it on the message box. *Ask another model* under
@@ -71,6 +78,18 @@ next to its original, or an edit next to the picture it started from.
 - *Which model for what*: write a line about each model (what it is good for); Hikma adds when it was last used, its
   requests in the last 30 days and its speed. Below it, *Could be tidied away* lists models unused for a month, files
   that no model uses and leftover downloads.
+- *Newer models*: press **Check now** (or run `hikma model-updates check`) and Hikma asks Hugging Face about what
+  you have. It lists files **replaced since you downloaded them**, **newer versions from the same publisher**,
+  **versions with your words** and a short list that is **worth a look**. The button on a finding opens its files
+  under *Get models*; the crossed eye takes it off the list for good (*hidden by you* brings it back). What was left
+  out is counted below the list: builds of models you have, models that are smaller or not newer, and models too big
+  for this machine. Whether a model is *better* is a judgement Hikma does not make; tick **Read their pages** to have
+  the loaded chat model read each new model's page and say what the page claims (a few minutes of GPU; skipped when
+  no model is loaded or a job runs). Hikma knows where a file came from when it downloaded it, or from the activity
+  log; for the rest, *Search by file name* looks the names up on Hugging Face after asking, or an administrator types
+  the repository in. *Also look for versions whose name has one of these words* is for people who want, say, the
+  `instruct` build of everything. The check never downloads, removes or loads anything. To run it every week add
+  *Look for newer models* on the Schedule page; the alert *Newer models* (Setup, Alerts) tells your phone.
 - *Settings* (the sliders button on a model, or `hikma model-set`): its context length; a **thinking limit** for a
   model that spends its whole answer thinking; a **LoRA**, a small add-on file from the chat model folder that changes
   how the model answers; and **your own chat template**, for a model whose built-in template the chat server refuses.

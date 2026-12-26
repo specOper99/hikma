@@ -163,6 +163,7 @@ OUTPUT_TYPES = {
     ".webm": "video",
     ".mov": "video",
     ".glb": "3d",
+    ".stl": "3d",
     ".wav": "audio",
     ".mp3": "audio",
     ".flac": "audio",

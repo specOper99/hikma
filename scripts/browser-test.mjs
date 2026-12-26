@@ -33,7 +33,7 @@ if (!chromePath) { console.error("Chrome or Chromium was not found. Set CHROME t
 const profile = mkdtempSync(join(tmpdir(), "hikma-browser-"));
 const demo = site ? null : spawn(join(root, "bin/hikma"), ["demo", "--port", String(PORT)], { stdio: ["ignore", "ignore", "inherit"] });
 const chrome = spawn(chromePath, ["--headless=new", `--remote-debugging-port=${CDP}`, `--user-data-dir=${profile}`, "--hide-scrollbars", "--no-first-run",
-  "--disable-gpu", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
+  "--disable-gpu", "--enable-unsafe-swiftshader", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 
 let ws, id = 0;
 const waiting = new Map(), errors = [], failures = [];
@@ -227,6 +227,38 @@ async function pressTheButtons() {
   await click("Close", `document.querySelector("dialog[open]")`);
   await click("Done");
 
+  /* a 3D model opens in a viewer that draws it, and can be turned, lit from a light backdrop and put back */
+  const webgl = await evaluate(`(() => { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); })()`);
+  const pixels = () => evaluate(`(() => { const c = document.querySelector("dialog.viewer .m3d canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
+    c.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));  // asks for a draw; ours runs right after it, before the frame is shown
+    return new Promise(res => requestAnimationFrame(() => { const at = (x, y) => { const p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return [...p]; };
+      res({ corner: at(2, c.height - 3), middle: at(c.width >> 1, c.height >> 1) }); })); })()`);
+  for (const [file, says] of [["vase", "triangles"], ["bracket", "60 × 40 × 50"]]) {
+    await evaluate(`[...document.querySelectorAll("main .cards > *")].find(c => c.getAttribute("aria-label").includes("${file}")).click()`);
+    if (!webgl) {  // this Chrome has no WebGL at all: the viewer must say so in words
+      await until(`(document.querySelector("dialog.viewer .m3d-wait")?.innerText || "").includes("cannot draw 3D models")`, "the viewer saying that this browser cannot draw");
+    } else if (await until(`(document.querySelector("dialog.viewer .m3d-bar2")?.innerText || "").includes("${says}")`, `the 3D viewer showing the ${file} (${says})`)) {
+      const dark = await pixels();
+      if (String(dark.corner) === String(dark.middle)) fail(where, `the ${file} was not drawn: the middle of the viewer is as empty as its corner`);
+      if (dark.corner[0] > 60) fail(where, "the 3D viewer's backdrop is not dark to begin with");
+      await click("Light background", `document.querySelector("dialog.viewer")`);
+      await sleep(150);
+      if ((await pixels()).corner[0] < 200) fail(where, "the 3D viewer's backdrop did not turn light");
+      if (!await click("Reset view", `document.querySelector("dialog.viewer")`)) fail(where, "the 3D viewer has no Reset view button");
+    }
+    await click("Close", `document.querySelector("dialog.viewer")`);
+    await until(`!document.querySelector("dialog.viewer")`, "the 3D viewer closed");
+  }
+
+  /* newer models: a finding's files open under "Get models", and a finding can be hidden */
+  await evaluate(`location.hash = "#models"`);
+  await until(`document.querySelectorAll("#p-m-newer .chip.link").length > 2`, "the Newer models panel");
+  await evaluate(`[...document.querySelectorAll("#p-m-newer .chip.link")].find(b => b.innerText.includes("Cedar-2")).click()`);
+  await until(`(document.querySelector("#p-m-get .repo-h")?.innerText || "").includes("Cedar-2-27B-Instruct-GGUF")`, "a newer model's files under Get models");
+  await evaluate(`document.querySelector('#p-m-newer [aria-label^="Hide inkwell"]').click()`);
+  await until(`(document.querySelector("#p-m-newer .newer-foot")?.innerText || "").includes("1 hidden by you")`, "a hidden finding counted in the panel's last lines");
+  await fetch(base + "/api/model-updates-hide", { method: "POST", headers: { "X-Hikma": "1" }, body: JSON.stringify({ key: "look:inkwell/Inkwell-2", on: false }) });
+
   await evaluate(`location.hash = "#overview"`);
   await until(`!!document.querySelector("main .panel")`, "the Overview page");
   if (!await click("Video")) fail(where, "no Video mode button");
@@ -272,6 +304,8 @@ const SHOTS = [
   { name: "tools", hash: "tools", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], press: "Idea to film" },
   { name: "power-cuts", hash: "hardware", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], clip: ["p-h-crash", "p-h-power"] },
   { name: "phone", hash: "overview", prefs: { lang: "en", scheme: "dark" }, size: SIZES[1] },
+  { name: "model-3d", hash: "gallery", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], press: "vase_00001" },
+  { name: "newer-models", hash: "models", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], clip: ["p-m-newer"] },
 ];
 
 async function takeShots(dir) {
@@ -335,6 +369,12 @@ try {
     await until(`document.querySelector("main").innerText.includes("no model behind this answer")`, "the chat reply in the browser demo", 15000);
     if (!(await evaluate(`document.body.innerText`)).includes("demo in your browser")) fail("site", "the page does not say that it is the browser demo");
     for (const e of errors) fail("site chat", e);
+    /* the two 3D models are real files there, handed out by the service worker: the viewer draws one */
+    await evaluate(`location.hash = "#gallery"`);
+    await until(`document.querySelectorAll("main .cards > *").length > 2`, "the Gallery's cards in the browser demo");
+    await evaluate(`[...document.querySelectorAll("main .cards > *")].find(c => c.getAttribute("aria-label").includes("vase")).click()`);
+    await until(`!!document.querySelector("dialog.viewer .m3d-bar2") || (document.querySelector("dialog.viewer .m3d-wait")?.innerText || "").includes("cannot draw")`, "the 3D viewer in the browser demo");
+    for (const e of errors) fail("site 3D viewer", e);
   }
   if (shotsDir) await takeShots(shotsDir);
   if (failures.length) { console.error(`${failures.length} problem${failures.length > 1 ? "s" : ""}:`); for (const f of [...new Set(failures)]) console.error("  " + f); }

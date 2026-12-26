@@ -3,6 +3,7 @@ import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, Panel, Seg, useJSON } from "../components.js";
 import { GB, I, ago, api, fmtN, liveModel, mname, now, riskText } from "../lib.js";
 import { Services } from "../overview.js";
+import { NewerPanel } from "./newer.js";
 import { AlertRulesPanel, SessionsPanel } from "./ops.js";
 import { PlannerPanel, SetupPanel, VersionRow } from "./setup.js";
 
@@ -212,7 +213,7 @@ export function Files({ inv, ui, reload }) {
   <//>`;
 }
 
-export function GetModels({ S, inv, ui }) {
+export function GetModels({ S, inv, ui, want }) {
   const [q, setQ] = useState(""), [kind, setKind] = useState("gguf"), [res, setRes] = useState(null), [busy, setBusy] = useState(false);
   const [repo, setRepo] = useState(null), [pick, setPick] = useState(new Set()), [target, setTarget] = useState("chat");
   const [asId, setAsId] = useState(""), [ctx, setCtx] = useState("65536"), [err, setErr] = useState(null);
@@ -230,6 +231,8 @@ export function GetModels({ S, inv, ui }) {
       setAsId(id.split("/")[1].toLowerCase().replace(/-gguf$/, "").replace(/[^a-z0-9._-]+/g, "-").slice(0, 40));
     } catch (x) { setErr(x.message); } setBusy(false);
   };
+  /* another panel asked for a repository's files (Newer models): open it here and bring this panel into view */
+  useEffect(() => { if (want) { openRepo(want.repo); document.getElementById("p-m-get")?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, [want]);
   const chosen = repo ? repo.groups.filter(g => pick.has(g.key)) : [];
   const total = chosen.reduce((a, g) => a + g.size, 0);
   const hasMain = chosen.some(g => g.role === "model");
@@ -275,14 +278,15 @@ export function GetModels({ S, inv, ui }) {
 export function ModelsPage({ S, ui }) {
   const [inv, reload, err] = useJSON("inventory?fresh=1", [], 30000);
   const running = (S.tasks || []).filter(t => t.status === "running").length;
-  const prev = useRef(running);
+  const prev = useRef(running), [want, setWant] = useState(null);
   useEffect(() => { if (prev.current > running) reload(); prev.current = running; }, [running]);
   if (!inv) return html`<div class="pagemsg">${err ? "Could not load: " + err : "Loading…"}</div>`;
   return html`<div class="grid page">
     <div class="pagehead" data-span="12"><h1>Models</h1><p class="muted">Everything installed on this server, and new models from Hugging Face.</p></div>
     <${HelperNote} ok=${inv.helper} />
     <${ChatPresets} S=${S} inv=${inv} ui=${ui} reload=${reload} />
-    <${GetModels} S=${S} inv=${inv} ui=${ui} />
+    <${NewerPanel} S=${S} ui=${ui} onFiles=${(repo) => setWant({ repo })} />
+    <${GetModels} S=${S} inv=${inv} ui=${ui} want=${want} />
     <${Panel} id="m-tasks" span=${12} title="Downloads" icon="hourglass" acts=${(S.tasks || []).some(t => t.status !== "running") && html`<button class="btn sm ghost" onClick=${() => ui.act("task-clear", "task-clear", {})}>Clear finished</button>`}>
       <div class="padded"><${TaskList} tasks=${S.tasks} ui=${ui} kinds=${["download"]} /></div><//>
     <${LibraryPanel} S=${S} ui=${ui} />

@@ -35,6 +35,10 @@
   hikma inventory                       installed model files, which chat model uses each, free disk
   hikma hf-search <text> [--all]        search Hugging Face (GGUF only unless --all)
   hikma hf-files <owner/name>           list a repository's model files
+  hikma model-updates [check [--cards] [--names]]
+                                        newer models than the ones installed: the last list, or start a check
+                                        (--cards: the loaded chat model reads each new model's page;
+                                        --names: also search for files with no known source, by file name)
   hikma download <owner/name> <file>... [--comfy <folder>] [--as <id>] [--ctx N]
                                         download (verified) into the chat models, or a ComfyUI folder;
                                         --as adds it to the chat server's list under that name
@@ -75,6 +79,7 @@ from . import (
     events,
     llm,
     modes,
+    newer,
     notify,
     recovery,
     server,
@@ -402,6 +407,14 @@ def main(argv):
         elif cmd == "hf-search":
             for m in admin.hf_search(" ".join(a for a in args if a != "--all"), "all" if "--all" in args else "gguf"):
                 print(f"  {m['id']:<60} {m['downloads'] or 0:>10,} downloads  {m['updated']}{'  (gated)' if m['gated'] else ''}")
+        elif cmd == "model-updates":
+            if args[:1] == ["check"]:
+                print(
+                    dash_post("model-updates-check", {"cards": "--cards" in args, "names": "--names" in args})
+                    + " Follow it with: hikma tasks"
+                )
+            else:
+                print("\n".join(newer.report(newer.view())))
         elif cmd == "hf-files":
             for g in admin.hf_files(args[0])["groups"]:
                 print(

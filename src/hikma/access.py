@@ -32,6 +32,9 @@ ROLES = ("viewer", "operator", "admin")
 
 # actions an operator may run; every other action needs admin
 OPERATOR_ACTIONS = {
+    "model-picture",
+    "model-updates-check",
+    "model-updates-hide",
     "live-preview",
     "gpu-claim",
     "gpu-release",
