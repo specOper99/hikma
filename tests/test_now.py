@@ -49,6 +49,15 @@ def test_a_job_that_keeps_its_usual_pace_is_not_called_slow():
     assert "chat-speed" not in [r["key"] for r in slow.reasons(s, press=quiet)]
 
 
+def test_a_busy_disk_on_the_machine_that_runs_the_tests_changes_nothing(monkeypatch):
+    """`reasons` once kept the real reader from the moment it was defined, so a busy disk on the test machine failed the Now page's test."""
+    s = {"machine": {"power_profile": "performance"}, "comfy": {"running": 1}}
+    monkeypatch.setattr(slow, "pressure", lambda kind: {"some": 90.0, "full": 90.0})
+    assert [r["key"] for r in slow.reasons(s)] == ["memory", "cpu", "disk"]
+    monkeypatch.setattr(slow, "pressure", quiet)
+    assert slow.reasons(s) == []
+
+
 def test_pressure_is_read_from_the_kernel(monkeypatch):
     text = "some avg10=4.25 avg60=1.00 avg300=0.10 total=123\nfull avg10=0.50 avg60=0.00 avg300=0.00 total=45\n"
     monkeypatch.setattr(slow, "read", lambda path, default=None: text if path.endswith("/memory") else "")

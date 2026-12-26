@@ -28,8 +28,10 @@ def pressure(kind: str) -> dict:
     return out
 
 
-def reasons(s: dict, step: dict | None = None, press=pressure) -> list[dict]:
-    """`s` is a status. `step`: {"now": seconds a step of the running job takes, "usual": what it took before}."""
+def reasons(s: dict, step: dict | None = None, press=None) -> list[dict]:
+    """`s` is a status. `step`: {"now": seconds a step of the running job takes, "usual": what it took before}.
+    `press` reads the kernel's waiting figures; it is looked up at each call, so a test can put its own in."""
+    press = press or pressure
     out = []
     add = lambda key, text: out.append({"key": key, "text": text})
     m = s.get("machine") or {}
