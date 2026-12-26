@@ -876,6 +876,7 @@ export default {
   "No readings from the minutes before: the recorder was not running yet.": "لا توجد قراءات من الدقائق السابقة: لم يكن التسجيل يعمل بعد.",
   "No restart pending": "لا إعادة تشغيل معلّقة",
   "No run yet. Choose two models and press Run.": "لا توجد مقارنة بعد. اختر نموذجين واضغط «تشغيل».",
+  "No side of this part is as long as one unit. Slicers read the units as millimetres: check its size before printing.": "لا يبلغ طول أي ضلع في هذه القطعة وحدة واحدة. برامج التقطيع تقرأ الوحدات كمليمترات: تحقق من حجمها قبل الطباعة.",
   "No speed tests yet.": "لا توجد اختبارات سرعة بعد.",
   "No tokens yet. Make one for Home Assistant, Prometheus or a script.": "لا توجد رموز وصول بعد. أنشئ رمزًا لـ Home Assistant أو Prometheus أو لسكربت.",
   "No tools yet. List a program in the settings file and it appears here with a form.": "لا توجد أدوات بعد. أضف برنامجًا في ملف الإعدادات فيظهر هنا مع نموذج لتعبئته.",

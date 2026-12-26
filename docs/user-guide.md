@@ -38,6 +38,8 @@ The first time a model is opened its picture is kept for its Gallery card.
 A printable part (STL) also shows its width, depth and height in the file's own units, and whether it is a **closed
 solid**, which a printer needs: every edge must belong to exactly two faces. A closed part shows its volume in cm³
 (taking the file to be in millimetres); one that is not says how many edges are open or shared by too many faces.
+A part with no side as long as one unit gets a warning: slicers read the
+units as millimetres, so a file written in metres would print as a speck.
 *Measure* gives the distance between two points: press it, then click two places on the model. A click near a corner
 takes the corner itself, so an edge can be measured exactly. It works on GLB models too.
 

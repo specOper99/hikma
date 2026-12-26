@@ -876,6 +876,7 @@ export default {
   "No readings from the minutes before: the recorder was not running yet.": "لە خولەکەکانی پێشووەوە خوێندنەوە نییە: تۆمارکەرەکە هێشتا کاری نەدەکرد.",
   "No restart pending": "دووبارە دەستپێکردنەوەی هەڵپەسێردراو نییە",
   "No run yet. Choose two models and press Run.": "هێشتا هیچ بەراوردێک نییە. دوو مۆدێل هەڵبژێرە و «کارپێکردن» دابگرە.",
+  "No side of this part is as long as one unit. Slicers read the units as millimetres: check its size before printing.": "هیچ لایەکی ئەم پارچەیە بە درێژیی یەک یەکە نییە. بەرنامەکانی سلایسەر یەکەکان وەک میلیمەتر دەخوێننەوە: پێش چاپکردن قەبارەکەی بپشکنە.",
   "No speed tests yet.": "هێشتا تاقیکردنەوەی خێرایی نییە.",
   "No tokens yet. Make one for Home Assistant, Prometheus or a script.": "هێشتا تۆکن نییە. دانەیەک بۆ Home Assistant، Prometheus یان سکریپتێک دروست بکە.",
   "No tools yet. List a program in the settings file and it appears here with a form.": "هێشتا هیچ ئامرازێک نییە. بەرنامەیەک لە پەڕگەی ڕێکخستنەکاندا بنووسە، لێرە لەگەڵ فۆرمێکدا دەردەکەوێت.",

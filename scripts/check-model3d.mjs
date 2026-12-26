@@ -265,6 +265,7 @@ test("a line into the scene finds the nearest face and its corners", () => {
   assert.equal(pick(m, [3, 3, 5], [0, 0, -1]), null);
   assert.equal(pick(m, [0.2, 0.2, 5], [0, 0, 1]), null);  // it lies behind
   assert.deepEqual([nice(123.456), nice(12.3456), nice(1.23456)], [123, 12.3, 1.23]);
+  assert.deepEqual([nice(0.0799), nice(0.00423), nice(0.5), nice(0)], [0.08, 0.0042, 0.5, 0]);  // a file in metres still shows its sizes
 });
 
 test("the demo's three models can be read", async () => {

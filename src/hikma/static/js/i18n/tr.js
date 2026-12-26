@@ -876,6 +876,7 @@ export default {
   "No readings from the minutes before: the recorder was not running yet.": "Önceki dakikalara ait ölçüm yok: kaydedici henüz çalışmıyordu.",
   "No restart pending": "Bekleyen yeniden başlatma yok",
   "No run yet. Choose two models and press Run.": "Henüz çalıştırma yok. İki model seçip Çalıştır'a basın.",
+  "No side of this part is as long as one unit. Slicers read the units as millimetres: check its size before printing.": "Bu parçanın hiçbir kenarı bir birim uzunluğunda değil. Dilimleyiciler birimleri milimetre olarak okur: basmadan önce boyutunu kontrol edin.",
   "No speed tests yet.": "Henüz hız testi yok.",
   "No tokens yet. Make one for Home Assistant, Prometheus or a script.": "Henüz token yok. Home Assistant, Prometheus veya bir betik için bir tane oluşturun.",
   "No tools yet. List a program in the settings file and it appears here with a form.": "Henüz araç yok. Ayar dosyasına bir program ekleyin, burada bir formla birlikte görünür.",

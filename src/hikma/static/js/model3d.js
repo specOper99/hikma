@@ -364,8 +364,8 @@ export function pick(model, origin, dir) {
   return best;
 }
 
-/* a length rounded for people: 123, 12.3, 1.23 */
-export const nice = (v) => v >= 100 ? Math.round(v) : v >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100;
+/* a length rounded for people: 123, 12.3, 1.23, and 0.0042 for a file in metres, not 0 */
+export const nice = (v) => v >= 100 ? Math.round(v) : v >= 10 ? Math.round(v * 10) / 10 : v >= 1 || v <= 0 ? Math.round(v * 100) / 100 : +v.toPrecision(2);
 
 /* width, depth and height as the model stands (Y is up), rounded for people */
 export function dimensions(model) {

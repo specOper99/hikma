@@ -465,7 +465,7 @@ export function Model3D({ src, name, size, onPicture }) {
     ${info && !error && html`<div class="m3d-bar2">
       <span class="m3d-info">${info.points ? html`<span class="mono">${info.points.toLocaleString("en")}</span> points` : html`<span class="mono">${info.tris.toLocaleString("en")}</span> triangles`}${info.dims && html` · <span class="mono" title="Width × depth × height, in the units of the file (usually millimetres)">${info.dims.join(" × ")}</span>`}
         ${solid && html`<span class=${"tag " + (sound ? "ok" : "warn")}>${sound ? "Closed solid" : solid.closed ? "Faces point inwards" : "Not a closed solid"}</span>`}
-        ${sound && html`<span title="The volume, if the file is in millimetres"><span class="mono">${nice(solid.volume / 1000)}</span> cm³</span>`}</span>
+        ${sound && solid.volume >= 10 && html`<span title="The volume, if the file is in millimetres"><span class="mono">${nice(solid.volume / 1000)}</span> cm³</span>`}</span>
       <span class="m3d-hint">${!measuring ? "Drag to turn, scroll or pinch to zoom, right-drag to move" : length != null ? html`<span>Distance:</span> <b class="mono">${nice(length)}</b> <span>in the units of the file</span>` : "Click two points on the model"}</span>
       <span class="m3d-acts">
         ${!info.points && html`<button class="btn sm" aria-pressed=${measuring} onClick=${measure}><${I} n="ruler" />Measure</button>`}
@@ -477,6 +477,7 @@ ${info.points && html`<button class="btn sm" aria-pressed=${over2} title="For a 
     ${solid && !sound && !error && html`<p class="m3d-note">${solid.closed ? html`<span>This part is closed, but some of its faces point inwards.</span>` : html`<span>This part is not a closed solid.</span>`}
       ${solid.open > 0 && html` <span>${solid.open === 1 ? "1 edge is open." : `${solid.open.toLocaleString("en")} edges are open.`}</span>`}${solid.many > 0 && html` <span>${solid.many === 1 ? "1 edge belongs to more than two faces." : `${solid.many.toLocaleString("en")} edges belong to more than two faces.`}</span>`}
       <span> A slicer may repair it, or print it wrongly.</span></p>`}
+    ${kind === "stl" && info?.dims && Math.max(...info.dims) < 1 && !error && html`<p class="m3d-note">No side of this part is as long as one unit. Slicers read the units as millimetres: check its size before printing.</p>`}
     ${sound && solid.pieces > 1 && !error && html`<p class="m3d-note">${`It is made of ${solid.pieces} separate pieces.`}</p>`}
   </div>`;
 }

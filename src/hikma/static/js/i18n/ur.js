@@ -876,6 +876,7 @@ export default {
   "No readings from the minutes before: the recorder was not running yet.": "اس سے پہلے کے منٹوں کی کوئی ریڈنگ نہیں: ریکارڈر ابھی چل نہیں رہا تھا۔",
   "No restart pending": "دوبارہ شروع کرنے کی ضرورت نہیں",
   "No run yet. Choose two models and press Run.": "ابھی کوئی موازنہ نہیں۔ دو ماڈل چنیں اور «چلائیں» دبائیں۔",
+  "No side of this part is as long as one unit. Slicers read the units as millimetres: check its size before printing.": "اس پرزے کا کوئی بھی رخ ایک اکائی جتنا لمبا نہیں۔ سلائسر اکائیوں کو ملی میٹر سمجھتے ہیں: پرنٹ کرنے سے پہلے اس کا سائز دیکھ لیں۔",
   "No speed tests yet.": "ابھی رفتار کا کوئی ٹیسٹ نہیں۔",
   "No tokens yet. Make one for Home Assistant, Prometheus or a script.": "ابھی کوئی ٹوکن نہیں۔ Home Assistant، Prometheus یا کسی اسکرپٹ کے لیے ایک بنائیں۔",
   "No tools yet. List a program in the settings file and it appears here with a form.": "ابھی کوئی ٹول نہیں۔ ترتیبات کی فائل میں کوئی پروگرام درج کریں تو وہ یہاں ایک فارم کے ساتھ نظر آئے گا۔",

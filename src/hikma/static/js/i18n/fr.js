@@ -876,6 +876,7 @@ export default {
   "No readings from the minutes before: the recorder was not running yet.": "Aucune mesure des minutes précédentes : l'enregistrement ne fonctionnait pas encore.",
   "No restart pending": "Aucun redémarrage en attente",
   "No run yet. Choose two models and press Run.": "Aucune comparaison pour l'instant. Choisissez deux modèles et appuyez sur Lancer.",
+  "No side of this part is as long as one unit. Slicers read the units as millimetres: check its size before printing.": "Aucun côté de cette pièce n'atteint une unité. Les trancheurs lisent les unités comme des millimètres : vérifiez sa taille avant d'imprimer.",
   "No speed tests yet.": "Aucun test de vitesse pour l'instant.",
   "No tokens yet. Make one for Home Assistant, Prometheus or a script.": "Aucun jeton d'accès pour l'instant. Créez-en un pour Home Assistant, Prometheus ou un script.",
   "No tools yet. List a program in the settings file and it appears here with a form.": "Aucun outil pour l'instant. Ajoutez un programme dans le fichier de paramètres et il apparaît ici avec un formulaire.",
