@@ -112,6 +112,8 @@ class World:
         self.newer_words: list[str] = []
         self.newer_checked = self.t0 - 2 * 86400
         self.held: list[dict] = []  # Create requests waiting for their time
+        self.beside_prompts: list[str] = []  # the visitor's own Side by side prompts
+        self.beside_runs: list[dict] = [self.beside_run("cedar", "atlas", self.t0 - 86400, picks=["b", "same", None])]
         self.claim: dict | None = None  # the booking of the GPU
         self.preview_on = False
         # runs of the owner's tools: {id, tool, start, secs, shown, state (None: by the clock), results}
@@ -175,6 +177,73 @@ class World:
 
     def model(self, mid: str | None) -> dict | None:
         return next((m for m in MODELS if m["id"] == mid), None)
+
+    BESIDE = (  # prompt, the first model's answer, the second's: invented, like the models
+        (
+            "Explain the difference between a process and a thread to someone who has never programmed.",
+            "A process is a kitchen. A thread is a cook in it. Two kitchens share nothing; two cooks in one kitchen share the stove.",
+            "Think of a process as a whole workshop with its own tools and its own door. A thread is one worker inside. Workers in "
+            "the same workshop share the tools, so they are quick to hand things over, and must take care not to grab the same one.",
+        ),
+        (
+            "A train leaves at 09:40 and arrives at 13:05 after two stops of 12 minutes each. How long was it moving?",
+            "From 09:40 to 13:05 is 3 h 25 min. The stops take 24 min. It was moving for 3 h 1 min.",
+            "09:40 to 13:05 is 205 minutes. Two stops of 12 minutes are 24 minutes. 205 - 24 = 181 minutes, or 3 hours 1 minute.",
+        ),
+        (
+            "In three bullet points: what does a battery backup do for a home server?",
+            "- It keeps the server on through short cuts.\n- It gives time to shut down cleanly.\n- It smooths dips and spikes.",
+            "- Short power cuts pass unnoticed.\n- In a long one the server can save its work and switch off by itself.\n"
+            "- It is not enough for hours without power: that needs a generator.",
+        ),
+    )
+
+    def beside_run(self, a: str, b: str, t: float, picks: list | None = None, prompts: list[str] | None = None) -> dict:
+        """One finished Side by side run. With the visitor's own prompts the answers say that this is the demo."""
+        ma, mb = self.model(a), self.model(b)
+        answer = lambda m, text, n: {
+            "text": text,
+            "tps": round(m["speed"] * (0.97 + 0.02 * n), 1),
+            "tokens": 40 + len(text) // 4,
+            "wall": 3.0 + n,
+            "cut": False,
+        }
+        said = "This is the demo, so no model wrote this. On a real server each model answers your prompt here."
+        asked = [(p, said, said) for p in prompts] if prompts else self.BESIDE
+        picks = (picks or []) + [None] * len(asked)
+        rows = [
+            {"prompt": p, "a": answer(ma, x, i), "b": answer(mb, y, i), "pick": picks[i], "flip": i % 2 == 1}
+            for i, (p, x, y) in enumerate(asked)
+        ]
+        return {
+            "id": f"sbs{int(t)}",
+            "t": t,
+            "a": a,
+            "b": b,
+            "names": {"a": ma["name"], "b": mb["name"]},
+            "need": {"a": ma["size"] + 3 * GIB, "b": mb["size"] + 3 * GIB},
+            "blind": False,
+            "max_tokens": 700,
+            "thinking": False,
+            "status": "done",
+            "ended": t + 95,
+            "load": {"a": 14.2, "b": 31.5},
+            "rows": rows,
+        }
+
+    def side_by_side(self) -> dict:
+        from . import beside
+
+        runs = [
+            {**r, "tally": beside.tally(r), "speed": {"a": beside.average(r, "a"), "b": beside.average(r, "b")}} for r in self.beside_runs
+        ]
+        return {
+            "prompts": self.beside_prompts or list(beside.DEFAULTS),
+            "own": bool(self.beside_prompts),
+            "runs": runs,
+            "running": None,
+            "max": beside.PROMPTS,
+        }
 
     def machine(self) -> dict:
         t, job, m = self.now(), self.job(), self.model(self.loaded)
@@ -1362,6 +1431,7 @@ class World:
             "/api/tasks": self.tasks,
             "/api/library": self.library,
             "/api/model-updates": self.model_updates,
+            "/api/side-by-side": self.side_by_side,
             "/api/held": lambda: [{k: h[k] for k in ("id", "title", "due", "added", "count")} for h in self.held],
             "/api/tools": self.tools,
             "/api/gpu": self.gpu,
@@ -1672,6 +1742,26 @@ class World:
             return "Looking for newer models. The list on the Models page fills in when it is done."
         if name == "model-picture":
             return "Kept"
+        if name == "side-by-side":
+            one, two = str(b.get("a", "")), str(b.get("b", ""))
+            if not self.model(one) or not self.model(two) or one == two:
+                raise ValueError("choose two different models")
+            run = self.beside_run(one, two, self.now(), prompts=self.beside_prompts or None)
+            run["blind"] = b.get("blind") is True
+            self.beside_runs = [run, *self.beside_runs[:19]]
+            return "Started: in the demo the run is finished at once, with made-up answers."
+        if name == "side-by-side-pick":
+            run = next((r for r in self.beside_runs if r["id"] == b.get("id")), None)
+            if not run or not 0 <= int(b.get("row", -1)) < len(run["rows"]) or b.get("pick") not in ("a", "b", "same", "", None):
+                raise ValueError("no such prompt in that run")
+            run["rows"][int(b["row"])]["pick"] = b.get("pick") or None
+            return "Kept"
+        if name == "side-by-side-prompts":
+            self.beside_prompts = [str(p).strip()[:4000] for p in b.get("prompts") or [] if str(p).strip()][:12]
+            return "Saved" if self.beside_prompts else "The example prompts are back"
+        if name == "side-by-side-remove":
+            self.beside_runs = [r for r in self.beside_runs if r["id"] != b.get("id")]
+            return "Removed"
         if name == "model-updates-hide":
             key = str(b.get("key", ""))
             self.newer_hidden = [k for k in self.newer_hidden if k != key] + ([key] if b.get("on", True) else [])

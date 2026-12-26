@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Side by side** on the Models page (`hikma side-by-side <model> <model>`, `GET /api/side-by-side`). The same
+  prompts go to two chat models, one after the other, and their answers are shown next to each other with the speed
+  of each. You pick the better answer each time, or *No difference*, and the run ends in a count: "preferred in 4
+  of 6". The prompts are your own (five examples until you write some). *Hide the names until I pick* shuffles the
+  two answers of every prompt and keeps the names and speeds back until that pair has a pick. A run loads each model
+  in turn and then puts back the one that was loaded. It is refused while the GPU is booked by someone else, a
+  ComfyUI job runs, a chat request is being answered, or a model would not fit in memory. Prompts and answers stay
+  in the data folder; the activity log gets the models' names and the count only.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

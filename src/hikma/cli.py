@@ -39,6 +39,9 @@
                                         newer models than the ones installed: the last list, or start a check
                                         (--cards: the loaded chat model reads each new model's page;
                                         --names: also search for files with no known source, by file name)
+  hikma side-by-side [<model> <model> [--blind]]
+                                        the same prompts to two chat models, one after the other: the past runs with
+                                        your picks, or start a run (uses the GPU; puts back the model that was loaded)
   hikma download <owner/name> <file>... [--comfy <folder>] [--as <id>] [--ctx N]
                                         download (verified) into the chat models, or a ComfyUI folder;
                                         --as adds it to the chat server's list under that name
@@ -72,6 +75,7 @@ from pathlib import Path
 
 from . import (
     admin,
+    beside,
     blackbox,
     booking,
     comfy,
@@ -415,6 +419,15 @@ def main(argv):
                 )
             else:
                 print("\n".join(newer.report(newer.view())))
+        elif cmd == "side-by-side":
+            names = [a for a in args if not a.startswith("--")]
+            if len(names) == 2:
+                body = {"a": names[0], "b": names[1], "blind": "--blind" in args}
+                print(dash_post("side-by-side", body) + " Follow it with: hikma tasks")
+            elif names:
+                raise HikmaError("usage: hikma side-by-side [<model> <model> [--blind]]")
+            else:
+                print("\n".join(beside.report()))
         elif cmd == "hf-files":
             for g in admin.hf_files(args[0])["groups"]:
                 print(

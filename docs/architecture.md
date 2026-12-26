@@ -16,7 +16,7 @@ Modules depend only on modules above them in this list, except where a function 
 | Machine | `system`, `services`, `tailscale`, `tuning` | Readings from /proc and /sys; systemd units and containers; Tailscale; Strix Halo checks |
 | AI services | `llm`, `comfy` | llama.cpp router (models, memory check, live requests); ComfyUI (jobs, queue, workflows) |
 | Combined | `modes`, `status`, `metrics` | One-step modes; the status snapshot, alerts and the background sampler; Prometheus output |
-| Features | `blackbox`, `recovery`, `ups`, `jobmem`, `admin`, `ops`, `health`, `studio`, `library`, `doctor`, `release`, `tools`, `ledger`, `booking`, `slow`, `now`, `preview`, `newer` | Readings before a sudden stop, crash reports and the power-cut test; what was running, and putting it back after a stop; battery backup; models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check; your own programs with their queue and chains; what each finished job took; the booking of the GPU; what holds generation back; the Now page's snapshot; live preview of a job; newer models than the ones installed |
+| Features | `blackbox`, `recovery`, `ups`, `jobmem`, `admin`, `ops`, `health`, `studio`, `library`, `doctor`, `release`, `tools`, `ledger`, `booking`, `slow`, `now`, `preview`, `newer`, `beside` | Readings before a sudden stop, crash reports and the power-cut test; what was running, and putting it back after a stop; battery backup; models and system jobs; processes, logs and schedule; health, uptime and backups; chat, create, gallery, stats; setup check; version check; your own programs with their queue and chains; what each finished job took; the booking of the GPU; what holds generation back; the Now page's snapshot; live preview of a job; newer models than the ones installed; two chat models on the same prompts |
 | Entry points | `actions`, `server`, `cli`, `install`, `demo`, `mcp` | The action table and API reference; the HTTP server; the command line; first-time set-up; the dashboard on made-up data; the dashboard as tools for AI assistants |
 
 Conventions:
@@ -69,4 +69,5 @@ Conventions:
 | `downloads.json` | downloads, so interrupted ones resume after a restart |
 | `templates.json`, `media-meta.json`, `thumbs/` | Create templates; Gallery metadata and previews |
 | `model-origins.json`, `model-updates.json` | the repository each model file came from; the last list of newer models, what you hid and the words to look for |
+| `side-by-side.json` | your prompts for comparing two chat models, and the last twenty runs with their answers and your picks |
 | `ledger.json`, `gpu-claim.json`, `preview.json` | what each finished job and tool run took; the booking of the GPU; whether live preview is on and its latest picture |

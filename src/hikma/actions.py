@@ -3,6 +3,7 @@
 from . import (
     access,
     admin,
+    beside,
     blackbox,
     booking,
     comfy,
@@ -60,10 +61,11 @@ ACTIONS.update(
         **booking.ACTIONS,
         **preview.ACTIONS,
         **newer.ACTIONS,
+        **beside.ACTIONS,
     }
 )
 GET_ROUTES = {"/api/planner": lambda p: llm.planner(), "/api/gpu": lambda p: booking.view(status.cached_status())}
-for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools, ledger, now, preview, newer):
+for _m in (admin, ops, health, studio, access, webhooks, doctor, release, blackbox, library, tools, ledger, now, preview, newer, beside):
     GET_ROUTES.update(_m.GET)
 
 
@@ -117,6 +119,20 @@ API_HELP = {
     "POST /api/model-updates-hide": {"key": "<a finding's key>", "on": True, "_": "take a finding off the list (on: false puts it back)"},
     "POST /api/model-updates-set": {"words": ["<also look for versions whose name has this word>"], "days": 90},
     "POST /api/model-origin": {"path": "<a model file>", "repo": "owner/name (empty forgets it)", "_": "say where a file came from"},
+    "GET /api/side-by-side": "the same prompts to two chat models: your prompts, and each run with both answers, speeds and your picks",
+    "POST /api/side-by-side": {
+        "a": "<model id>",
+        "b": "<model id>",
+        "blind": "optional true: the page hides which model wrote which answer until you pick",
+        "max_tokens": 700,
+        "thinking": False,
+        "prompts": ["optional: ask these instead of the saved prompts"],
+        "_": "runs in the background (GET /api/tasks). Each model is loaded in turn, then the model that was loaded before is put "
+        "back. Refused while the GPU is booked, a ComfyUI job runs, a chat request is being answered, or a model would not fit",
+    },
+    "POST /api/side-by-side-pick": {"id": "<run id>", "row": 0, "pick": "a | b | same (empty takes the pick back)"},
+    "POST /api/side-by-side-prompts": {"prompts": ["<your own questions, at most 12; an empty list brings the examples back>"]},
+    "POST /api/side-by-side-remove": {"id": "<run id>"},
     "GET /api/hf/search?q=<text>&kind=gguf|all": "search Hugging Face",
     "GET /api/hf/files?repo=<owner/name>": "model files in a Hugging Face repository (split GGUFs grouped)",
     "GET /api/system": "versions, update state, background tasks, cleanup sizes",

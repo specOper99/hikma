@@ -201,6 +201,29 @@ TOOLS: dict[str, dict] = {
         },
         hints=CHANGES,
     ),
+    "side_by_side": tool(
+        lambda a: (lambda d: {**keep(d, "prompts", "own", "running", "ok", "error"), "runs": (d.get("runs") or [])[:5]})(
+            call("side-by-side")
+        ),
+        "Side-by-side runs: the same prompts answered by two chat models, with each answer, its speed and which one the owner "
+        "preferred. The last five runs.",
+    ),
+    "side_by_side_run": tool(
+        lambda a: act("side-by-side", keep(a, "a", "b", "blind", "max_tokens", "thinking", "prompts"), a),
+        "Have two chat models answer the same prompts, one after the other (minutes of GPU; each model is loaded in turn and the "
+        "one that was loaded is put back). Ask the user first. Read the result with side_by_side.",
+        {
+            "a": {"type": "string", "description": "Model id of the model the owner has."},
+            "b": {"type": "string", "description": "Model id of the model to try beside it."},
+            "blind": {"type": "boolean", "description": "The page hides which model wrote which answer until the owner picks."},
+            "max_tokens": {"type": "integer", "description": "Length limit of each answer (64 to 4096, default 700)."},
+            "thinking": {"type": "boolean", "description": "Let the models think before answering."},
+            "prompts": {"type": "array", "items": {"type": "string"}, "description": "Ask these instead of the owner's saved prompts."},
+            "over": OVER,
+        },
+        ("a", "b"),
+        CHANGES,
+    ),
     "ledger": tool(
         lambda a: call(f"ledger?n={int(a.get('n', 20))}"),
         "Finished jobs and tool runs with the time, peak memory and energy of each: to estimate how long something takes.",

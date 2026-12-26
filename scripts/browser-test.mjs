@@ -259,6 +259,32 @@ async function pressTheButtons() {
   await until(`(document.querySelector("#p-m-newer .newer-foot")?.innerText || "").includes("1 hidden by you")`, "a hidden finding counted in the panel's last lines");
   await fetch(base + "/api/model-updates-hide", { method: "POST", headers: { "X-Hikma": "1" }, body: JSON.stringify({ key: "look:inkwell/Inkwell-2", on: false }) });
 
+  /* side by side: pick an answer, add a prompt of one's own, and run two models with their names hidden */
+  const sbs = (name, body) => fetch(base + "/api/" + name, { method: "POST", headers: { "X-Hikma": "1" }, body: JSON.stringify(body) });
+  const panel = `document.querySelector("#p-m-beside")`;
+  await until(`${panel}?.querySelectorAll(".sbs-run .sbs-row").length === 3`, "the Side by side panel with its run");
+  await evaluate(`${panel}.querySelectorAll(".sbs-row")[2].querySelector(".sbs-a .btn").click()`);
+  await until(`${panel}.innerText.includes("preferred in 1 of 3") && !${panel}.innerText.includes("still to pick")`, "a pick counted in the run's summary");
+  await evaluate(`${panel}.querySelector(".sbs-prompts").open = true`);
+  await click("Add a prompt", panel);
+  await until(`${panel}.querySelectorAll(".sbs-p textarea").length === 6`, "a new prompt box");
+  await evaluate(`(() => { const el = [...${panel}.querySelectorAll(".sbs-p textarea")].pop();
+    Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, "What is a context window?"); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await click("Save", panel);
+  await until(`${panel}.querySelector(".sbs-prompts summary").innerText.includes("(6)") && !!${panel}.querySelector(".sbs-prompts").innerText.includes("Back to the examples")`, "the saved prompt");
+  await evaluate(`${panel}.querySelector(".sbs-form .chk input").click()`);
+  await click("Run", `${panel}.querySelector(".sbs-form")`);
+  await click("Run", `document.querySelector("dialog[open]")`);
+  await until(`${panel}.querySelectorAll(".sbs-run").length === 2`, "the new run");
+  const blind = await evaluate(`[...${panel}.querySelector(".sbs-run").querySelectorAll(".sbs-facts, .sbs-row")].map(e => e.innerText).join(" ")`);  // the heading names both models; nothing under it may
+  if (!blind.includes("First answer") || !blind.includes("Second answer") || /tokens\/s|Atlas|Cedar/.test(blind)) fail(where, "a blind run shows which model wrote an answer before a pick");
+  await evaluate(`${panel}.querySelector(".sbs-run .sbs-row .sbs-a .btn").click()`);
+  await until(`/Atlas|Cedar/.test(${panel}.querySelector(".sbs-run .sbs-row").innerText)`, "the names of a blind pair after its pick");
+  const made = (await (await fetch(base + "/api/side-by-side")).json()).runs;
+  await sbs("side-by-side-remove", { id: made[0].id });  // leave the demo as it was, for the screenshots
+  await sbs("side-by-side-prompts", { prompts: [] });
+  await sbs("side-by-side-pick", { id: made[1].id, row: 2, pick: "" });
+
   await evaluate(`location.hash = "#overview"`);
   await until(`!!document.querySelector("main .panel")`, "the Overview page");
   if (!await click("Video")) fail(where, "no Video mode button");
@@ -306,6 +332,7 @@ const SHOTS = [
   { name: "phone", hash: "overview", prefs: { lang: "en", scheme: "dark" }, size: SIZES[1] },
   { name: "model-3d", hash: "gallery", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], press: "vase_00001" },
   { name: "newer-models", hash: "models", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], clip: ["p-m-newer"] },
+  { name: "side-by-side", hash: "models", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0], clip: ["p-m-beside"] },
 ];
 
 async function takeShots(dir) {

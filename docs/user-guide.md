@@ -90,6 +90,16 @@ next to its original, or an edit next to the picture it started from.
   the repository in. *Also look for versions whose name has one of these words* is for people who want, say, the
   `instruct` build of everything. The check never downloads, removes or loads anything. To run it every week add
   *Look for newer models* on the Schedule page; the alert *Newer models* (Setup, Alerts) tells your phone.
+- *Side by side*: a list of newer models cannot say which one is better for you, so try the new one beside the one
+  you have. Choose the two models and press **Run**: each is loaded in turn and answers the same prompts, and the
+  model that was loaded before is put back at the end. Then read each pair of answers and press **This one** under
+  the better one, or **No difference**. The top of the run counts your picks and shows each model's speed, loading
+  time and memory need. Open *Your prompts* to replace the five examples with the questions you really ask (up to
+  twelve); they are what makes the count mean something. Tick **Hide the names until I pick** for a fair test: the
+  order of the two answers changes from prompt to prompt, and names and speeds appear only once a pair has a pick.
+  A run takes the GPU for a few minutes, so it waits its turn like everything else: it is refused while the GPU is
+  booked by someone else, a ComfyUI job runs or a chat request is being answered, and when a model would not fit in
+  memory. **Stop** ends it early and keeps the answers it has. The last twenty runs are kept.
 - *Settings* (the sliders button on a model, or `hikma model-set`): its context length; a **thinking limit** for a
   model that spends its whole answer thinking; a **LoRA**, a small add-on file from the chat model folder that changes
   how the model answers; and **your own chat template**, for a model whose built-in template the chat server refuses.

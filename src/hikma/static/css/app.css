@@ -1068,3 +1068,32 @@ dialog.compare:not([open]) { display: none; }
 .stage.s3d { max-height: none; place-items: stretch; }
 .media:not(.viewer) .stage.s3d { height: min(72vh, 720px); }
 @media (max-width: 700px) { .m3d-hint { display: none; } .media:not(.viewer) .stage.s3d { height: 62vh; } }
+
+/* ---- Side by side: two chat models on the same prompts ---- */
+.sbs-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 0 var(--pad) var(--pad); }
+.sbs-form .field { flex: 1 1 220px; max-width: 340px; } .sbs-form .field .sel { width: 100%; }
+.sbs-form .chk { min-height: 34px; white-space: normal; }
+.sbs-prompts { margin: 0 var(--pad) var(--pad); border: 1px solid var(--line); border-radius: var(--r); padding: 0 12px; }
+.sbs-prompts > summary { cursor: pointer; padding: 10px 0; font-weight: 500; font-size: 13.5px; }
+.sbs-prompts[open] { padding-bottom: 12px; }
+.sbs-p { display: flex; gap: 6px; align-items: flex-start; margin-top: 8px; }
+.sbs-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sbs-acts.mid { justify-content: center; margin-top: 8px; }
+.sbs-run { border-top: 1px solid var(--line); padding: 0 var(--pad); }
+.sbs-run > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 0; }
+.sbs-run > summary b { font-weight: 600; overflow-wrap: anywhere; }
+.sbs-run[open] { padding-bottom: var(--pad); }
+.sbs-run .pnote { padding-inline: 0; margin-top: 0; }
+.sbs-facts { display: grid; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.sbs-facts > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.sbs-facts b { color: var(--ink); font-weight: 600; }
+.sbs-row { margin-top: 14px; }
+.sbs-q { font-weight: 500; padding: 8px 12px; background: var(--inset); border: 1px solid var(--line); border-radius: var(--r-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sbs-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.sbs-a { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 14px; }
+.sbs-a.on { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
+.sbs-a .btn { justify-self: start; }
+.sbs-a .btn[aria-pressed="true"], .sbs-acts .btn[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--bg); }
+.sbs-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.sbs-h b { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .sbs-pair { grid-template-columns: 1fr; } }

@@ -34,6 +34,10 @@ ROLES = ("viewer", "operator", "admin")
 OPERATOR_ACTIONS = {
     "model-picture",
     "model-updates-check",
+    "side-by-side",
+    "side-by-side-pick",
+    "side-by-side-prompts",
+    "side-by-side-remove",
     "model-updates-hide",
     "live-preview",
     "gpu-claim",

@@ -4,6 +4,7 @@ import { Modal, Panel, Seg, useJSON } from "../components.js";
 import { GB, I, ago, api, fmtN, liveModel, mname, now, riskText } from "../lib.js";
 import { Services } from "../overview.js";
 import { NewerPanel } from "./newer.js";
+import { BesidePanel } from "./beside.js";
 import { AlertRulesPanel, SessionsPanel } from "./ops.js";
 import { PlannerPanel, SetupPanel, VersionRow } from "./setup.js";
 
@@ -286,6 +287,7 @@ export function ModelsPage({ S, ui }) {
     <${HelperNote} ok=${inv.helper} />
     <${ChatPresets} S=${S} inv=${inv} ui=${ui} reload=${reload} />
     <${NewerPanel} S=${S} ui=${ui} onFiles=${(repo) => setWant({ repo })} />
+    <${BesidePanel} S=${S} ui=${ui} />
     <${GetModels} S=${S} inv=${inv} ui=${ui} want=${want} />
     <${Panel} id="m-tasks" span=${12} title="Downloads" icon="hourglass" acts=${(S.tasks || []).some(t => t.status !== "running") && html`<button class="btn sm ghost" onClick=${() => ui.act("task-clear", "task-clear", {})}>Clear finished</button>`}>
       <div class="padded"><${TaskList} tasks=${S.tasks} ui=${ui} kinds=${["download"]} /></div><//>

@@ -19,6 +19,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/inventory` | viewer | chat model presets, every model file and who uses it, ComfyUI model folders, disk space |
 | `/api/library` | viewer | per chat model: your note, last use, requests, speed; and what could be tidied away |
 | `/api/model-updates` | viewer | the last check for newer models: files replaced in their repository, newer versions from the same publisher, versions with your 'also look for' words, a shortlist of other new models; and how many files have a known source |
+| `/api/side-by-side` | viewer | the same prompts to two chat models: your prompts, and each run with both answers, speeds and your picks |
 | `/api/hf/search?q=<text>&kind=gguf\|all` | admin | search Hugging Face |
 | `/api/hf/files?repo=<owner/name>` | admin | model files in a Hugging Face repository (split GGUFs grouped) |
 | `/api/system` | viewer | versions, update state, background tasks, cleanup sizes |
@@ -84,6 +85,10 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/model-updates-hide` | operator | `{"key": "<a finding's key>", "on": true, "_": "take a finding off the list (on: false puts it back)"}` |
 | `/api/model-updates-set` | admin | `{"words": ["<also look for versions whose name has this word>"], "days": 90}` |
 | `/api/model-origin` | admin | `{"path": "<a model file>", "repo": "owner/name (empty forgets it)", "_": "say where a file came from"}` |
+| `/api/side-by-side` | operator | `{"a": "<model id>", "b": "<model id>", "blind": "optional true: the page hides which model wrote which answer until you pick", "max_tokens": 700, "thinking": false, "prompts": ["optional: ask these instead of the saved prompts"], "_": "runs in the background (GET /api/tasks). Each model is loaded in turn, then the model that was loaded before is put back. Refused while the GPU is booked, a ComfyUI job runs, a chat request is being answered, or a model would not fit"}` |
+| `/api/side-by-side-pick` | operator | `{"id": "<run id>", "row": 0, "pick": "a \| b \| same (empty takes the pick back)"}` |
+| `/api/side-by-side-prompts` | operator | `{"prompts": ["<your own questions, at most 12; an empty list brings the examples back>"]}` |
+| `/api/side-by-side-remove` | operator | `{"id": "<run id>"}` |
 | `/api/download` | admin | `{"repo": "owner/name", "files": ["path/in/repo.gguf"], "target": "chat \| comfy:<folder>", "folder": "<subfolder for chat models>", "preset": {"id": "newmodel", "ctx": 65536}}` |
 | `/api/task-cancel` | operator | `{"id": "<task id>"}` |
 | `/api/task-clear` | admin | none |
