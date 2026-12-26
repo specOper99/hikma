@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### Added
 - **Tools: your own programs on the dashboard.** List a program under `[[tools.list]]` in the settings with the
   fields of its form (text, number, choice, switch, file) and it gets a page: start it from any device, send it a
@@ -69,6 +71,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   been stopped part-way.
 - Only the 30 newest background tasks were listed and saved. With a long row of downloads, older ones that were
   still waiting disappeared from the list and were not resumed after a restart. Every unfinished task is kept now.
+- On phones, long model names, file names and figures were cut off at the edge of the screen on several pages. They
+  wrap now.
 
 ## [0.5.0] - 2026-12-25
 

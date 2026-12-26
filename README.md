@@ -8,7 +8,7 @@ with ComfyUI, Open WebUI for the family, and phone alerts, all managed from any 
 scholars of many backgrounds translated, tested and freely shared knowledge. Hikma tries to do the same in a
 small way: make running your own AI understandable and open to everyone.*
 
-> Status: early (0.5). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
+> Status: early (0.6). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
 > It should work on any machine with the same stack; please report what you find.
 
 **Try it now in your browser:** <https://specoper99.github.io/hikma/> (made-up data; buttons only answer with a message).
