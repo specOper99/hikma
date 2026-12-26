@@ -75,9 +75,27 @@ jobs:
           curl -sf -o /dev/null http://127.0.0.1:8096/static/js/i18n/ar.js
           test -f "$(/tmp/clean/bin/python -c 'import hikma, pathlib; print(pathlib.Path(hikma.__file__).parent / "root/hikma-root")')"
 
+  install:
+    name: install on a clean machine (${{ matrix.way }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [pipx, checkout]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Give the runner a user session, as someone who has logged in has
+        run: |
+          sudo loginctl enable-linger "$USER"
+          for i in $(seq 1 60); do test -S "/run/user/$(id -u)/bus" && break; sleep 0.5; done
+          test -S "/run/user/$(id -u)/bus"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Install Hikma as the README says, start it with the starter settings, and check that it answers
+        run: scripts/install-test.sh ${{ matrix.way }}
+
   shell:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: bash -n scripts/install.sh root/install.sh
-      - run: shellcheck scripts/install.sh root/install.sh
+      - run: bash -n scripts/install.sh scripts/install-test.sh root/install.sh
+      - run: shellcheck scripts/install.sh scripts/install-test.sh root/install.sh

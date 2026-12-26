@@ -230,7 +230,7 @@ def inventory(fresh=False):
         "presets": presets,
         "chat_files": files,
         "comfy": comfy_dirs,
-        "comfy_folders": sorted(x.name for x in COMFY_MODELS.iterdir() if x.is_dir()),
+        "comfy_folders": sorted(x.name for x in COMFY_MODELS.iterdir() if x.is_dir()) if COMFY_MODELS.is_dir() else [],
         "disk": {"total": du.total, "free": du.free},
         "helper": helper_ok(),
         "router_presets": sorted(listed),

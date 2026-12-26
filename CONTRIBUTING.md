@@ -20,6 +20,10 @@ bin/hikma demo                         # the dashboard on made-up data: http://1
 HIKMA_CONFIG=hikma.example.toml bin/hikma serve   # run from the checkout
 ```
 
+CI also installs Hikma on a fresh machine both ways the README gives (pipx, and a checkout), starts it with the
+starter settings and asks every page's data: `scripts/install-test.sh`. It refuses to run where Hikma is already
+set up; its first lines say how to try it at home in an empty home folder.
+
 You do not need the hardware to work on the interface: the demo has every page, and its buttons work on an invented
 machine. When you add a page or a route, give it a demo answer in `src/hikma/demo.py`.
 

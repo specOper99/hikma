@@ -32,6 +32,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   file, so nothing a person types becomes part of a command, and it survives a restart of the dashboard and a power
   cut. See [docs/tools.md](docs/tools.md).
 
+### Fixed
+- **A machine with no ComfyUI folder.** The Models page, the model library and the list of newer models gave no
+  answer when the folder named under `[comfyui] dir` did not exist, as on a machine where Hikma was just installed.
+  CI now installs Hikma on a fresh machine both ways the README gives, starts it with the starter settings and asks
+  every page's data (`scripts/install-test.sh`), and a test asks every route with nothing installed at all.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added
