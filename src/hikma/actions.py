@@ -253,7 +253,8 @@ API_HELP = {
     "POST /api/model-picture": {
         "file": "3d/x.glb",
         "picture": "data:image/jpeg;base64,…",
-        "_": "the 3D viewer keeps the picture it drew, for the Gallery card",
+        "again": False,
+        "_": "the 3D viewer keeps the picture it drew, for the Gallery card; again: true replaces the one kept",
     },
     "POST /api/output-delete": {"files": ["video/x.mp4"], "_": "moves to the trash"},
     "GET /api/templates": "image/video templates with their editable fields and the peak memory of past runs",

@@ -3,8 +3,8 @@
    The model is drawn by the browser of whoever looks at it, with WebGL: the server only sends the file, so a preview
    costs the AI jobs nothing. Nothing is drawn while nobody moves the model. */
 import { html, useEffect, useRef, useState } from "./preact.js";
-import { GB, I } from "./lib.js";
-import { ModelError, dimensions, kindOf, mat4, nice, pick, readModel, solidity, splatOrder } from "./model3d.js";
+import { GB, I, lsGet, lsSet } from "./lib.js";
+import { ModelError, dimensions, kindOf, mat4, nice, pick, readModel, solidity, splatOrder, turnOver } from "./model3d.js";
 
 const VS = `
 attribute vec3 aPos; attribute vec3 aNormal; attribute vec2 aUV; attribute vec3 aColor;
@@ -95,23 +95,27 @@ function unrolled(m) {
   return { ...m, positions: pick(m.positions, 3), normals: pick(m.normals, 3), uvs: pick(m.uvs, 2), colors: pick(m.colors, 3), indices: null };
 }
 
-/* the splats of a file, ready to draw: { draw(proj, cam, w, h), free } */
+/* the splats of a file, ready to draw: { draw(proj, cam, w, h), load (again, after the model was turned over), free } */
 function splatDrawer(gl, splats) {
   const n = splats.count, rows = Math.ceil(n * 3 / SPLAT_W);
   if (rows > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new ModelError("This splat file has more points than this browser draws. Download it to open it in another program.");
   const p = link(gl, SVS, SFS), un = (name) => gl.getUniformLocation(p, name);
   const u = { proj: un("uProj"), view: un("uView"), viewport: un("uViewport"), focal: un("uFocal"), data: un("uData") };
-  const data = new Float32Array(SPLAT_W * rows * 4);
-  for (let i = 0; i < n; i++) {
-    const o = i * 12, c = splats.colors, q = splats.cov;
-    data.set(splats.positions.subarray(i * 3, i * 3 + 3), o);
-    data[o + 3] = c[i * 4] + c[i * 4 + 1] * 256 + c[i * 4 + 2] * 65536;
-    data[o + 4] = q[i * 6]; data[o + 5] = q[i * 6 + 1]; data[o + 6] = q[i * 6 + 2]; data[o + 7] = c[i * 4 + 3] / 255;
-    data[o + 8] = q[i * 6 + 3]; data[o + 9] = q[i * 6 + 4]; data[o + 10] = q[i * 6 + 5];
-  }
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, SPLAT_W, rows, 0, gl.RGBA, gl.FLOAT, data);
+  const data = new Float32Array(SPLAT_W * rows * 4), tex = gl.createTexture();
+  let sorted = null;  // the direction the splats were last put in order for
+  const load = () => {
+    for (let i = 0; i < n; i++) {
+      const o = i * 12, c = splats.colors, q = splats.cov;
+      data.set(splats.positions.subarray(i * 3, i * 3 + 3), o);
+      data[o + 3] = c[i * 4] + c[i * 4 + 1] * 256 + c[i * 4 + 2] * 65536;
+      data[o + 4] = q[i * 6]; data[o + 5] = q[i * 6 + 1]; data[o + 6] = q[i * 6 + 2]; data[o + 7] = c[i * 4 + 3] / 255;
+      data[o + 8] = q[i * 6 + 3]; data[o + 9] = q[i * 6 + 4]; data[o + 10] = q[i * 6 + 5];
+    }
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, SPLAT_W, rows, 0, gl.RGBA, gl.FLOAT, data);
+    sorted = null;
+  };
+  load();
   for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
   for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
   const vao = gl.createVertexArray(), quad = gl.createBuffer(), idx = gl.createBuffer();
@@ -126,9 +130,9 @@ function splatDrawer(gl, splats) {
   gl.enableVertexAttribArray(index); gl.vertexAttribIPointer(index, 1, gl.UNSIGNED_INT, 0, 0); gl.vertexAttribDivisor(index, 1);
   gl.bindVertexArray(null);
   /* the order changes only when the camera turns; a large file is put in order again after a larger turn */
-  let sorted = null;
   const same = n > 500000 ? 0.9995 : 1 - 1e-9;
   return {
+    load,
     draw(proj, cam, w, h) {
       const f = cam.forward;
       if (!sorted || sorted[0] * f[0] + sorted[1] * f[1] + sorted[2] * f[2] < same) {
@@ -149,7 +153,7 @@ function splatDrawer(gl, splats) {
   };
 }
 
-/* the model on a canvas: returns { draw, view, reset, textures (a promise), free, ray, project } */
+/* the model on a canvas: returns { draw, view, reset, turned, textures (a promise), free, ray, project } */
 export function scene(canvas, model) {
   const opts = { antialias: true, alpha: false, powerPreference: "low-power" };
   const gl2 = canvas.getContext("webgl2", opts), gl = gl2 || canvas.getContext("webgl", opts);
@@ -189,7 +193,8 @@ export function scene(canvas, model) {
     return part;
   });
 
-  const centre = [0, 1, 2].map(k => (model.min[k] + model.max[k]) / 2);
+  const middle = () => [0, 1, 2].map(k => (model.min[k] + model.max[k]) / 2);
+  let centre = middle();
   const radius = Math.max(Math.hypot(...[0, 1, 2].map(k => model.max[k] - model.min[k])) / 2, 1e-6);
   const home = () => ({ target: [...centre], distance: radius / Math.sin(FOV / 2) * 1.08, yaw: 0.6, pitch: 0.32 });
   const view = home();
@@ -230,6 +235,8 @@ export function scene(canvas, model) {
   return {
     draw, view, radius, textures: Promise.all(pending), lost: () => gl.isContextLost(),
     reset() { Object.assign(view, home()); },
+    /* the splats of the model were turned over: draw them as they are now, seen from the first place */
+    turned() { splats?.load(); centre = middle(); Object.assign(view, home()); },
     /* move the point the camera looks at, by a drag of dx, dy pixels */
     pan(dx, dy) {
       const cam = mat4.orbit(view.target, view.distance, view.yaw, view.pitch), k = 2 * Math.tan(FOV / 2) * view.distance / Math.max(canvas.clientHeight, 1);
@@ -257,6 +264,9 @@ export function scene(canvas, model) {
     },
   };
 }
+
+/* where this browser keeps that its splat files stand on their heads */
+const SPLATS_OVER = "hikma.splatsOver";
 
 /* the file, with how much of it has arrived */
 async function download(src, signal, onPart) {
@@ -286,7 +296,7 @@ export function Model3D({ src, name, size, onPicture }) {
   const canvas = useRef(), over = useRef(), sc = useRef(null), state = useRef({ backdrop: "dark", turning: false, raf: 0, measuring: false, points: [], model: null });
   const [load, setLoad] = useState({ part: 0 }), [info, setInfo] = useState(null), [error, setError] = useState(null);
   const [backdrop, setBackdrop] = useState("dark"), [turning, setTurning] = useState(false);
-  const [measuring, setMeasuring] = useState(false), [length, setLength] = useState(null);
+  const [measuring, setMeasuring] = useState(false), [length, setLength] = useState(null), [over2, setOver2] = useState(false);
   const kind = kindOf(name || src);
 
   /* the two measured points and the line between them, put where the model was just drawn */
@@ -339,6 +349,9 @@ export function Model3D({ src, name, size, onPicture }) {
         await new Promise(r => setTimeout(r, 30));  // let the page say "Reading" before the work that blocks it
         const model = await readModel(buf, name || src);
         if (gone) return;
+        const upside = !!model.splats && !!lsGet(SPLATS_OVER, false);
+        if (upside) turnOver(model);
+        setOver2(upside);
         sc.current = scene(cv, model);
         st.model = model; st.points = [];
         sizes.observe(cv);
@@ -428,6 +441,17 @@ export function Model3D({ src, name, size, onPicture }) {
   }, [src]);
 
   const reset = () => { sc.current?.reset(); paint(); };
+  /* a splat file that stands on its head. The browser remembers it, since the files of one maker all stand the same way,
+     and the Gallery card gets the picture of the model as it stands now */
+  const turnIt = () => {
+    const s = sc.current, st = state.current;
+    if (!s || !st.model?.splats || s.lost()) return;
+    turnOver(st.model); s.turned();
+    lsSet(SPLATS_OVER, !over2); setOver2(!over2);
+    s.draw(st.backdrop);  // the snapshot must be taken in the same step as a draw
+    const pic = onPicture && snapshot(canvas.current);
+    if (pic) onPicture(pic, true);
+  };
   const pct = load ? Math.round(load.part * 100) : 0, solid = info?.solid;
   const sound = solid && solid.closed && !solid.flipped;
   /* the canvas is new for each file: a canvas keeps one drawing context for life, and the last model's was given back */
@@ -445,6 +469,7 @@ export function Model3D({ src, name, size, onPicture }) {
       <span class="m3d-hint">${!measuring ? "Drag to turn, scroll or pinch to zoom, right-drag to move" : length != null ? html`<span>Distance:</span> <b class="mono">${nice(length)}</b> <span>in the units of the file</span>` : "Click two points on the model"}</span>
       <span class="m3d-acts">
         ${!info.points && html`<button class="btn sm" aria-pressed=${measuring} onClick=${measure}><${I} n="ruler" />Measure</button>`}
+${info.points && html`<button class="btn sm" aria-pressed=${over2} title="For a file that stands on its head. This browser remembers it for every splat file." onClick=${turnIt}><${I} n="arrow-up" />Turn over</button>`}
         <button class="btn sm" aria-pressed=${turning} onClick=${() => setTurning(t => !t)}><${I} n="refresh-cw" />Turn</button>
         <button class="btn sm" onClick=${() => setBackdrop(b => b === "dark" ? "light" : "dark")}><${I} n=${backdrop === "dark" ? "sun" : "moon"} />${backdrop === "dark" ? "Light background" : "Dark background"}</button>
         <button class="btn sm" onClick=${reset}><${I} n="maximize-2" />Reset view</button></span></div>`}

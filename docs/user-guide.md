@@ -42,8 +42,10 @@ solid**, which a printer needs: every edge must belong to exactly two faces. A c
 takes the corner itself, so an edge can be measured exactly. It works on GLB models too.
 
 A **splat file** (SPZ, versions 2 and 3: a cloud of soft coloured points, which some 3D models write beside their
-mesh) is drawn as points; it has no surface to measure. Files packed with Draco or meshopt, and splat files of other
-versions, are not drawn: download those.
+mesh) is drawn as points; it has no surface to measure. Many tools write splat files with "up" pointing down: if
+yours stands on its head, press *Turn over*. The browser remembers it for every splat file, and the Gallery card gets
+the picture the right way up. Files packed with Draco or meshopt, and splat files of other versions, are not drawn:
+download those.
 
 **Chat.** *Saved chats* lists your conversations; they are kept in this browser only. With a model that can see,
 add a picture with the picture button, by pasting it or by dropping it on the message box. *Ask another model* under

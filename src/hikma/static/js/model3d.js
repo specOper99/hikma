@@ -246,6 +246,19 @@ export function parseSPZ(raw) {
   return { meshes: [], tris: 0, min, max, note: null, splats: { count: n, positions, colors, cov } };
 }
 
+/* Splat files written by training tools often have "up" pointing down. Half a turn about the x axis stands such a file
+   upright, and a second one puts it back. The model itself is changed. */
+export function turnOver(model) {
+  const s = model.splats;
+  if (!s) return model;
+  for (let i = 0; i < s.count; i++) {
+    s.positions[i * 3 + 1] = -s.positions[i * 3 + 1]; s.positions[i * 3 + 2] = -s.positions[i * 3 + 2];
+    s.cov[i * 6 + 1] = -s.cov[i * 6 + 1]; s.cov[i * 6 + 2] = -s.cov[i * 6 + 2];  // each blob turns with its place: its xy and xz parts change sign
+  }
+  for (const k of [1, 2]) [model.min[k], model.max[k]] = [-model.max[k], -model.min[k]];
+  return model;
+}
+
 /* The order to draw splats in, the farthest first, seen along `forward`. Depths are put in 65536 steps and counted. */
 export function splatOrder(positions, forward, order = new Uint32Array(positions.length / 3)) {
   const n = positions.length / 3, depth = new Float32Array(n), [fx, fy, fz] = forward;

@@ -281,6 +281,17 @@ async function pressTheButtons() {
         await until(`document.querySelector("dialog.viewer .m3d-over line").style.display !== "none"`, "the line between the two measured points");
       }
       if (file === "pomegranate" && await evaluate(`!!document.querySelector("dialog.viewer .m3d-acts").innerText.includes("Measure")`)) fail(where, "a splat file offers measuring, which needs a surface");
+      if (file === "pomegranate") {  // a splat file that stands on its head is turned over, and the browser remembers it
+        const pressed = `[...document.querySelectorAll("dialog.viewer .m3d-acts .btn")].find(b => b.innerText.trim() === "Turn over")?.getAttribute("aria-pressed")`;
+        if (await evaluate(pressed) !== "false") fail(where, "a splat file has no Turn over button, or it starts pressed");
+        await click("Turn over", `document.querySelector("dialog.viewer")`);
+        await until(`${pressed} === "true" && localStorage.getItem("hikma.splatsOver") === "true"`, "the splats turned over and remembered");
+        const turned = await pixels();
+        if (String(turned.corner) === String(turned.middle)) fail(where, "the pomegranate was not drawn after it was turned over");
+        await click("Turn over", `document.querySelector("dialog.viewer")`);
+        await until(`${pressed} === "false" && localStorage.getItem("hikma.splatsOver") === "false"`, "the splats put back as they were");
+      }
+      if (file !== "pomegranate" && await evaluate(`!!document.querySelector("dialog.viewer .m3d-acts").innerText.includes("Turn over")`)) fail(where, "a mesh offers Turn over, which is for splat files");
     }
     await click("Close", `document.querySelector("dialog.viewer")`);
     await until(`!document.querySelector("dialog.viewer")`, "the 3D viewer closed");

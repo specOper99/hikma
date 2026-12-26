@@ -102,6 +102,13 @@ def test_the_viewers_picture_becomes_the_cards_picture(out, tmp_path):
     assert kept == "480,360"  # drawn again at the usual size
     assert studio.model_picture({"file": "3d/kettle.glb", "picture": picture}) == "This model already has its picture"
     assert not list((tmp_path / "data/thumbs").glob("*.new"))
+    # a model that was turned over in the viewer: its new picture takes the place of the old one, and only when asked so
+    first = next((tmp_path / "data/thumbs").glob("*.jpg")).read_bytes()
+    other = "data:image/jpeg;base64," + base64.b64encode(jpeg(tmp_path / "turned.jpg", size="640x640").read_bytes()).decode()
+    assert studio.model_picture({"file": "3d/kettle.glb", "picture": other, "again": "yes"}) == "This model already has its picture"
+    assert next((tmp_path / "data/thumbs").glob("*.jpg")).read_bytes() == first
+    assert studio.model_picture({"file": "3d/kettle.glb", "picture": other, "again": True}) == "Kept"
+    assert len(list((tmp_path / "data/thumbs").glob("*.jpg"))) == 1 and next((tmp_path / "data/thumbs").glob("*.jpg")).read_bytes() != first
 
 
 @needs_ffmpeg

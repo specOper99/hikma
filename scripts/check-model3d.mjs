@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const { ModelError, SPLATS_MOST, computeNormals, dimensions, kindOf, mat4, nice, parseGLB, parseModel, parseSPZ, parseSTL, pick, readModel, solidity, splatOrder } = await import(join(ROOT, "src/hikma/static/js/model3d.js"));
+const { ModelError, SPLATS_MOST, computeNormals, dimensions, kindOf, mat4, nice, parseGLB, parseModel, parseSPZ, parseSTL, pick, readModel, solidity, splatOrder, turnOver } = await import(join(ROOT, "src/hikma/static/js/model3d.js"));
 
 /* a GLB from a description and its binary part */
 function glb(doc, bin = new Uint8Array(0)) {
@@ -185,6 +185,22 @@ test("a splat file is read: places, colours, opacity and each blob's shape", () 
   }
   const big = spz(2, [{ at: [-300.5, 0, 0], alpha: 255, rgb: [0.5, 0.5, 0.5], size: [1, 1, 1] }], { frac: 8 });
   near(parseSPZ(big).splats.positions, [-300.5, 0, 0], "a negative place with fewer fraction bits");
+});
+
+test("a splat file that stands on its head is turned over, and back", () => {
+  const EIGHTH_Z = [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)];  // long along the line x = y
+  const m = parseSPZ(spz(3, [{ at: [0.5, -0.25, 1], alpha: 200, rgb: [1, 0.5, 0], size: [0.1, 0.01, 0.01], turn: EIGHTH_Z }, { at: [-1, 2, -2], alpha: 51, rgb: [0.2, 0.2, 0.9], size: [0.1, 0.01, 0.01] }]));
+  const before = { positions: [...m.splats.positions], cov: [...m.splats.cov], min: [...m.min], max: [...m.max] };
+  assert.ok(before.cov[1] > 0.004, "the first blob leans towards +x +y");
+  assert.equal(turnOver(m), m);
+  near(m.splats.positions, [0.5, 0.25, -1, -1, -2, 2], "half a turn about x: what was above is below, what was in front is behind");
+  assert.ok(Math.abs(m.splats.cov[1] + before.cov[1]) < 1e-9 && m.splats.cov[0] === before.cov[0] && m.splats.cov[3] === before.cov[3], "the blob turned with its place: it leans towards +x -y now");
+  near([m.min[1], m.max[1], m.min[2], m.max[2]], [-before.max[1], -before.min[1], -before.max[2], -before.min[2]], "the box around it turned too");
+  assert.equal(m.min[0], before.min[0]);
+  turnOver(m);
+  near(m.splats.positions, before.positions, "a second turn puts it back"); near(m.splats.cov, before.cov, "and its blobs"); near([...m.min, ...m.max], [...before.min, ...before.max], "and its box");
+  const mesh = { meshes: [{}], min: [0, 0, 0], max: [1, 2, 3] };
+  assert.deepEqual(turnOver(mesh).max, [1, 2, 3], "a mesh is left as it is");
 });
 
 test("a splat file that cannot be shown says why", () => {

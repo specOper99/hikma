@@ -363,11 +363,12 @@ export function Viewer({ it, ui, onClose, onChanged }) {
   const asTemplate = async () => { const d = await api("template", { file: it.rel }); if (d.ok) { ui.toast(d.message); onClose(); go("create"); } else ui.toast(d.error, true); };
   const del = () => ui.act("del:" + it.rel, "output-delete", { files: [it.rel] }, { title: "Move to the trash?", text: it.rel + " goes to the server's Trash, where it can be restored.", yes: "Move to trash", danger: true })
     .then(() => { onClose(); onChanged && onChanged(); });
-  /* the first look at a 3D model leaves its picture for the Gallery card, if the card has none yet */
-  const keep = async (picture) => {
-    const has = await fetch("/api/thumb?f=" + encodeURIComponent(it.rel) + "&m=" + it.mtime).then(r => r.ok, () => true);
+  /* the first look at a 3D model leaves its picture for the Gallery card, if the card has none yet; a model that was
+     turned over leaves its new picture in place of the old one */
+  const keep = async (picture, again = false) => {
+    const has = !again && await fetch("/api/thumb?f=" + encodeURIComponent(it.rel) + "&m=" + it.mtime).then(r => r.ok, () => true);
     if (has) return;
-    const d = await api("model-picture", { file: it.rel, picture }).catch(() => null);
+    const d = await api("model-picture", { file: it.rel, picture, again }).catch(() => null);
     if (d?.ok && it._pictured) it._pictured();
   };
   return html`<${Modal} cls="media viewer" onClose=${onClose} label=${it.rel}>

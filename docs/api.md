@@ -119,7 +119,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/restore` | admin | `{"backup": "<contents of a backup file>", "parts": ["settings.json", "schedule.json"]}` |
 | `/api/chat-stream` | operator | `{"model": "qwen4", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 2048, "temperature": 0.7, "thinking": false, "_": "server-sent events, as the OpenAI API streams"}` |
 | `/api/speedtest` | operator | `{"model": "qwen4"}` |
-| `/api/model-picture` | operator | `{"file": "3d/x.glb", "picture": "data:image/jpeg;base64,…", "_": "the 3D viewer keeps the picture it drew, for the Gallery card"}` |
+| `/api/model-picture` | operator | `{"file": "3d/x.glb", "picture": "data:image/jpeg;base64,…", "again": false, "_": "the 3D viewer keeps the picture it drew, for the Gallery card; again: true replaces the one kept"}` |
 | `/api/output-delete` | admin | `{"files": ["video/x.mp4"], "_": "moves to the trash"}` |
 | `/api/template` | operator | `{"file": "<output file>", "or job": "<ComfyUI job id>", "or id": "<template id> + name/favorite/delete"}` |
 | `/api/create` | operator | `{"template": "<id>", "texts": {"6.text": "a cat"}, "numbers": {"3.steps": 8}, "seeds": {"3.seed": "random"}, "images": {"10.image": "<uploaded name>"}, "count": 1, "force": "true queues a job even when its past peak memory would not fit now"}` |

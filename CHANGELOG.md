@@ -24,7 +24,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **More in the 3D viewer.** Splat files (SPZ, versions 2 and 3) are drawn in the page as the clouds of soft points
   they are, sorted again only when the view turns. A printable part (STL) says whether it is a closed solid, with its
   volume, or how many edges are open or shared by too many faces. *Measure* gives the distance between two points
-  clicked on a model, snapping to a corner that is near.
+  clicked on a model, snapping to a corner that is near. A splat file that stands on its head (many tools write them
+  with "up" pointing down) is put right with *Turn over*, which the browser remembers.
 - **A tool can ask before it goes on.** A program prints one `@ask` line with a question, the things it has made so
   far and up to four choices; its run on the Tools page then shows the pictures and the buttons, the Now page says
   that it waits, and the phone gets an alert (*Questions from tools*). Items can be marked, and their text changed

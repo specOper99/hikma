@@ -350,7 +350,9 @@ def _thumbs_trim():
 
 
 def model_picture(body):
-    """Keep the picture that the 3D viewer drew of a model in someone's browser, for the model's Gallery card."""
+    """Keep the picture that the 3D viewer drew of a model in someone's browser, for the model's Gallery card.
+
+    The first picture stays, unless the viewer says that the model was turned over (again: true)."""
     rel = str(body.get("file") or "")
     p = (OUTPUTS / rel).resolve()
     if not rel or not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file() or OUTPUT_TYPES.get(p.suffix.lower()) != "3d":
@@ -363,7 +365,7 @@ def model_picture(body):
     if not raw.startswith(b"\xff\xd8\xff") or len(raw) > 280_000:
         raise HikmaError("the picture must be a small JPEG")
     t = _thumb_file(rel, p)
-    if t.exists():
+    if t.exists() and body.get("again") is not True:
         return "This model already has its picture"
     t.parent.mkdir(parents=True, exist_ok=True)
     new = t.with_suffix(".new")
