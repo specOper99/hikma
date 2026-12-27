@@ -1,7 +1,7 @@
 /* Hikma dashboard · pages/tools.js: the owner's own programs, with a form, progress and results */
 import { html, useState, useEffect } from "../preact.js";
 import { Modal, NumberInput, Seg, TextModal, Toggle, useJSON } from "../components.js";
-import { GB, I, KIND_ICON, Kind, ago, api, clock, dur, lsGet, lsSet, now, riskText } from "../lib.js";
+import { GB, I, KINDS, KIND_ICON, Kind, ago, api, clock, dur, kindOf, lsGet, lsSet, now, riskText } from "../lib.js";
 import { usualText } from "./now.js";
 
 const STATE = {
@@ -304,6 +304,24 @@ function ToolEditor({ name, ui, onClose }) {
 /* only one file of a tool is "the result of the step before": choosing it for one field takes it from the others */
 const f_one = (t, name, x, old) => { if (x?.prev && old) for (const k of Object.keys(old)) if (k !== name && old[k]?.prev) old[k] = null; return x; };
 
+/* The tools to choose from. A few stand in one row; many are grouped by the kind of work, each kind with its
+   colour, and a box finds one by a word of its name or of what it does. */
+function Picker({ tools, runs, sel, onPick }) {
+  const [q, setQ] = useState("");
+  const busy = (x) => runs.some(r => r.tool === x.name && r.status === "running");
+  const card = (x, many) => html`<button role="tab" aria-selected=${String(x.name === sel)} class="tpl" key=${x.name} title=${many ? x.detail : null} onClick=${() => onPick(x.name)}>
+    <${Kind} n=${x.icon} /><span><b translate="no">${x.label}</b>${(!many || busy(x)) && html`<small>${busy(x) ? "running" : x.gpu ? "uses the GPU" : ""}</small>`}</span></button>`;
+  if (tools.length <= 6) return html`<div class="tplrow" data-span="12" role="tablist" aria-label="Tools">${tools.map(x => card(x, false))}</div>`;
+  const word = q.trim().toLowerCase();
+  const shown = tools.filter(x => !word || (x.label + " " + x.detail).toLowerCase().includes(word));
+  return html`<section class="toolpick" data-span="12">
+    <div class="inp-i sm-s"><${I} n="search" /><input class="inp" type="search" placeholder="Find a tool" aria-label="Find a tool" value=${q} onInput=${e => setQ(e.currentTarget.value)} /></div>
+    ${KINDS.map(([k, name]) => [k, name, shown.filter(x => kindOf(x.icon) === k)]).filter(g => g[2].length).map(([k, name, list]) => html`<div class="toolgroup" key=${k}>
+      <h3 class="toolhead" data-k=${k}>${name}</h3><div class="toolgrid" role="tablist" aria-label=${name}>${list.map(x => card(x, true))}</div></div>`)}
+    ${!shown.length && html`<p class="muted sm">No tool has that word.</p>`}
+  </section>`;
+}
+
 export function ToolsPage({ S, ui }) {
   const live = (S.tools?.running || []).length > 0 || (S.tools?.queued || []).length > 0;
   const [T, reload] = useJSON("tools", [live], live ? 2500 : 15000);
@@ -337,15 +355,16 @@ export function ToolsPage({ S, ui }) {
     reload();
   };
   const finished = T.runs.filter(r => !["running", "cancelling", "queued"].includes(r.status)).length;
+  /* where the list of tools fills the screen (a phone), choosing one brings its form into view */
+  const pick = (name) => { setSel(name); requestAnimationFrame(() => { const f = document.getElementById("tool-form"); if (f && f.getBoundingClientRect().top > innerHeight * 0.6) f.scrollIntoView({ behavior: "smooth", block: "start" }); }); };
   return html`<div class="grid page">
     <div class="pagehead withact"><div><h1>Tools</h1><p class="muted">Your own programs, started from any device. Hikma runs them, shows how far they are, keeps what they make and tells your phone when they end.</p></div>
       ${T.editor && admin && html`<button class="btn" onClick=${() => setEdit({ name: null })}><${I} n="plus" />Add a tool</button>`}</div>
     ${T.problems.map(p => html`<div class="alert warn" data-span="12" key=${p}><${I} n="triangle-alert" /><span>A tool in the settings was left out: <span translate="no">${p}</span></span></div>`)}
     ${!T.tools.length ? html`<section class="panel" data-span="12"><div class="empty"><${I} n="workflow" /><span>No tools yet. List a program in the settings file and it appears here with a form.</span>
       <a class="doclink" href="/docs/tools.md" target="_blank" rel="noopener noreferrer">How to add a tool</a></div></section>` : html`
-    <div class="tplrow" data-span="12" role="tablist" aria-label="Tools">${T.tools.map(x => html`<button role="tab" aria-selected=${String(x.name === t.name)} class="tpl" key=${x.name} onClick=${() => setSel(x.name)}>
-      <${Kind} n=${x.icon} /><span><b translate="no">${x.label}</b><small>${T.runs.some(r => r.tool === x.name && r.status === "running") ? "running" : x.gpu ? "uses the GPU" : ""}</small></span></button>`)}</div>
-    <section class="panel" data-span="12">
+    <${Picker} tools=${T.tools} runs=${T.runs} sel=${t.name} onPick=${pick} />
+    <section class="panel" data-span="12" id="tool-form">
       <div class="ph"><h2><${I} n=${t.icon} /><span translate="no">${t.label}</span></h2>
         ${t.made && admin && html`<div class="acts"><button class="btn sm ghost" onClick=${() => setEdit({ name: t.name })}><${I} n="pencil" />Change</button></div>`}</div>
       ${follows && html`<div class="chainbar"><${I} n="list-ordered" />${chain.map((c, i) => html`<span class="tag" key=${i} translate="no">${i + 1} · ${c.label}</span>`)}

@@ -135,6 +135,9 @@ export const KIND_ICON = { video: "film", image: "image", "3d": "box", audio: "m
 /* each kind of work has one colour everywhere, always with its icon: pictures, video, sound, 3D, text */
 const ICON_KIND = { film: "video", sparkles: "video", image: "image", images: "image", layers: "image", search: "image", mic: "audio", radio: "audio", waves: "audio", eraser: "audio", music: "audio",
   box: "3d", package: "3d", "file-text": "text", "scroll-text": "text", "message-square-text": "text" };
+/* the kind of work a tool's icon stands for, and the kinds in the order they are listed */
+export const kindOf = (icon) => ICON_KIND[icon] || "other";
+export const KINDS = [["video", "Video"], ["image", "Pictures"], ["audio", "Sound and voice"], ["3d", "3D"], ["text", "Text"], ["other", "Other"]];
 export const Kind = ({ k, n, s }) => html`<span class="kind" data-k=${k || ICON_KIND[n] || "other"}><${I} n=${n || KIND_ICON[k] || "image"} s=${s} /></span>`;
 export const go = (page, extra) => { location.hash = "#" + page; if (extra) sessionStorage.setItem("hikma.goto", JSON.stringify(extra)); };
 export const takeGoto = () => { try { const v = JSON.parse(sessionStorage.getItem("hikma.goto") || "null"); sessionStorage.removeItem("hikma.goto"); return v; } catch (e) { return null; } };

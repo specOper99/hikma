@@ -53,6 +53,8 @@ export function RemoveModel({ p, onDone }) {
 const CTX_SIZES = [4096, 8192, 16384, 32768, 65536, 131072, 262144];
 
 /* Context length, thinking limit, LoRA and chat template of one chat model. onDone gets only what changed. */
+/* the usual limits on a model's thinking, in tokens */
+const THINK = [1024, 2048, 4096, 8192, 16384];
 export function ModelSettings({ p, inv, onDone }) {
   const lora0 = p.files.find(f => f.role === "lora")?.path || "";
   const think0 = p.thinking == null ? "default" : String(p.thinking) === "0" ? "off" : "limit";
@@ -77,6 +79,7 @@ export function ModelSettings({ p, inv, onDone }) {
     if (custom ? text !== was : !!p.template) body.template = custom ? text : "";
     onDone(Object.keys(body).length ? body : null);
   };
+  const [ownLimit, setOwnLimit] = useState(false);
   const bad = (think === "limit" && !(+limit >= 1 && +limit <= 1000000)) || (custom && !text.trim());
   return html`<${Modal} cls="confirm ms-wide" onClose=${() => onDone(null)} label=${"Settings: " + p.name}>
     <div class="body"><h3>Settings</h3><p translate="no">${p.name}</p>
@@ -86,7 +89,9 @@ export function ModelSettings({ p, inv, onDone }) {
           ${sizes.map(n => html`<option value=${String(n)}>${`${Math.round(n / 1024)}K tokens`}</option>`)}</select></label>
       <div class="field"><span>Thinking</span>
         <div class="ms-row"><${Seg} label="Thinking" value=${think} onChange=${setThink} options=${[["default", "The model's own"], ["off", "Off"], ["limit", "Limit"]]} />
-          ${think === "limit" && html`<label class="ms-num"><input class="inp" type="number" min="1" max="1000000" step="100" value=${limit} onInput=${e => setLimit(e.currentTarget.value)} aria-label="Thinking limit in tokens" /><span>tokens</span></label>`}</div>
+          ${think === "limit" && html`<${Seg} label="Thinking limit in tokens" value=${THINK.includes(+limit) && !ownLimit ? +limit : "own"} onChange=${x => { setOwnLimit(x === "own"); if (x !== "own") setLimit(String(x)); }}
+            options=${[...THINK.map(n => [n, `${n / 1024}K`]), ["own", "Other…"]]} />`}
+          ${think === "limit" && (ownLimit || !THINK.includes(+limit)) && html`<label class="ms-num"><input class="inp" type="number" min="1" max="1000000" step="100" value=${limit} onInput=${e => setLimit(e.currentTarget.value)} aria-label="Thinking limit in tokens" /><span>tokens</span></label>`}</div>
         <small class="muted">A limit stops a model that spends its whole answer thinking.</small></div>
       <label class="field"><span>LoRA (a small add-on file that changes how the model answers)</span>
         <select class="sel" value=${lora} onChange=${e => setLora(e.currentTarget.value)}>

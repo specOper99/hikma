@@ -2116,9 +2116,59 @@ TOOLS = [  # what an owner might list in the settings: scripts that chain severa
             _f("marks", "check", "Add the vowel marks first", hint="For Standard Arabic.", advanced=True),
         ],
     },
+    {
+        "name": "sharpen",
+        "label": "Sharpen a video",
+        "detail": "Makes a video twice as large with more detail, and twice as smooth.",
+        "icon": "sparkles",
+        "gpu": True,
+        "resume": True,
+        "fields": [
+            _f("file", "file", "Video", True, accept=[".mp4", ".mov", ".mkv"]),
+            _f("only", "choice", "Do", options=["both", "larger", "smoother"], default="both"),
+        ],
+    },
+    {
+        "name": "layers",
+        "label": "Picture to layers",
+        "detail": "Takes a picture apart into its objects, each on a layer of its own with a clear background.",
+        "icon": "layers",
+        "gpu": True,
+        "resume": False,
+        "fields": [
+            _f("picture", "file", "Picture", True, accept=[".png", ".jpg", ".jpeg", ".webp"]),
+            _f("count", "number", "Layers", min=2, max=8, step=1, default=4),
+        ],
+    },
+    {
+        "name": "read",
+        "label": "Document to speech",
+        "detail": "Reads a document aloud: the text is taken from its pages, tidied for speaking and spoken.",
+        "icon": "file-text",
+        "gpu": True,
+        "resume": True,
+        "fields": [
+            _f("file", "file", "Document", True, accept=[".pdf", ".docx", ".txt"]),
+            _f(
+                "translate",
+                "choice",
+                "Translate into",
+                options=["arabic", "english", "french"],
+                hint="Leave empty to read it in its own language.",
+            ),
+        ],
+    },
 ]
 BOTH = "A chat request and a ComfyUI job are running at once. They share the GPU, so both are slower."
-TOOL_SECS = {"film": 2460, "minutes": 610, "model3d": 330, "voice": 45}  # what a run of each takes on the real machine
+TOOL_SECS = {
+    "film": 2460,
+    "minutes": 610,
+    "model3d": 330,
+    "voice": 45,
+    "sharpen": 1500,
+    "layers": 95,
+    "read": 420,
+}  # what a run of each takes on the real machine
 
 
 def usual(took: float, wh: float, peak: int | None = None, step: float | None = None) -> dict:
@@ -2149,6 +2199,9 @@ TOOL_STEPS = {
     "minutes": ["Writing down who said what", "Writing down who said what", "Writing the minutes"],
     "voice": ["Preparing the text", "Speaking", "Checking that every word is heard"],
     "model3d": ["Cutting the object out of its background", "Building the 3D model", "Building the 3D model"],
+    "sharpen": ["Making it larger: part 1 of 3", "Making it larger: part 2 of 3", "Making it larger: part 3 of 3", "Making it smoother"],
+    "layers": ["Finding the objects", "Cutting each one out"],
+    "read": ["Reading the pages", "Tidying the text for speaking", "Speaking"],
 }
 TOOL_LOG = """Job folder: ~/Pictures/AI/films/20260101-lighthouse
 Story: The Keeper's Bottle (5 scenes). You can edit script.json in the job folder and run again.

@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Tools grouped by the kind of work.** With more than six tools the Tools page lists them under *Video*,
+  *Pictures*, *Sound and voice*, *3D* and *Text*, each kind in its colour, with a box that finds a tool by a word
+  of its name or of what it does; on a phone, choosing one brings its form into view. The alert rules are sliders
+  within the range each takes, a model's thinking limit is a choice of usual sizes, and booking the GPU offers the
+  usual reasons to pick. The demo has seven tools, so it shows the groups.
 - **Forms that ask for choices, not typing.** A tool's form picks its control from what the field says
   (docs/tools.md): a `choice` of a few words is a row of buttons and `other = true` adds a word of one's own; the
   new kind `tags` takes several of a list as buttons that stay pressed; a `number` gets a less and a more button or

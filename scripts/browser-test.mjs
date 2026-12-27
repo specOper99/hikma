@@ -160,6 +160,12 @@ async function pressTheButtons() {
   await until(`(document.querySelector("dialog[open] pre") || {}).innerText?.includes("Job folder")`, "the log of a run");
   await click("Close", `document.querySelector("dialog[open]")`);
 
+  /* many tools: grouped by the kind of work, and found by a word of what they do */
+  await until(`document.querySelectorAll("main .toolpick .toolhead").length >= 4 && document.querySelectorAll("main .toolpick [role=tab]").length === 7`, "the tools grouped by kind");
+  await type("main .toolpick input", "layer");
+  await until(`[...document.querySelectorAll("main .toolpick [role=tab]")].map(t => t.innerText.trim()).join() === "Picture to layers"`, "one tool found by a word");
+  await type("main .toolpick input", "");
+  await until(`document.querySelectorAll("main .toolpick [role=tab]").length === 7`, "every tool again");
   /* a form that asks for little typing: a saved voice from a list, a tone from buttons, the rest under More options */
   await click("Text to voice");
   await until(`!!document.querySelector("main .createform .altf")`, "the switch between the ways to choose a voice");

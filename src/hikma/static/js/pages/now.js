@@ -11,10 +11,12 @@ const using = (g) => g.using.map((u, i) => html`${i > 0 && " · "}<span>${u.text
 const leftText = (left, usual) => left == null ? null : left > 0 ? `about ${dur(left)} left` : usual ? "longer than its past runs" : null;
 
 /* who has the GPU: the booking, with a way to make and end one */
+/* the usual reasons to book the GPU: one touch, or one's own words */
+const WHYS = ["Testing a model", "Making a video", "Making pictures", "Speech work", "Maintenance"];
 export function Booking({ g, ui, reload }) {
-  const [open, setOpen] = useState(false), [minutes, setMinutes] = useState(30), [why, setWhy] = useState("");
+  const [open, setOpen] = useState(false), [minutes, setMinutes] = useState(30), [why, setWhy] = useState(""), [picked, setPicked] = useState("");
   const c = g?.claim;
-  const book = () => ui.act("gpu-claim", "gpu-claim", { minutes, why }).then(() => { setOpen(false); setWhy(""); reload(); });
+  const book = () => ui.act("gpu-claim", "gpu-claim", { minutes, why }).then(() => { setOpen(false); setWhy(""); setPicked(""); reload(); });
   return html`<section class="panel booking" data-span="12" aria-label="GPU booking">
     <div class="bk-line"><span class=${"led " + (c ? "warn" : g?.free ? "ok" : "warn blink")}></span>
       <div class="nm"><b>${c ? html`Booked by <span translate="no">${c.by}</span> until ${clock(c.until)}` : g?.free ? "The GPU is free" : "The GPU is in use"}</b>
@@ -24,7 +26,9 @@ export function Booking({ g, ui, reload }) {
         : html`<button class="btn sm" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}><${I} n="calendar-clock" />Book the GPU</button>`}</div>
     ${c && g.using?.length > 0 && html`<p class="pnote">${using(g)}</p>`}
     ${open && !c && html`<div class="bk-form"><${Seg} label="For how long" value=${minutes} onChange=${setMinutes} options=${[[15, "15 min"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"]]} />
-      <input class="inp" maxlength="120" placeholder="What for (others see this)" aria-label="What for" value=${why} onInput=${e => setWhy(e.currentTarget.value)} onKeyDown=${e => e.key === "Enter" && book()} />
+      <div class="pks" role="group" aria-label="What for">${WHYS.map(w => html`<button type="button" class="pk" key=${w} aria-pressed=${String(picked === w)}
+        onClick=${e => { const on = picked !== w; setPicked(on ? w : ""); setWhy(on ? e.currentTarget.textContent.trim() : ""); }}>${w}</button>`)}</div>
+      <input class="inp" maxlength="120" placeholder="What for (others see this)" aria-label="What for" value=${why} onInput=${e => { setPicked(""); setWhy(e.currentTarget.value); }} onKeyDown=${e => e.key === "Enter" && book()} />
       <button class="btn primary" disabled=${ui.busy.has("gpu-claim")} onClick=${book}>Book</button></div>`}
   </section>`;
 }

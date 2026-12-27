@@ -1,6 +1,6 @@
 /* Hikma dashboard · pages/ops.js */
 import { html, useState, useEffect, useRef } from "../preact.js";
-import { Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
+import { NumberInput, Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
 import { ago, api, cap, GB, GiB, I, loc, MB, mname, now, rate, tstamp, uptime } from "../lib.js";
 import { CrashPanel } from "./crashes.js";
 import { PowerPanel } from "./power.js";
@@ -227,12 +227,12 @@ export function AlertRulesPanel({ ui }) {
   const [R, reload] = useJSON("alert-rules", [], 0), [v, setV] = useState(null);
   useEffect(() => { if (R) setV(R); }, [R]);
   if (!v) return null;
-  const rows = [["gpu_mem", "GPU memory above", "%"], ["ram_free_gib", "Free memory below", "GiB"], ["gpu_temp", "GPU temperature above", "°C"],
-    ["cpu_temp", "CPU temperature above", "°C"], ["disk", "Disk fuller than", "%"]];
+  const rows = [["gpu_mem", "GPU memory above", "%", 50, 99], ["ram_free_gib", "Free memory below", "GiB", 1, 64], ["gpu_temp", "GPU temperature above", "°C", 60, 105],
+    ["cpu_temp", "CPU temperature above", "°C", 60, 105], ["disk", "Disk fuller than", "%", 50, 99]];
   const dirty = R && rows.some(([k]) => +v[k] !== R[k]);
   return html`<${Panel} id="s-rules" span=${6} title="Alert rules" icon="bell" acts=${dirty && html`<button class="btn sm primary" onClick=${() => ui.act("rules", "alert-rules", Object.fromEntries(rows.map(([k]) => [k, +v[k]]))).then(reload)}>Save</button>`}>
     <p class="pnote">When to warn on the dashboard and on your phone.</p>
-    <div class="rows">${rows.map(([k, t, u]) => html`<div key=${k}><div class="nm"><b>${t}</b></div>
-      <div class="end"><input class="inp num-in" type="number" value=${v[k]} onInput=${e => setV({ ...v, [k]: e.currentTarget.value })} aria-label=${t} /><span class="muted sm w30">${u}</span></div></div>`)}</div>
+    <div class="rows">${rows.map(([k, t, u, lo, hi]) => html`<div key=${k}><div class="nm"><b>${t}</b></div>
+      <div class="end"><${NumberInput} look="slider" label=${t} min=${lo} max=${hi} step=${1} value=${v[k] === "" ? null : +v[k]} onChange=${x => setV({ ...v, [k]: x ?? "" })} /><span class="muted sm w30">${u}</span></div></div>`)}</div>
   <//>`;
 }

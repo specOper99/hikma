@@ -773,6 +773,17 @@ label.btn { cursor: pointer; }
 .kind[data-k="image"] { --k: var(--k-image); } .kind[data-k="video"] { --k: var(--k-video); } .kind[data-k="audio"] { --k: var(--k-audio); }
 .kind[data-k="3d"] { --k: var(--k-3d); } .kind[data-k="text"] { --k: var(--k-text); } .kind[data-k="other"] { --k: var(--k-other); }
 .rows .kind { width: 26px; height: 26px; }
+/* many tools: grouped by the kind of work, the kind's name in its colour beside its tools */
+.toolpick { grid-column: 1 / -1; display: grid; gap: 8px; }
+.toolpick > .inp-i { max-width: 300px; }
+.toolgroup { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.toolhead { margin: 0; padding-top: 11px; font: 600 11.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.toolhead::before { content: ""; width: 8px; height: 8px; border-radius: 3px; background: var(--k, var(--muted)); flex: none; }
+.toolhead[data-k="image"] { --k: var(--k-image); } .toolhead[data-k="video"] { --k: var(--k-video); } .toolhead[data-k="audio"] { --k: var(--k-audio); }
+.toolhead[data-k="3d"] { --k: var(--k-3d); } .toolhead[data-k="text"] { --k: var(--k-text); }
+.toolgrid { display: flex; flex-wrap: wrap; gap: 8px; }
+.toolgrid .tpl { min-width: 0; max-width: 100%; padding: 7px 12px 7px 8px; }
+@media (max-width: 720px) { .toolgroup { grid-template-columns: minmax(0, 1fr); } .toolhead { padding-top: 4px; } }
 .createform { display: grid; gap: 14px; padding: 0 var(--pad) var(--pad); }
 .numgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .numgrid .inp { width: 100%; }
@@ -1021,6 +1032,7 @@ main a { overflow-wrap: anywhere; }  /* long addresses (Tailscale names) wrap on
 .slide { display: flex; align-items: center; gap: 12px; max-width: 460px; }
 .slide input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--accent); height: 28px; }
 .slide .inp { width: 92px; font-family: var(--num); }
+.rows .end .slide { width: min(300px, 44vw); gap: 8px; } .rows .end .slide .inp { width: 68px; } .rows .end .slide input[type="range"] { min-width: 70px; }
 .seg.multi { flex-wrap: wrap; justify-self: start; max-width: 100%; }
 .altf { gap: 8px; }
 .altbody { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); background: color-mix(in oklab, var(--panel2) 55%, transparent); }
