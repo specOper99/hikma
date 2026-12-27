@@ -56,6 +56,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/ledger?n=60&steps=` | viewer | finished jobs and tool runs, newest first: time, peak memory, GPU energy (steps=1: tools' jobs too) |
 | `/api/now` | viewer | everything that runs (chat, ComfyUI, tools, downloads), what waits, the cost so far, and what slows it down |
 | `/api/preview` | viewer | live preview: whether it is on, and the newest picture of the running job (a data: URL) when there is one |
+| `/api/tool-sound?list=<list>&value=<choice>` | operator | the sound of one choice of a tool's list, such as a saved voice |
 | `/api/tool-editor` | admin | admin: may tools be added here, the programs that can be chosen, and the tools added so far |
 | `/api/gpu` | viewer | the GPU booking, what uses the GPU now, and how long ago the chat model last answered |
 | `/api/stats?days=30` | viewer | tokens, requests, jobs and GPU energy per day; per-model totals; speed tests |

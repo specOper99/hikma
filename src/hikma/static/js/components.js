@@ -65,15 +65,33 @@ export function Media({ o, onClose }) {
       : html`<div class="noprev"><${I} n="file-text" s=${40} /><p>This file has no preview here. Download it to open it.</p></div>`}</div>
   <//>`;
 }
+/* A question before something happens. With c.input ({label, value, max}) it asks for one line of text and answers with it. */
 export function Confirm({ c, onDone }) {
-  const yes = useRef();
-  useEffect(() => { setTimeout(() => yes.current?.parentElement.querySelector(".cancel")?.focus(), 0); }, []);
+  const yes = useRef(), box = useRef();
+  const [typed, setTyped] = useState(c.input?.value || "");
+  useEffect(() => { setTimeout(() => { if (c.input) { box.current?.focus(); box.current?.select(); } else yes.current?.parentElement.querySelector(".cancel")?.focus(); }, 0); }, []);
+  const done = () => onDone(c.input ? typed.trim() || false : true);
   return html`<${Modal} cls="confirm" onClose=${() => onDone(false)} label=${c.title}>
-    <div class="body"><h3>${c.title}</h3><p>${c.text}</p>${c.more && html`<p>${c.more}</p>`}</div>
-    <div class="foot"><button class="btn cancel" onClick=${() => onDone(false)}>Cancel</button>
-      ${c.alt && html`<button class="btn" onClick=${() => onDone("alt")}>${c.alt.label}</button>`}
-      <button ref=${yes} class=${"btn " + (c.danger ? "danger solid" : "primary")} onClick=${() => onDone(true)}>${c.yes || "Confirm"}</button></div>
+    <form class="askform" onSubmit=${e => { e.preventDefault(); done(); }}>
+    <div class="body"><h3>${c.title}</h3>${c.text && html`<p>${c.text}</p>`}${c.more && html`<p>${c.more}</p>`}
+      ${c.input && html`<label class="field"><span>${c.input.label}</span><input ref=${box} class="inp" dir="auto" maxlength=${c.input.max || 80} value=${typed} onInput=${e => setTyped(e.currentTarget.value)} /></label>`}</div>
+    <div class="foot"><button type="button" class="btn cancel" onClick=${() => onDone(false)}>Cancel</button>
+      ${c.alt && html`<button type="button" class="btn" onClick=${() => onDone("alt")}>${c.alt.label}</button>`}
+      <button ref=${yes} class=${"btn " + (c.danger ? "danger solid" : "primary")} disabled=${c.input && !typed.trim()}>${c.yes || "Confirm"}</button></div></form>
   <//>`;
+}
+
+/* A number without typing: with few steps a less and a more button, with more of them a slider beside the box, else the box alone.
+   `start` is where the buttons count from while the box is empty. */
+export function NumberInput({ value, onChange, min, max, step, label, start, look }) {
+  const steps = step ? (max - min) / step : Infinity;
+  const fit = (x) => Math.min(max, Math.max(min, +(+x).toFixed(6)));
+  const from = value ?? start ?? min, empty = value == null || value === "";
+  const box = html`<input class="inp" type="number" min=${min} max=${max} step=${step || "any"} aria-label=${label} value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value === "" ? null : +e.currentTarget.value)} />`;
+  if (look === "stepper" || !look && steps <= 40) return html`<span class="stepper"><button type="button" class="btn icon" aria-label="Less" disabled=${+from <= min} onClick=${() => onChange(fit(+from - step))}><${I} n="minus" /></button>${box}
+    <button type="button" class="btn icon" aria-label="More" disabled=${!empty && +value >= max} onClick=${() => onChange(fit(empty ? +from : +from + step))}><${I} n="plus" /></button></span>`;
+  if (look === "slider" || !look && steps <= 2000) return html`<span class="slide"><input type="range" min=${min} max=${max} step=${step} aria-label=${label} value=${from} onInput=${e => onChange(fit(e.currentTarget.value))} />${box}</span>`;
+  return box;
 }
 
 /* runs of two or more half-width panels flow in two columns; everything else sits on the grid */

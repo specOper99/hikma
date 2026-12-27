@@ -847,3 +847,183 @@ def test_changing_tools_is_for_administrators():
 
     assert "tool-save" not in access.OPERATOR_ACTIONS and "tool-delete" not in access.OPERATOR_ACTIONS
     assert access.GET_ROLES["/api/tool-editor"] == "admin"
+
+
+# ---------- a form that asks for little typing: lists, several of a list, alternatives, more options ----------
+
+
+@pytest.fixture
+def voices(box, monkeypatch):
+    """A folder of saved voices, each with a sample, and a program that lists them with what they are."""
+    folder = box.tmp / "voices"
+    for name in ("Amal", "Idris", ".hidden", "two words"):
+        (folder / name).mkdir(parents=True)
+    (folder / "Amal" / "sample.wav").write_bytes(b"RIFFamal")
+    (folder / "notes.txt").write_text("not a voice")
+    lister = box.tmp / "list-voices"
+    lister.write_text(
+        f"#!{sys.executable}\nprint('Amal   a young woman, warm')\nprint('Idris')\nprint('../etc bad')\nprint('Amal again')\n"
+    )
+    lister.chmod(0o755)
+    lists, problems = tools.parse_lists(
+        {
+            "voices": {"folder": str(folder), "sound": "sample.wav"},
+            "named": {"command": [str(lister)], "folder": str(folder), "sound": "sample.wav"},
+        }
+    )
+    assert not problems
+    monkeypatch.setattr(tools, "LISTS", lists)
+    monkeypatch.setattr(tools, "_lists_seen", {})
+    return folder
+
+
+def form(box, fields):
+    parsed, problems = tools.parse([{**box.spec, "fields": fields}])
+    assert not problems, problems
+    return parsed["film"]
+
+
+def test_a_list_gives_the_choices_that_are_on_the_machine_now(box, voices):
+    assert tools.list_options("voices") == [{"value": "Amal", "note": "", "sound": True}, {"value": "Idris", "note": "", "sound": False}]
+    assert tools.list_options("named") == [
+        {"value": "Amal", "note": "a young woman, warm", "sound": True},
+        {"value": "Idris", "note": "", "sound": False},
+    ]  # the folders are the choices; the program says what each one is (its first word for a name counts)
+    alone, _ = tools.parse_lists({"alone": {"command": tools.LISTS["named"]["argv"]}})
+    tools.LISTS.update(alone)  # a program alone names the choices: a line that is no plain word is left out, and so is a second Amal
+    assert [o["value"] for o in tools.list_options("alone")] == ["Amal", "Idris"]
+    t = form(box, [{"name": "speaker", "label": "Voice", "kind": "choice", "flag": "--speaker", "from": "named"}])
+    shown = tools.tool_public(t)["fields"][0]
+    assert shown["options"] == ["Amal", "Idris"] and shown["notes"] == {"Amal": "a young woman, warm"} and shown["sounds"] == ["Amal"]
+    assert "flag" not in shown
+    assert tools.build(t, {"speaker": "Idris"})[0][-1] == "--speaker=Idris"
+    with pytest.raises(HikmaError, match="choose one of Amal, Idris"):
+        tools.build(t, {"speaker": "Nobody"})
+    (voices / "Noor").mkdir()  # a voice saved a moment ago is there once the list is read again
+    assert "Noor" not in [o["value"] for o in tools.list_options("voices")]
+    assert "Noor" in [o["value"] for o in tools.list_options("voices", fresh=True)]
+    assert tools.list_options("nothing") == []
+
+
+def test_only_the_named_sound_of_a_listed_choice_is_given(box, voices):
+    assert tools.list_sound("voices", "Amal") == voices / "Amal" / "sample.wav"
+    for name, value in (("voices", "Idris"), ("voices", "../Amal"), ("voices", ".hidden"), ("nothing", "Amal"), ("voices", "")):
+        with pytest.raises(HikmaError, match="nothing to listen to"):
+            tools.list_sound(name, value)
+
+
+@pytest.mark.parametrize(
+    "raw,why",
+    [
+        ({"Bad Name": {"folder": "/tmp"}}, "short name"),
+        ({"v": {}}, "a folder or a command"),
+        ({"v": {"command": ["/no/such/program"]}}, "was not found"),
+        ({"v": {"command": "ls"}}, "as a list"),
+        ({"v": {"command": [sys.executable], "sound": "a.wav"}}, "needs folder"),
+        ({"v": {"folder": "/tmp", "sound": "../a.wav"}}, "needs folder"),
+    ],
+)
+def test_a_wrong_list_is_left_out_and_explained(raw, why):
+    lists, problems = tools.parse_lists(raw)
+    assert not lists and why in problems[0]
+
+
+def test_a_choice_may_take_a_word_of_ones_own_only_where_the_settings_say_so(box):
+    t = form(
+        box,
+        [
+            {"name": "idea", "label": "Idea", "kind": "text", "required": True},
+            {
+                "name": "language",
+                "label": "Language",
+                "kind": "choice",
+                "flag": "--language",
+                "options": ["arabic", "english"],
+                "other": True,
+            },
+            {"name": "shape", "label": "Shape", "kind": "choice", "flag": "--shape", "options": ["wide", "tall"]},
+        ],
+    )
+    assert "--language=old  norse".replace("  ", " ") in tools.build(t, {"idea": "x", "language": " old  norse "})[0]
+    for values, why in (
+        ({"shape": "round"}, "choose one of"),
+        ({"language": "a\nb"}, "one short line"),
+        ({"language": "x" * 90}, "one short line"),
+    ):
+        with pytest.raises(HikmaError, match=why):
+            tools.build(t, {"idea": "x", **values})
+
+
+def test_several_of_a_list_reach_the_program_as_one_value(box, voices):
+    t = form(
+        box,
+        [
+            {"name": "idea", "label": "Idea", "kind": "text", "required": True},
+            {"name": "tone", "label": "Tone", "kind": "tags", "flag": "--tone", "options": ["sad", "slower", "warm"], "most": 2},
+            {"name": "more", "label": "More", "kind": "tags", "flag": "--more", "options": ["a"], "other": True},
+            {"name": "who", "label": "Who", "kind": "tags", "flag": "--who", "from": "voices", "required": True},
+        ],
+    )
+    argv, shown = tools.build(t, {"idea": "x", "tone": ["sad", "slower", "sad"], "more": "a, my own", "who": ["Idris"]})
+    assert argv[2:] == ["--tone=sad, slower", "--more=a, my own", "--who=Idris", "x"] and shown["tone"] == "sad, slower"
+    assert "--tone" not in " ".join(tools.build(t, {"idea": "x", "tone": [], "who": ["Amal"]})[0])
+    for values, why in (
+        ({"tone": ["sad", "slower", "warm"]}, "at most 2"),
+        ({"tone": ["angry"]}, "choose from sad, slower, warm"),
+        ({"tone": [1]}, "list of words"),
+        ({"tone": 3}, "list of words"),
+        ({"more": ["x" * 90]}, "one short line"),
+        ({"who": []}, "this is needed"),
+        ({"who": ["Nobody"]}, "choose from Amal, Idris"),
+    ):
+        with pytest.raises(HikmaError, match=why):
+            tools.build(t, {"idea": "x", "who": ["Amal"], **values})
+
+
+def test_fields_that_stand_for_one_another_take_one_answer(box):
+    fields = [
+        {"name": "idea", "label": "Idea", "kind": "text", "required": True},
+        {
+            "name": "speaker",
+            "label": "A saved voice",
+            "kind": "choice",
+            "flag": "--speaker",
+            "options": ["Amal"],
+            "alt": "Voice",
+            "alt_as": "Saved",
+        },
+        {"name": "voice", "label": "Describe the voice", "kind": "text", "flag": "--voice", "alt": "Voice"},
+        {"name": "speed", "label": "Speed", "kind": "number", "flag": "--speed", "min": 0.5, "max": 2, "step": 0.05, "advanced": True},
+        {
+            "name": "take",
+            "label": "Reading",
+            "kind": "number",
+            "flag": "--take",
+            "min": 1,
+            "max": 9,
+            "step": 1,
+            "section": "Fine tuning",
+            "icon": "repeat",
+        },
+    ]
+    t = form(box, fields)
+    shown = {f["name"]: f for f in tools.tool_public(t)["fields"]}
+    assert shown["speaker"]["alt"] == "Voice" and shown["speaker"]["alt_as"] == "Saved" and shown["voice"]["alt_as"] == "Describe the voice"
+    assert shown["speed"]["advanced"] is True and shown["speed"]["step"] == 0.05 and shown["speed"]["whole"] is False
+    assert shown["take"]["whole"] is True and shown["take"]["section"] == "Fine tuning" and shown["take"]["icon"] == "repeat"
+    assert "--voice=an old man" in tools.build(t, {"idea": "x", "voice": "an old man", "speaker": None})[0]
+    with pytest.raises(HikmaError, match="Voice: give A saved voice or Describe the voice, not both"):
+        tools.build(t, {"idea": "x", "voice": "an old man", "speaker": "Amal"})
+    for change, why in (
+        ({"alt": "Voice", "required": True}, "stands for another"),
+        ({"alt": "Voice", "default": "x"}, "stands for another"),
+        ({"alt": "Alone"}, "two or more together"),
+        ({"icon": "Not An Icon"}, "name of an icon"),
+        ({"kind": "number", "min": 1, "max": 2, "step": 0}, "above zero"),
+        ({"kind": "choice", "from": "nowhere"}, "must name a list"),
+        ({"kind": "tags", "options": ["a,b"]}, "no comma"),
+    ):
+        _, problems = tools.parse(
+            [{**box.spec, "fields": [*fields[:3], {"name": "x", "label": "X", "kind": "text", "flag": "--x", **change}]}]
+        )
+        assert problems and why in problems[0], (change, problems)

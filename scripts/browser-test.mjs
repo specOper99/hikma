@@ -160,6 +160,23 @@ async function pressTheButtons() {
   await until(`(document.querySelector("dialog[open] pre") || {}).innerText?.includes("Job folder")`, "the log of a run");
   await click("Close", `document.querySelector("dialog[open]")`);
 
+  /* a form that asks for little typing: a saved voice from a list, a tone from buttons, the rest under More options */
+  await click("Text to voice");
+  await until(`!!document.querySelector("main .createform .altf")`, "the switch between the ways to choose a voice");
+  if (await evaluate(`!!document.querySelector("main .createform .opts")`)) fail(where, "a field behind a switch shows before it is chosen");
+  if (await evaluate(`document.querySelector("main details.fmore").open`)) fail(where, "More options is open before anyone opens it");
+  await click("Saved", `document.querySelector("main .altf")`);
+  await until(`document.querySelectorAll("main .altf .opt").length === 3 && !!document.querySelector("main .altf .opt button[aria-label]")`, "the saved voices as cards that can be listened to");
+  await evaluate(`document.querySelectorAll("main .altf .opt")[1].click()`);
+  await evaluate(`[...document.querySelectorAll("main .pks .pk")].find(b => b.innerText.trim() === "calm").click()`);
+  await until(`!!document.querySelector("main .altf .opt[aria-checked=true]") && document.querySelectorAll("main .pks .pk[aria-pressed=true]").length === 1`, "a voice and a tone chosen without typing");
+  await type("main .createform textarea", "Good morning");
+  await click("Start");
+  await until(`[...document.querySelectorAll("main .runs .task")].some(t => t.querySelector("b").innerText === "Text to voice" && t.innerText.includes("Idris") && t.innerText.includes("calm"))`, "the run with the chosen voice and tone");
+  await until(`[...document.querySelectorAll("main .runs .task.done")].some(t => t.querySelector("b").innerText === "Text to voice")`, "the voice tool finished", 40000);  /* one GPU tool at a time */
+  await click("Idea to film");
+  await until(`!document.querySelector("main .createform .altf")`, "the first tool's form again");
+
   /* a tool that asks before it goes on: mark a picture, change its words, have it made again, then approve */
   const ask = `document.querySelector("main .runs .ask")`;
   await type("main .createform textarea", "A keeper finds a letter in a bottle");
@@ -338,7 +355,11 @@ async function pressTheButtons() {
   await evaluate(`location.hash = "#system"`);
   await until(`${keys}?.querySelectorAll(".keyrow").length === 3 && ${keys}.innerText.includes("/v1")`, "the chat API keys with the address they open");
   await typeIn(`${keys}.querySelector(".tokenform input")`, "kitchen tablet");
-  await typeIn(`${keys}.querySelectorAll(".tokenform input")[1]`, "30000");
+  const pick = (el, value) => evaluate(`(() => { const el = ${el}; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  if (await evaluate(`!!${keys}.querySelector(".tokenform input[type=number]")`)) fail(where, "the daily limit of a new key is a box to type in before Other is chosen");
+  await pick(`${keys}.querySelector(".tokenform select")`, "own");  /* a limit of one's own, after the usual sizes */
+  await until(`!!${keys}.querySelector(".tokenform input[type=number]")`, "the box for a limit of one's own");
+  await typeIn(`${keys}.querySelector(".tokenform input[type=number]")`, "30000");
   await click("Make key", keys);
   await until(`${keys}.querySelector(".tokenbox code")?.innerText.startsWith("hkc_") && ${keys}.querySelectorAll(".keyrow").length === 4`, "the new key, shown once");
   await click("Done", keys);
@@ -346,7 +367,8 @@ async function pressTheButtons() {
   await until(`!${keys}.querySelector(".tokenbox") && ${row}.innerText.includes("0 of 30k tokens today")`, "the new key's row with its limit");
   if ((await evaluate(`${keys}.innerText`)).includes("hkc_")) fail(where, "a chat key is still on the page after Done");
   await click("Limit", row);
-  await typeIn(`${row}.querySelector(".keylimit input")`, "");
+  await until(`${row}.querySelector(".keylimit select")?.value === "own" && ${row}.querySelector(".keylimit input").value === "30000"`, "the limit of a key as it is, ready to change");
+  await pick(`${row}.querySelector(".keylimit select")`, "0");
   await click("Save", row);
   await until(`${row}.innerText.includes("no limit") && !${row}.querySelector(".keylimit")`, "a key with its limit taken off");
   await evaluate(`${row}.querySelector(".switch, [role=switch], input[type=checkbox]").click()`);

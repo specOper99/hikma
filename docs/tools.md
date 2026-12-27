@@ -46,8 +46,9 @@ A tool that is written wrongly is left out, and the Tools page says what is wron
 | kind | The form shows | Reaches the program as |
 |---|---|---|
 | `text` | a line of text (`long = true`: a box of several lines; `max`: the most characters) | the text |
-| `number` | a number between `min` and `max` (whole numbers when both are whole) | the number |
-| `choice` | one of `options` | the chosen word |
+| `number` | a number between `min` and `max` (whole numbers when both are whole; `step`: how far one step goes) | the number |
+| `choice` | one of `options`, or of a list on the machine (`from`) | the chosen word |
+| `tags` | several of `options` or of a list (`most`: how many, 8 unless you say) | the chosen words, joined by a comma and a space |
 | `check` | a switch | its `flag`, when on |
 | `file` | a file sent from the device, or one picked from the Gallery (`accept`: the allowed endings) | the file's full path |
 
@@ -58,6 +59,49 @@ or be read as another option, and a plain argument may not start with a hyphen. 
 that were sent for a tool or that are inside the outputs folder (the Gallery): no other path on the disk.
 
 Files sent from a device are kept in Hikma's data folder under `tools/uploads` for two weeks.
+
+### A form that asks for little typing
+
+The form picks the control from what the field says, so that a person chooses more than they type:
+
+- A `choice` of up to five short words is a row of buttons; a longer one is a list that drops down.
+- `other = true` on a `choice` or `tags` field adds a place for a word of one's own (one short line; for `tags`,
+  without a comma). Without it, only the listed words are accepted.
+- A `number` with few steps between `min` and `max` (40 or fewer) gets a less and a more button; with more steps
+  it gets a slider beside the box. Give `step` to a number that is not whole, such as `step = 0.05`.
+- `icon = "mic"` puts an icon before the label, and `section = "Voice"` a heading above the field and those after it.
+- `advanced = true` moves a field under *More options*, which is closed until someone opens it. Keep the two or
+  three fields most runs need outside it.
+
+**One of several.** Fields that stand for one another, such as a saved voice, a described voice and a recording to
+copy, share a group name in `alt`. The form shows a switch with one word for each (`alt_as`, or the label) and
+*Automatic*, and only the chosen field. At most one of a group can be filled in; such a field is never `required`,
+has no `default` and is not a `check`.
+
+```toml
+fields = [
+  { name = "speaker", label = "A saved voice", kind = "choice", flag = "--speaker", from = "voices", alt = "Voice", alt_as = "Saved" },
+  { name = "voice", label = "Describe the voice", kind = "text", flag = "--voice", alt = "Voice", alt_as = "Describe" },
+  { name = "like", label = "A recording of the voice", kind = "file", flag = "--like", alt = "Voice", alt_as = "Copy a recording" },
+]
+```
+
+**Choices that live on the machine.** A field can take its choices from a list in place of `options`: the saved
+voices, the projects in a folder. Name each list once, then point fields at it with `from = "<name>"`:
+
+```toml
+[tools.lists.voices]
+folder = "~/voices"                    # each folder inside it is a choice
+sound = "sample.wav"                   # optional: <folder>/<choice>/sample.wav can be listened to on the form
+command = ["~/bin/my-voices"]          # optional: a program that prints one choice a line, and what it is
+```
+
+With `folder`, its sub-folders are the choices. With `command` alone, the program names them: the first word of
+each line it prints is a choice and the rest of the line says what it is (shown under the name). With both, the
+folders are the choices and the program only says what each one is. The list is read again every few seconds,
+so a voice saved a minute ago is there without a restart. Up to twelve such choices with a note or a sound are
+shown as cards, each with a *Listen* button; more are a list that drops down. A choice is one word without
+spaces or slashes; the sound is served only for a choice the list gives, and only the named file.
 
 ## What the program can tell the dashboard
 
@@ -189,5 +233,5 @@ program that itself asks the dashboard for something, such as unloading the chat
 
 `GET /api/tools` lists the tools with their forms and the runs with progress and results; `POST /api/tool-run`,
 `/api/tool-cancel`, `/api/tool-resume`, `/api/tool-forget`, `/api/tool-answer` and `/api/tool-upload` act on them, and
-`GET /api/tool-log?id=` returns what a run printed. Administrators also have `GET /api/tool-editor`,
+`GET /api/tool-log?id=` returns what a run printed, and `GET /api/tool-sound?list=&value=` the sound of one choice of a list. Administrators also have `GET /api/tool-editor`,
 `POST /api/tool-save` and `/api/tool-delete`. See [api.md](api.md).

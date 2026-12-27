@@ -301,6 +301,7 @@ API_HELP = {
     "GET /api/now": "everything that runs (chat, ComfyUI, tools, downloads), what waits, the cost so far, and what slows it down",
     "GET /api/preview": "live preview: whether it is on, and the newest picture of the running job (a data: URL) when there is one",
     "POST /api/live-preview": {"on": True, "_": "show the picture forming for jobs queued from here; each step takes a little longer"},
+    "GET /api/tool-sound?list=<list>&value=<choice>": "the sound of one choice of a tool's list, such as a saved voice",
     "GET /api/tool-editor": "admin: may tools be added here, the programs that can be chosen, and the tools added so far",
     "POST /api/tool-save": {"tool": {"name": "my-tool", "label": "My tool", "command": ["<a program in an editor folder>"], "fields": []}},
     "POST /api/tool-delete": {"name": "<a tool that was added in the dashboard>"},

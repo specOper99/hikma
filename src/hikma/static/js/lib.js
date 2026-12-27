@@ -31,7 +31,7 @@ export function rgb(v) {
 }
 export const fmtN = (n) => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 10000 ? (n / 1000).toFixed(1) + "k" : String(n);
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
-export const I = ({ n, s }) => html`<svg class="i" width=${s || 16} height=${s || 16} aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + n} /></svg>`;
+export const I = ({ n, s }) => html`<svg class="i" width=${s || 16} height=${s || 16} aria-hidden="true"><use href=${"/static/icons.svg?v=10#" + n} /></svg>`;
 
 export async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? { cache: "no-store" } :
@@ -132,6 +132,10 @@ export const tstamp = (t) => new Date(t * 1000).toLocaleString(loc(), { weekday:
 export const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 export const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };  // false: the browser's store is full or off
 export const KIND_ICON = { video: "film", image: "image", "3d": "box", audio: "music" };
+/* each kind of work has one colour everywhere, always with its icon: pictures, video, sound, 3D, text */
+const ICON_KIND = { film: "video", sparkles: "video", image: "image", images: "image", layers: "image", search: "image", mic: "audio", radio: "audio", waves: "audio", eraser: "audio", music: "audio",
+  box: "3d", package: "3d", "file-text": "text", "scroll-text": "text", "message-square-text": "text" };
+export const Kind = ({ k, n, s }) => html`<span class="kind" data-k=${k || ICON_KIND[n] || "other"}><${I} n=${n || KIND_ICON[k] || "image"} s=${s} /></span>`;
 export const go = (page, extra) => { location.hash = "#" + page; if (extra) sessionStorage.setItem("hikma.goto", JSON.stringify(extra)); };
 export const takeGoto = () => { try { const v = JSON.parse(sessionStorage.getItem("hikma.goto") || "null"); sessionStorage.removeItem("hikma.goto"); return v; } catch (e) { return null; } };
 

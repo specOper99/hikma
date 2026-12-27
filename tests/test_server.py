@@ -107,3 +107,20 @@ def test_every_answer_closes_its_connection(port):
     for method, path, headers in [("GET", "/", {}), ("GET", "/static/css/app.css", {}), ("POST", "/api/mode", {"X-Hikma": "1"})]:
         _code, got, _body = req(port, method, path, headers, body=b"{}" if method == "POST" else None)
         assert got.get("Connection") == "close", path
+
+
+def test_the_sound_of_a_listed_choice_is_served_and_nothing_else(port, tmp_path, monkeypatch):
+    from hikma import tools
+
+    (tmp_path / "Amal").mkdir()
+    (tmp_path / "Amal" / "sample.wav").write_bytes(b"RIFF-a-voice")
+    (tmp_path / "secret.wav").write_bytes(b"no")
+    lists, _ = tools.parse_lists({"voices": {"folder": str(tmp_path), "sound": "sample.wav"}})
+    monkeypatch.setattr(tools, "LISTS", lists)
+    monkeypatch.setattr(tools, "_lists_seen", {})
+    code, got, body = req(port, "GET", "/api/tool-sound?list=voices&value=Amal")
+    assert code == 200 and got["Content-Type"] == "audio/wav" and body == b"RIFF-a-voice"
+    code, got, body = req(port, "GET", "/api/tool-sound?list=voices&value=Amal", {"Range": "bytes=0-3"})
+    assert code == 206 and body == b"RIFF"
+    for query in ("list=voices&value=..", "list=voices&value=../secret.wav", "list=other&value=Amal", "list=voices"):
+        assert req(port, "GET", "/api/tool-sound?" + query)[0] == 400, query

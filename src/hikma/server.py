@@ -283,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not f.is_relative_to(OUTPUTS.resolve()) or not f.is_file():
                     return self.send(404, {"error": "not found"})
                 return self.send_file(f)
+            if path == "/api/tool-sound":  # the sound of one choice of a tool's list, such as a saved voice
+                return self.send_file(tools.list_sound(params.get("list", ""), params.get("value", "")))
             if path == "/api/fit":
                 return self.send(200, llm.fit_report())
             if path.startswith("/docs/") and path.endswith(".md"):

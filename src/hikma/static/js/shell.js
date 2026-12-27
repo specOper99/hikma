@@ -22,7 +22,7 @@ export function Bell({ S }) {
       <${I} n=${unread ? "bell-ring" : "bell"} />${unread > 0 && html`<span class="count">${unread > 9 ? "9+" : unread}</span>`}</button>
     ${open && html`<div class="notes" role="dialog" aria-label="Notifications"><div class="nh"><b>Notifications</b><a href="#activity" onClick=${() => setOpen(false)}>All activity</a></div>
       ${items.length ? items.map(e => { const [cls, icon] = EV[e.kind] || ["", "info"];
-        return html`<div class=${"note" + (e.t > seen ? " new" : "")} key=${e.t + e.text}><svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + icon} /></svg>
+        return html`<div class=${"note" + (e.t > seen ? " new" : "")} key=${e.t + e.text}><svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=10#" + icon} /></svg>
           <div><span>${e.text}</span><small>${ago(e.t)}</small></div></div>`; })
         : html`<div class="quiet">Nothing yet. Finished jobs and problems show up here.</div>`}</div>`}
   </div>`;

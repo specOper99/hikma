@@ -71,6 +71,7 @@ self.addEventListener("fetch", (e) => {
   if (p.startsWith("/static/")) return e.respondWith(fetch(HERE + p.slice(1)));
   if (p === "/manifest.webmanifest" || p === "/icon.svg") return e.respondWith(fetch(HERE + p.slice(1)));
   if (p === "/api/output" && /\.(glb|stl)$/i.test(url.searchParams.get("f") || "")) return e.respondWith(fetch(HERE + "files/" + url.searchParams.get("f")));  // the two 3D models are real files
+  if (p === "/api/tool-sound") return e.respondWith(fetch(HERE + "files/voice.wav"));
   if (p === "/api/thumb" || p === "/api/output") return e.respondWith(picture(url.searchParams.get("f") || "demo"));
   if (!p.startsWith("/api/")) return;
   if (e.request.method === "POST") {

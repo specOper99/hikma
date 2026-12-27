@@ -126,3 +126,16 @@ def test_the_browser_demo_is_built_with_an_answer_for_every_route(tmp_path):
     for name in ("history", "uptime", "stats", "create-fit", "preset-template", "log-search", "media-info"):
         assert f'{name}: "' in sw or f'"{name}": "' in sw
         assert any(a.startswith(name.replace("/", "_") + "__") for a in api), name
+
+
+def test_every_tool_of_the_demo_can_be_started_and_shown(world):
+    for tool in demo.TOOLS:
+        values = {f["name"]: "x" for f in tool["fields"] if f["required"] and f["kind"] == "text"}
+        values |= {f["name"]: {"output": "demo.mp4"} for f in tool["fields"] if f["required"] and f["kind"] == "file"}
+        assert world.post("tool-run", {"tool": tool["name"], "values": values, "queue": True}), tool["name"]
+    shown = world.get("/api/tools", {})
+    assert {r["tool"] for r in shown["runs"]} >= {t["name"] for t in demo.TOOLS}
+    assert world.get("/api/now", {}) and world.status()
+    voice = next(t for t in shown["tools"] if t["name"] == "voice")
+    kinds = {f["name"]: f["kind"] for f in voice["fields"]}
+    assert kinds["tone"] == "tags" and kinds["speaker"] == "choice" and demo.voice_sample()[:4] == b"RIFF"

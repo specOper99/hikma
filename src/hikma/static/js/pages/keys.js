@@ -3,6 +3,15 @@ import { html, useState } from "../preact.js";
 import { Panel, Toggle, useJSON } from "../components.js";
 import { I, ago, api, loc } from "../lib.js";
 
+/* a daily limit: a few usual sizes, or one's own */
+const LIMITS = [0, 100000, 500000, 1000000, 5000000];
+function LimitPick({ value, onChange, label }) {
+  const [own, setOwn] = useState(value !== "" && !LIMITS.includes(+value));
+  return html`<span class="ownrow"><select class="sel" aria-label=${label} value=${own ? "own" : String(+value || 0)} onChange=${e => { const x = e.currentTarget.value; setOwn(x === "own"); if (x !== "own") onChange(+x ? x : ""); }}>
+      ${LIMITS.map(n => html`<option value=${String(n)} key=${n}>${n ? `${tok(n)} tokens a day` : "No limit"}</option>`)}<option value="own">Other…</option></select>
+    ${own && html`<input class="inp num-in" type="number" min="0" step="1000" placeholder="tokens a day" aria-label=${label} value=${value} onInput=${e => onChange(e.currentTarget.value)} />`}</span>`;
+}
+
 const tok = (n) => n >= 1e6 ? +(n / 1e6).toFixed(2) + "M" : n >= 1e4 ? +(n / 1e3).toFixed(1) + "k" : Math.round(n).toLocaleString(loc());
 
 export function ChatKeysPanel({ S, ui }) {
@@ -33,8 +42,7 @@ export function ChatKeysPanel({ S, ui }) {
         <button class="btn sm ghost" onClick=${() => setEdit(edit?.id === k.id ? null : { id: k.id, value: k.daily || "" })}>Limit</button>
         <button class="btn sm ghost danger" disabled=${ui.busy.has("ckey:" + k.id)} onClick=${() => remove(k)}>Remove</button>
         ${edit?.id === k.id && html`<form class="keylimit" onSubmit=${e => { e.preventDefault(); set(k, { daily: edit.value === "" ? 0 : +edit.value }); setEdit(null); }}>
-          <input class="inp num-in" type="number" min="0" step="1000" placeholder="no limit" value=${edit.value} onInput=${e => setEdit({ id: k.id, value: e.currentTarget.value })} aria-label=${"Tokens a day for " + k.name} />
-          <span class="muted sm">tokens a day (empty for no limit)</span><button class="btn sm">Save</button><button type="button" class="btn sm ghost" onClick=${() => setEdit(null)}>Cancel</button></form>`}</div>`)}
+          <${LimitPick} value=${edit.value} onChange=${x => setEdit({ id: k.id, value: x })} label=${"Tokens a day for " + k.name} /><button class="btn sm">Save</button><button type="button" class="btn sm ghost" onClick=${() => setEdit(null)}>Cancel</button></form>`}</div>`)}
       ${!A.keys.length && html`<div><small class="muted">No keys yet. Make one for each phone app, editor or person, so you can see who uses what and stop one without the others.</small></div>`}</div>
     ${made ? html`<div class="padded"><div class="tokenbox"><b>${`Copy the key for "${made.name}" now: it won't be shown again.`}</b>
         <div class="copyline"><code translate="no">${made.key}</code><button class="btn sm" onClick=${() => { navigator.clipboard?.writeText(made.key); ui.toast("Key copied"); }}><${I} n="copy" />Copy</button></div>
@@ -42,7 +50,7 @@ export function ChatKeysPanel({ S, ui }) {
         <button class="btn sm ghost" onClick=${() => setMade(null)}>Done</button></div></div>`
       : html`<form class="padded tokenform" onSubmit=${e => { e.preventDefault(); create(); }}>
         <label class="field"><span>Name</span><input class="inp" value=${name} onInput=${e => setName(e.currentTarget.value)} placeholder="e.g. phone app" maxlength="60" /></label>
-        <label class="field"><span>Tokens a day</span><input class="inp num-in" type="number" min="0" step="1000" value=${daily} onInput=${e => setDaily(e.currentTarget.value)} placeholder="no limit" /></label>
+        <div class="field"><span>Daily limit</span><${LimitPick} value=${daily} onChange=${setDaily} label="Daily limit" /></div>
         <button class="btn" disabled=${!name.trim()}><${I} n="plus" />Make key</button></form>`}
     <div class="padded"><small class="muted">${open
       ? html`<span>${`The chat server's own address is also shared on Tailscale and asks for no key (Sharing: ${open.label}). Switch that off if every device should need a key.`}</span> `

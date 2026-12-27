@@ -92,7 +92,7 @@ export function Ledger({ rows, price }) {
   if (!rows?.length) return html`<div class="quiet mx">Nothing has finished yet. Each finished job and tool run is kept here with its time, memory and energy.</div>`;
   return html`<div class="table ledger"><div class="tr th"><span>Finished</span><span>Took</span><span>Peak memory</span><span>Energy</span></div>
     ${rows.map(r => { const [ic, cls] = r.status === "cancelled" || r.status === "interrupted" ? ["octagon-x", "warn"] : DONE[!!r.ok];
-      return html`<div class="tr" key=${r.t + r.name}><span class="nm"><b><svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + ic} /></svg> <span translate="no">${r.label || r.name}</span></b>
+      return html`<div class="tr" key=${r.t + r.name}><span class="nm"><b><svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=10#" + ic} /></svg> <span translate="no">${r.label || r.name}</span></b>
         <small>${clock(r.t)} · ${r.kind === "tool" ? "tool" : r.what || "job"}${r.step_of ? " · step of a tool" : ""}</small></span>
         <span class="num">${dur(r.took || 0)}</span><span class="num">${r.peak ? GiB(r.peak) + " GiB" : "–"}</span><span class="num">${energy(r.wh) || "–"}${cost(r.wh, price) && html`<small class="cost">${cost(r.wh, price)}</small>`}</span></div>`; })}</div>`;
 }

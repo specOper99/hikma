@@ -1,7 +1,7 @@
 /* Hikma dashboard · pages/tools.js: the owner's own programs, with a form, progress and results */
 import { html, useState, useEffect } from "../preact.js";
-import { Modal, Seg, TextModal, Toggle, useJSON } from "../components.js";
-import { GB, I, KIND_ICON, ago, api, clock, dur, lsGet, lsSet, now, riskText } from "../lib.js";
+import { Modal, NumberInput, Seg, TextModal, Toggle, useJSON } from "../components.js";
+import { GB, I, KIND_ICON, Kind, ago, api, clock, dur, lsGet, lsSet, now, riskText } from "../lib.js";
 import { usualText } from "./now.js";
 
 const STATE = {
@@ -11,7 +11,7 @@ const STATE = {
 const ICONS = ["workflow", "film", "image", "images", "mic", "file-text", "box", "wand-sparkles", "sparkles", "bot", "terminal", "layers", "zap", "download", "upload", "message-square"];
 
 /* a file for a tool: sent from this device, or one that is already in the Gallery */
-function FileField({ f, value, onChange, ui, max, follows }) {
+function FileField({ f, value, onChange, ui, max, follows, bare }) {
   const [pct, setPct] = useState(null), [pick, setPick] = useState(false);
   const [G] = useJSON(pick ? "gallery?limit=120" : null, [pick], 0);
   const fits = (name) => !f.accept.length || f.accept.some(a => name.toLowerCase().endsWith(a));
@@ -36,7 +36,7 @@ function FileField({ f, value, onChange, ui, max, follows }) {
     x.send(file);
   };
   const outputs = (G?.items || []).filter(g => fits(g.rel));
-  return html`<div class="field"><span>${f.label}${f.required ? " *" : ""}</span>
+  return html`<div class="field">${!bare && html`<span class="flabel" translate="no">${f.icon && html`<${I} n=${f.icon} />`}${f.label}${f.required ? " *" : ""}</span>`}
     <label class=${"drop" + (pct != null ? " off" : "")} onDragOver=${e => e.preventDefault()} onDrop=${e => { e.preventDefault(); send(e.dataTransfer.files[0]); }}>
       <${I} n=${pct != null ? "loader-circle" : value ? "circle-check" : "upload"} s=${22} />
       ${pct != null ? html`<span>${`Sending… ${pct}%`}</span>`
@@ -56,19 +56,111 @@ function FileField({ f, value, onChange, ui, max, follows }) {
     ${f.hint && html`<small class="muted" translate="no">${f.hint}</small>`}</div>`;
 }
 
-function Field({ f, value, onChange, ui, max, follows }) {
-  const label = html`<span translate="no">${f.label}${f.required ? " *" : ""}</span>`;
-  const hint = f.hint && html`<small class="muted" translate="no">${f.hint}</small>`;
-  if (f.kind === "file") return html`<${FileField} f=${f} value=${value} onChange=${onChange} ui=${ui} max=${max} follows=${follows} />`;
+/* one sound at a time, for the choices that can be listened to */
+let playing = null;
+function Listen({ list, value }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => () => { if (playing?.who === value) { playing.pause(); playing = null; } }, []);
+  const toggle = (e) => {
+    e.stopPropagation(); e.preventDefault();
+    const mine = playing?.who === value;
+    if (playing) { playing.pause(); playing.off(); playing = null; }
+    if (mine) return;
+    const a = new Audio(`/api/tool-sound?list=${encodeURIComponent(list)}&value=${encodeURIComponent(value)}`);
+    a.who = value; a.off = () => setOn(false); a.onended = () => { a.off(); if (playing === a) playing = null; };
+    playing = a; setOn(true);
+    a.play().catch(() => a.onended());
+  };
+  return html`<button type="button" class="btn sm icon ghost" title=${on ? "Stop" : "Listen"} aria-label=${on ? "Stop" : "Listen"} onClick=${toggle}><${I} n=${on ? "square" : "play"} /></button>`;
+}
+
+/* One of several. Few words: buttons side by side. Choices that say what they are or can be heard: a card each.
+   Otherwise a list that drops down; where the settings allow it, its last entry is a word of one's own. */
+const OWN = "\u0001own";
+function Choice({ f, value, onChange }) {
+  const opts = f.options || [], notes = f.notes || {}, sounds = f.sounds || [];
+  const [typing, setTyping] = useState(() => !!f.other && value != null && value !== "" && !opts.includes(value));
+  const pick = (o) => onChange(o === value && !f.required ? null : o);
+  if (!opts.length && !f.other) return html`<span class="muted sm">Nothing to choose from yet.</span>`;
+  const own = f.other && html`<input class="inp own" dir="auto" maxlength="80" placeholder="Type your own" aria-label="Type your own" value=${typing ? value ?? "" : ""}
+    onFocus=${() => { if (!typing) { setTyping(true); onChange(null); } }} onInput=${e => { setTyping(true); onChange(e.currentTarget.value || null); }} />`;
+  if (f.from && opts.length <= 12 && (sounds.length > 0 || Object.keys(notes).length > 0)) return html`<div class="opts" role="radiogroup" aria-label=${f.label}>
+    ${opts.map(o => html`<div class="opt" key=${o} role="radio" tabindex="0" aria-checked=${String(!typing && value === o)} onClick=${() => { setTyping(false); pick(o); }}
+        onKeyDown=${e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setTyping(false); pick(o); } }}>
+      <span class="opt-led"></span><span class="opt-t"><b translate="no">${o}</b>${notes[o] && html`<small translate="no" dir="auto">${notes[o]}</small>`}</span>
+      ${sounds.includes(o) && html`<${Listen} list=${f.from} value=${o} />`}</div>`)}${own}</div>`;
+  if (opts.length <= 5 && !f.other && opts.join("").length <= 44) return html`<span translate="no"><${Seg} value=${value ?? ""} options=${opts.map(o => [o, o])} onChange=${pick} label=${f.label} /></span>`;
+  return html`<span class="ownrow"><select class="sel" aria-label=${f.label} value=${typing ? OWN : value ?? ""} onChange=${e => { const x = e.currentTarget.value; setTyping(x === OWN); onChange(x === OWN || !x ? null : x); }}>
+      ${(!f.required || value == null) && html`<option value="">–</option>`}${opts.map(o => html`<option value=${o} key=${o} translate="no">${notes[o] ? `${o} · ${notes[o]}` : o}</option>`)}
+      ${f.other && html`<option value=${OWN}>Other…</option>`}</select>
+    ${typing && html`<input class="inp" dir="auto" maxlength="80" placeholder="Type your own" aria-label="Type your own" value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value || null)} />`}</span>`;
+}
+
+/* several of a list, as buttons that stay pressed; where the settings allow it, a word of one's own can be added */
+const listOf = (v) => Array.isArray(v) ? v : v ? String(v).split(",").map(x => x.trim()).filter(Boolean) : [];
+function Tags({ f, value, onChange }) {
+  const picked = listOf(value), opts = f.options || [], full = picked.length >= f.most;
+  const [draft, setDraft] = useState("");
+  const flip = (o) => { const next = picked.includes(o) ? picked.filter(x => x !== o) : [...picked, o]; onChange(next.length ? next : null); };
+  const add = () => { const w = draft.replace(/,/g, " ").trim(); if (w && !picked.includes(w) && !full) onChange([...picked, w]); setDraft(""); };
+  return html`<div class="pks" role="group" aria-label=${f.label}>
+    ${[...opts, ...picked.filter(x => !opts.includes(x))].map(o => html`<button type="button" class="pk" key=${o} translate="no" aria-pressed=${String(picked.includes(o))} disabled=${full && !picked.includes(o)} onClick=${() => flip(o)}>
+      ${picked.includes(o) && html`<${I} n="check" />`}${o}</button>`)}
+    ${f.other && html`<input class="inp own" dir="auto" maxlength="60" placeholder="Add your own" aria-label="Add your own" disabled=${full} value=${draft} onInput=${e => setDraft(e.currentTarget.value)}
+      onKeyDown=${e => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur=${add} />`}</div>`;
+}
+
+function Field({ f, value, onChange, ui, max, follows, bare }) {
+  const label = !bare && html`<span class="flabel" translate="no">${f.icon && html`<${I} n=${f.icon} />`}${f.label}${f.required ? " *" : ""}</span>`;
+  const hint = f.hint && html`<small class="muted" translate="no" dir="auto">${f.hint}</small>`;
+  if (f.kind === "file") return html`<${FileField} f=${f} value=${value} onChange=${onChange} ui=${ui} max=${max} follows=${follows} bare=${bare} />`;
   if (f.kind === "check") return html`<div class="field checkf"><span class="row"><${Toggle} checked=${!!value} onChange=${onChange} label=${f.label} />${label}</span>${hint}</div>`;
-  if (f.kind === "choice") return html`<div class="field">${label}
-    ${f.options.length <= 4 ? html`<span translate="no"><${Seg} value=${value ?? ""} options=${f.options.map(o => [o, o])} onChange=${v => onChange(v === value && !f.required ? null : v)} label=${f.label} /></span>`
-      : html`<select class="sel" translate="no" value=${value ?? ""} onChange=${e => onChange(e.currentTarget.value || null)}>${!f.required && html`<option value="">–</option>`}${f.options.map(o => html`<option value=${o} key=${o}>${o}</option>`)}</select>`}${hint}</div>`;
-  if (f.kind === "number") return html`<label class="field numf">${label}
-    <input class="inp" type="number" min=${f.min} max=${f.max} step=${f.whole ? 1 : "any"} value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value === "" ? null : +e.currentTarget.value)} />${hint}</label>`;
+  if (f.kind === "choice") return html`<div class="field">${label}<${Choice} f=${f} value=${value} onChange=${onChange} />${hint}</div>`;
+  if (f.kind === "tags") return html`<div class="field">${label}<${Tags} f=${f} value=${value} onChange=${onChange} />${hint}</div>`;
+  if (f.kind === "number") return html`<div class="field numf">${label}<${NumberInput} value=${value} onChange=${onChange} min=${f.min} max=${f.max} step=${f.step || (f.whole ? 1 : 0)} start=${f.default} label=${f.label} />${hint}</div>`;
   return html`<label class="field">${label}
-    ${f.long ? html`<textarea class="inp ta big" rows="4" dir="auto" maxlength=${f.max} value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value)}></textarea>`
-      : html`<input class="inp" dir="auto" maxlength=${f.max} value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value)} />`}${hint}</label>`;
+    ${f.long ? html`<textarea class="inp ta big" rows="4" dir="auto" maxlength=${f.max} aria-label=${f.label} value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value)}></textarea>`
+      : html`<input class="inp" dir="auto" maxlength=${f.max} aria-label=${f.label} value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value)} />`}${hint}</label>`;
+}
+
+/* Fields that stand for one another (a saved voice, a described one, a copied one): a switch, and the one that is chosen */
+const filled = (x) => x != null && x !== "" && x !== false && !(Array.isArray(x) && !x.length);
+function Alt({ name, fields, val, set, chosen, choose, ui, max, follows }) {
+  const cur = chosen ?? (fields.find(f => filled(val(f)))?.name || "");
+  const f = fields.find(x => x.name === cur);
+  const to = (v) => { choose(v); for (const x of fields) if (x.name !== v && filled(val(x))) set(x.name, null); };
+  return html`<div class="field altf"><span class="flabel" translate="no">${fields[0].icon && html`<${I} n=${fields[0].icon} />`}${name}</span>
+    <div class="seg multi" role="group" aria-label=${name}><button type="button" aria-pressed=${String(cur === "")} onClick=${() => to("")}>Automatic</button>
+      ${fields.map(x => html`<button type="button" key=${x.name} translate="no" aria-pressed=${String(cur === x.name)} onClick=${() => to(x.name)}>${x.alt_as}</button>`)}</div>
+    ${f && html`<div class="altbody"><${Field} f=${f} bare value=${val(f)} onChange=${x => set(f.name, x)} ui=${ui} max=${max} follows=${follows} /></div>`}</div>`;
+}
+
+/* The form of a tool: its fields in order, with headings, alternatives behind a switch, and the rarely needed ones under "More options" */
+function Form({ t, val, set, ui, max, follows }) {
+  const [chosen, setChosen] = useState({});
+  const one = (f) => html`<${Field} key=${t.name + f.name} f=${f} value=${val(f)} onChange=${x => set(f.name, x)} ui=${ui} max=${max} follows=${follows} />`;
+  /* small controls (a number, a switch, a short choice) sit side by side; everything else takes a line of its own */
+  const small = (f) => !f.alt && !f.section && (f.kind === "number" || f.kind === "check" || f.kind === "choice" && !(f.from && ((f.sounds || []).length || Object.keys(f.notes || {}).length)));
+  const lay = (fields) => {
+    const out = [], done = new Set();
+    let row = null;
+    for (const f of fields) {
+      if (small(f)) { if (!row) out.push(row = []); row.push(one(f)); continue; }
+      row = null;
+      if (f.section) out.push(html`<h3 class="fsec" key=${"s-" + f.name} translate="no">${f.section}</h3>`);
+      if (!f.alt) { if (f.section && (f.kind === "number" || f.kind === "check")) out.push(row = [one(f)]); else out.push(one(f)); continue; }
+      if (done.has(f.alt)) continue;
+      done.add(f.alt);
+      out.push(html`<${Alt} key=${t.name + "alt" + f.alt} name=${f.alt} fields=${fields.filter(x => x.alt === f.alt)} val=${val} set=${set} chosen=${chosen[t.name + f.alt]}
+        choose=${v => setChosen(o => ({ ...o, [t.name + f.alt]: v }))} ui=${ui} max=${max} follows=${follows} />`);
+    }
+    return out.map((x, i) => Array.isArray(x) ? (x.length > 1 ? html`<div class="frow" key=${t.name + "row" + i}>${x}</div>` : x[0]) : x);
+  };
+  const main = t.fields.filter(f => !f.advanced), more = t.fields.filter(f => f.advanced);
+  const changed = more.filter(f => filled(val(f)) && String(val(f)) !== String(f.default ?? "")).length;
+  return html`${lay(main)}${more.length > 0 && html`<details class="fmore" key=${t.name + "more"} open=${more.some(f => f.required) || undefined}>
+    <summary><${I} n="sliders-horizontal" /><span>More options</span>${changed > 0 && html`<span class="tag acc">${changed}</span>`}<${I} n="chevron-down" /></summary>
+    <div class="morebody">${lay(more)}</div></details>`}`;
 }
 
 /* A question a running tool asks before it goes on: what it made so far, and the choices. An item can be marked
@@ -102,7 +194,7 @@ function Run({ r, ui, reload, onLog }) {
   const act = (name, confirm) => ui.act("tool:" + r.id, name, { id: r.id }, confirm).then(reload);
   const open = (x) => ["image", "video", "3d", "audio"].includes(x.type) ? ui.setMedia({ path: x.rel, name: x.name, size: x.size || 0, mtime: x.mtime || now(), type: x.type }) : window.open("/api/output?f=" + encodeURIComponent(x.rel), "_blank", "noopener");
   return html`<div class=${"task " + r.status}>
-    <div class="t1 wraps"><svg class=${"i " + tone} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=9#" + icon} /></svg>
+    <div class="t1 wraps"><svg class=${"i " + tone} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=10#" + icon} /></svg>
       <b translate="no">${r.label}</b><span class="grow"></span>
       ${live && r.progress != null && html`<span class="num">${r.progress}%</span>`}
       ${!live && !waits && r.ended && html`<span class="muted sm">${ago(r.ended)}</span>`}
@@ -127,19 +219,28 @@ function Run({ r, ui, reload, onLog }) {
 }
 
 /* a field of a tool, in the form that adds or changes one */
-function FieldRow({ f, set, remove }) {
+function FieldRow({ f, set, remove, lists }) {
+  const picks = f.kind === "choice" || f.kind === "tags";
   const up = (k) => (e) => set({ ...f, [k]: e.currentTarget.value });
   return html`<div class="fldrow">
     <input class="inp" translate="no" dir="ltr" placeholder="name" aria-label="Field name" value=${f.name || ""} onInput=${up("name")} />
     <input class="inp" dir="auto" placeholder="Label on the form" aria-label="Label on the form" value=${f.label || ""} onInput=${up("label")} />
-    <select class="sel" aria-label="Kind" value=${f.kind} onChange=${up("kind")}>${[["text", "Text"], ["number", "Number"], ["choice", "Choice"], ["check", "On/off switch"], ["file", "File"]].map(([v, t]) => html`<option value=${v} key=${v}>${t}</option>`)}</select>
+    <select class="sel" aria-label="Kind" value=${f.kind} onChange=${up("kind")}>${[["text", "Text"], ["number", "Number"], ["choice", "Choice"], ["tags", "Several of a list"], ["check", "On/off switch"], ["file", "File"]].map(([v, t]) => html`<option value=${v} key=${v}>${t}</option>`)}</select>
     <input class="inp mono" dir="ltr" placeholder=${f.kind === "check" ? "--flag (needed)" : "--flag (or none: placed last)"} aria-label="Flag" value=${f.flag || ""} onInput=${up("flag")} />
-    ${f.kind === "choice" && html`<input class="inp wide" dir="auto" placeholder="Options, separated by commas" aria-label="Options" value=${f.options || ""} onInput=${up("options")} />`}
+    ${picks && lists.length > 0 && html`<select class="sel" aria-label="Where its options come from" value=${f.from || ""} onChange=${up("from")}><option value="">Options typed here</option>
+      ${lists.map(x => html`<option value=${x} key=${x} translate="no">${x}</option>`)}</select>`}
+    ${picks && !f.from && html`<input class="inp wide" dir="auto" placeholder="Options, separated by commas" aria-label="Options" value=${f.options || ""} onInput=${up("options")} />`}
     ${f.kind === "file" && html`<input class="inp wide mono" dir="ltr" placeholder="Endings it takes, such as .mp4 .mkv" aria-label="Endings it takes" value=${f.accept || ""} onInput=${up("accept")} />`}
-    ${f.kind === "number" && html`<input class="inp" type="number" placeholder="Smallest" aria-label="Smallest" value=${f.min ?? ""} onInput=${up("min")} /><input class="inp" type="number" placeholder="Largest" aria-label="Largest" value=${f.max ?? ""} onInput=${up("max")} />`}
-    ${!["file", "check"].includes(f.kind) && html`<input class="inp" dir="auto" placeholder="Starting value" aria-label="Starting value" value=${f.default ?? ""} onInput=${up("default")} />`}
+    ${f.kind === "number" && html`<input class="inp" type="number" placeholder="Smallest" aria-label="Smallest" value=${f.min ?? ""} onInput=${up("min")} /><input class="inp" type="number" placeholder="Largest" aria-label="Largest" value=${f.max ?? ""} onInput=${up("max")} /><input class="inp" type="number" placeholder="Step" aria-label="Step" value=${f.step ?? ""} onInput=${up("step")} />`}
+    ${!["file", "check"].includes(f.kind) && !f.alt && html`<input class="inp" dir="auto" placeholder="Starting value" aria-label="Starting value" value=${f.default ?? ""} onInput=${up("default")} />`}
+    <input class="inp" dir="auto" placeholder="Heading above it" aria-label="Heading above it" value=${f.section || ""} onInput=${up("section")} />
+    <select class="sel" translate="no" aria-label="Icon" value=${f.icon || ""} onChange=${up("icon")}><option value="">–</option>${ICONS.map(x => html`<option value=${x} key=${x}>${x}</option>`)}</select>
+    ${f.kind !== "check" && html`<input class="inp" dir="auto" placeholder="One of a group, named" aria-label="One of a group, named" title="Fields with the same group name stand for one another: the form shows a switch and one of them" value=${f.alt || ""} onInput=${up("alt")} />`}
+    ${f.alt && html`<input class="inp" dir="auto" placeholder="Its word on the switch" aria-label="Its word on the switch" value=${f.alt_as || ""} onInput=${up("alt_as")} />`}
     <input class="inp wide" dir="auto" placeholder="A hint under the field" aria-label="Hint" value=${f.hint || ""} onInput=${up("hint")} />
-    <span class="row">${f.kind !== "check" && html`<label class="row sm"><${Toggle} checked=${!!f.required} onChange=${v => set({ ...f, required: v })} label="Needed" />Needed</label>`}
+    <span class="row">${f.kind !== "check" && !f.alt && html`<label class="row sm"><${Toggle} checked=${!!f.required} onChange=${v => set({ ...f, required: v })} label="Needed" />Needed</label>`}
+      ${picks && html`<label class="row sm"><${Toggle} checked=${!!f.other} onChange=${v => set({ ...f, other: v })} label="A word of one's own too" />A word of one's own too</label>`}
+      <label class="row sm"><${Toggle} checked=${!!f.advanced} onChange=${v => set({ ...f, advanced: v })} label="Under More options" />Under More options</label>
       ${f.kind === "text" && html`<label class="row sm"><${Toggle} checked=${!!f.long} onChange=${v => set({ ...f, long: v })} label="Several lines" />Several lines</label>`}
       <span class="grow"></span><button class="btn sm icon ghost" title="Remove this field" aria-label="Remove this field" onClick=${remove}><${I} n="trash-2" /></button></span>
   </div>`;
@@ -148,12 +249,14 @@ const lines = (t) => String(t || "").split("\n").map(x => x.trim()).filter(Boole
 const num = (v) => v === "" || v == null ? undefined : +v;
 /* the form's fields as the settings write them */
 const toField = (f) => {
-  const o = { name: f.name, kind: f.kind, label: f.label, flag: f.flag, hint: f.hint, required: f.kind !== "check" && !!f.required || undefined };
+  const alt = f.kind !== "check" && String(f.alt || "").trim() || undefined, picks = f.kind === "choice" || f.kind === "tags";
+  const o = { name: f.name, kind: f.kind, label: f.label, flag: f.flag, hint: f.hint, required: f.kind !== "check" && !alt && !!f.required || undefined,
+    advanced: !!f.advanced || undefined, section: f.section || undefined, icon: f.icon || undefined, alt, alt_as: alt && f.alt_as || undefined };
   if (f.kind === "text") o.long = !!f.long || undefined;
-  if (f.kind === "number") { o.min = num(f.min); o.max = num(f.max); }
-  if (f.kind === "choice") o.options = String(f.options || "").split(",").map(x => x.trim()).filter(Boolean);
+  if (f.kind === "number") { o.min = num(f.min); o.max = num(f.max); o.step = num(f.step); }
+  if (picks) { if (f.from) o.from = f.from; else o.options = String(f.options || "").split(",").map(x => x.trim()).filter(Boolean); o.other = !!f.other || undefined; }
   if (f.kind === "file") o.accept = String(f.accept || "").split(/[\s,]+/).filter(Boolean);
-  if (!["file", "check"].includes(f.kind) && f.default !== "" && f.default != null) o.default = f.kind === "number" ? +f.default : f.default;
+  if (!["file", "check"].includes(f.kind) && !alt && f.default !== "" && f.default != null) o.default = f.kind === "number" ? +f.default : f.default;
   return o;
 };
 const fromTool = (t) => ({ name: t.name, label: t.label || "", detail: t.detail || "", icon: t.icon || "workflow", gpu: !!t.gpu, program: t.command[0], args: t.command.slice(1).join("\n"), resume: (t.resume || []).join("\n"),
@@ -191,7 +294,7 @@ function ToolEditor({ name, ui, onClose }) {
         <label class="field"><span>Words to carry on after a cut, one a line</span><textarea class="inp ta mono" translate="no" dir="ltr" rows="2" placeholder=${"--job\n{job}"} value=${d.resume} onInput=${up("resume")}></textarea></label></div>
       <label class="row"><${Toggle} checked=${d.gpu} onChange=${v => setD({ ...d, gpu: v })} label="It uses the GPU" />It uses the GPU: one such tool runs at a time, and it respects a booking</label>
       <div class="side-sub">The form</div>
-      ${d.fields.map((f, i) => html`<${FieldRow} key=${i} f=${f} set=${x => setD({ ...d, fields: d.fields.map((y, j) => j === i ? x : y) })} remove=${() => setD({ ...d, fields: d.fields.filter((_, j) => j !== i) })} />`)}
+      ${d.fields.map((f, i) => html`<${FieldRow} key=${i} f=${f} lists=${E.lists || []} set=${x => setD({ ...d, fields: d.fields.map((y, j) => j === i ? x : y) })} remove=${() => setD({ ...d, fields: d.fields.filter((_, j) => j !== i) })} />`)}
       <div><button class="btn sm" onClick=${() => setD({ ...d, fields: [...d.fields, { name: "", kind: "text", label: "" }] })}><${I} n="plus" />Add a field</button></div>
       <div class="gobar">${name && html`<button class="btn ghost danger" onClick=${remove}><${I} n="trash-2" />Remove the tool</button>`}<span class="grow"></span>
         <button class="btn ghost" onClick=${() => onClose(false)}>Cancel</button><button class="btn primary" disabled=${!d.name.trim() || !d.program} onClick=${save}>Save</button></div>
@@ -213,7 +316,7 @@ export function ToolsPage({ S, ui }) {
   const v = vals[t?.name] || {};
   const val = (f) => f.name in v ? v[f.name] : f.default ?? null;
   const set = (name, x) => setVals(o => ({ ...o, [t.name]: { ...(o[t.name] || {}), [name]: f_one(t, name, x, o[t.name]) } }));
-  const missing = t ? t.fields.filter(f => f.required && (val(f) == null || val(f) === "" || val(f) === false)) : [];
+  const missing = t ? t.fields.filter(f => f.required && !filled(val(f))) : [];
   const follows = chain.length > 0, takes = t ? t.fields.filter(f => f.kind === "file") : [];
   const handed = takes.find(f => val(f)?.prev);
   const first = follows ? T.tools.find(x => x.name === chain[0].tool) : t;
@@ -241,7 +344,7 @@ export function ToolsPage({ S, ui }) {
     ${!T.tools.length ? html`<section class="panel" data-span="12"><div class="empty"><${I} n="workflow" /><span>No tools yet. List a program in the settings file and it appears here with a form.</span>
       <a class="doclink" href="/docs/tools.md" target="_blank" rel="noopener noreferrer">How to add a tool</a></div></section>` : html`
     <div class="tplrow" data-span="12" role="tablist" aria-label="Tools">${T.tools.map(x => html`<button role="tab" aria-selected=${String(x.name === t.name)} class="tpl" key=${x.name} onClick=${() => setSel(x.name)}>
-      <${I} n=${x.icon} /><span><b translate="no">${x.label}</b><small>${T.runs.some(r => r.tool === x.name && r.status === "running") ? "running" : x.gpu ? "uses the GPU" : ""}</small></span></button>`)}</div>
+      <${Kind} n=${x.icon} /><span><b translate="no">${x.label}</b><small>${T.runs.some(r => r.tool === x.name && r.status === "running") ? "running" : x.gpu ? "uses the GPU" : ""}</small></span></button>`)}</div>
     <section class="panel" data-span="12">
       <div class="ph"><h2><${I} n=${t.icon} /><span translate="no">${t.label}</span></h2>
         ${t.made && admin && html`<div class="acts"><button class="btn sm ghost" onClick=${() => setEdit({ name: t.name })}><${I} n="pencil" />Change</button></div>`}</div>
@@ -254,7 +357,7 @@ export function ToolsPage({ S, ui }) {
       ${t.gpu && riskText(S) && html`<p class="pnote warn-t">${riskText(S)} ${t.resume ? "If the power goes, this tool carries on by itself afterwards." : "A long run may be cut off."}</p>`}
       ${t.gpu && S.gpu?.claim && html`<p class="pnote warn-t">The GPU is booked by <span translate="no">${S.gpu.claim.by}</span> until ${clock(S.gpu.claim.until)}. A tool added to the queue starts when the booking ends.</p>`}
       <div class="createform">
-        ${t.fields.map(f => html`<${Field} key=${t.name + f.name} f=${f} value=${val(f)} onChange=${x => set(f.name, x)} ui=${ui} max=${T.upload_max} follows=${follows} />`)}
+        <${Form} t=${t} val=${val} set=${set} ui=${ui} max=${T.upload_max} follows=${follows} />
         <div class="gobar"><span class="muted sm">${follows && !takes.length ? "This tool takes no file, so it cannot follow another. Choose a different one."
             : missing.length ? html`Still needed: <span translate="no">${missing.map(f => f.label).join(", ")}</span>`
             : follows && !handed ? "Choose which file is the result of the step before."

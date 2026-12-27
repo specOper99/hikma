@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Forms that ask for choices, not typing.** A tool's form picks its control from what the field says
+  (docs/tools.md): a `choice` of a few words is a row of buttons and `other = true` adds a word of one's own; the
+  new kind `tags` takes several of a list as buttons that stay pressed; a `number` gets a less and a more button or
+  a slider (`step`); fields that stand for one another (`alt`) sit behind one switch; `advanced` moves a field
+  under *More options*, and `section` and `icon` give the form headings and icons. A field can take its choices
+  from the machine with `from = "<list>"`: a list is a folder whose sub-folders are the choices, or a program that
+  prints them (`[tools.lists.<name>]`), read again every few seconds. Choices with a note or a sound are cards
+  with a *Listen* button (`GET /api/tool-sound`). On Create, a width and a height become shapes and a length in
+  frames becomes seconds, as buttons, with steppers for batch size and steps; on Chat, creativity is three
+  choices; an API key's daily limit is a pick list; renaming a template asks in a dialog of the dashboard.
+- **One colour for each kind of work.** Pictures, video, sound, 3D and text each have a colour, always with
+  their icon, on the template and tool tabs.
 - **Side by side** on the Models page (`hikma side-by-side <model> <model>`, `GET /api/side-by-side`). The same
   prompts go to two chat models, one after the other, and their answers are shown next to each other with the speed
   of each. You pick the better answer each time, or *No difference*, and the run ends in a count: "preferred in 4

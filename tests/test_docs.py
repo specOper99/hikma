@@ -28,7 +28,8 @@ def test_example_config_names_every_setting():
     example = tomllib.loads(text)
     for section, keys in config.DEFAULTS.items():
         assert section in example, f"[{section}] is missing from hikma.example.toml"
-        tables = {k for k in keys if f"[[{section}.{k}]]" in text}  # shown as a commented example, one table each
+        # shown as a commented example: one table each, or tables by name ([tools.lists.voices])
+        tables = {k for k in keys if f"[[{section}.{k}]]" in text or f"[{section}.{k}." in text}
         assert set(keys) - tables == set(example[section]), f"[{section}] differs between the code and the example"
 
 

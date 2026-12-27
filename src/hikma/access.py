@@ -78,6 +78,7 @@ GET_ROLES = {
     "/api/preset-template": "admin",
     "/api/logs": "operator",
     "/api/tool-log": "operator",
+    "/api/tool-sound": "operator",
     "/api/tool-editor": "admin",  # the programs in the owner's folders
     "/api/crashes": "operator",
     "/api/power-calendar": "operator",

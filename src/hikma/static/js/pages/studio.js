@@ -1,12 +1,12 @@
 /* Hikma dashboard · pages/studio.js */
 import { tr } from "../i18n.js";
 import { html, useState, useEffect, useRef } from "../preact.js";
-import { Modal, Panel, Seg, Stat, bar, useJSON } from "../components.js";
+import { Modal, NumberInput, Panel, Seg, Stat, bar, useJSON } from "../components.js";
 import { Compare } from "./compare.js";
 import { KeyUsagePanel } from "./keys.js";
 import { Model3D } from "../viewer3d.js";
 import { usualText } from "./now.js";
-import { ago, api, cap, dur, GB, go, I, KIND_ICON, liveModel, loc, lsGet, lsSet, mname, modeConfirm, riskText, now, takeGoto } from "../lib.js";
+import { ago, api, cap, dur, GB, go, I, KIND_ICON, Kind, liveModel, loc, lsGet, lsSet, mname, modeConfirm, riskText, now, takeGoto } from "../lib.js";
 
 /* ---------------- studio pages: chat, create, gallery, stats ---------------- */
 /* message text: paragraphs and ``` code blocks, no HTML injection */
@@ -45,6 +45,7 @@ function shrink(file, side, quality) {
   });
 }
 
+const TEMPS = [[0.2, "Precise"], [0.7, "Balanced"], [1.1, "Creative"]];
 export function ChatPage({ S, ui }) {
   const ms = S.models || [];
   const loaded = ms.filter(m => ["loaded", "sleeping"].includes(m.status));
@@ -191,7 +192,8 @@ export function ChatPage({ S, ui }) {
         ${mObj && !ready && html`<button class="btn sm primary end-f" disabled=${ui.busy.has("model:" + model)} onClick=${() => ui.act("model:" + model, "model", { model, action: "load" },
           loaded[0] ? { title: `Load ${mname(mObj)}?`, text: `This unloads ${mname(loaded[0])}. Loading takes up to a minute.`, yes: "Load" } : null)}>Load it</button>`}
         <label class="chk end-f adv"><input type="checkbox" checked=${cfg.thinking} onChange=${() => setCfg({ thinking: !cfg.thinking })} />Think first</label>
-        <label class="field sm-f adv"><span>Creativity</span><input class="inp" type="number" step="0.1" min="0" max="2" value=${cfg.temperature} onInput=${e => setCfg({ temperature: +e.currentTarget.value })} /></label>
+        <div class="field adv"><span title="How freely the model words its answer (its temperature)">Creativity</span>
+          <${Seg} value=${cfg.temperature} options=${TEMPS.some(x => x[0] === cfg.temperature) ? TEMPS : [...TEMPS, [cfg.temperature, String(cfg.temperature)]]} onChange=${x => setCfg({ temperature: x })} label="Creativity" /></div>
         <label class="field sm-f adv"><span>Max length</span><select class="sel" value=${cfg.max_tokens} onChange=${e => setCfg({ max_tokens: +e.currentTarget.value })}>
           ${[512, 1024, 2048, 4096, 8192, 16384].map(n => html`<option value=${n}>${n} tokens</option>`)}</select></label>
         <span class="grow"></span>
@@ -261,6 +263,9 @@ export function ImageField({ f, value, onChange, ui, up }) {
       <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden-file" disabled=${!up} onChange=${e => pick(e.currentTarget.files[0])} /></label></div>`;
 }
 
+/* numbers of a workflow that have a natural range: offered as buttons or a slider, not a box to type in */
+const KNOWN = { "Batch size": { min: 1, max: 16, step: 1, look: "stepper" }, "Steps": { min: 1, max: 150, step: 1, look: "stepper" }, "Denoise": { min: 0, max: 1, step: 0.05, look: "slider" } };
+const SHAPES = [["Wide", 16, 9], ["Tall", 9, 16], ["Square", 1, 1], ["Photo", 3, 2], ["Portrait", 2, 3]];
 export function CreatePage({ S, ui }) {
   const [Tp, reload] = useJSON("templates", [], 0);
   const [sel, setSel] = useState(() => takeGoto()?.template || lsGet("hikma.tpl", null));
@@ -288,6 +293,13 @@ export function CreatePage({ S, ui }) {
       tight ? { title: "Not enough free memory", text: fit.text, yes: "Queue anyway", danger: true } : null);
   };
   const tplAct = (body, confirm) => ui.act("tpl:" + t.id, "template", { id: t.id, ...body }, confirm).then(reload);
+  /* a width and a height become shapes of about the size the workflow was saved with; frames with a frame rate become seconds */
+  const one = (label) => { const xs = (f?.numbers || []).filter(x => x.label === label); return xs.length === 1 ? xs[0] : null; };
+  const W = one("Width"), Hn = one("Height"), Ln = one("Length (frames)"), Fp = one("Frames per second");
+  const area = W && Hn ? W.value * Hn.value : 0, grid = (n) => Math.max(64, Math.round(n / 32) * 32);
+  const shape = area > 0 && SHAPES.map(([name, a, b]) => { const w = grid(Math.sqrt(area * a / b)); return [name, w, grid(w * b / a)]; });
+  const fps = Fp ? +val(Fp.key, Fp.value) || 24 : 0;
+  const length = Ln && fps > 0 && [2, 3, 5, 8, 10].map(sec => [sec, Math.round(fps * sec / 8) * 8 + 1]);
   const jobs = S.comfy_jobs?.jobs || [];
   return html`<div class="grid page">
     <div class="pagehead"><h1>Create</h1><p class="muted">Make images and videos from your saved workflows, from any device.</p></div>
@@ -295,11 +307,11 @@ export function CreatePage({ S, ui }) {
       <button class="btn sm" onClick=${() => ui.act("svc:comfyui", "service", { name: "comfyui", action: "start" })}>Start ComfyUI</button>
       <button class="btn sm" onClick=${ui.videoMode}>Video mode</button></div>`}
     <div class="tplrow" data-span="12" role="tablist" aria-label="Templates">${Tp.map(x => html`<button role="tab" aria-selected=${String(x.id === t?.id)} class="tpl" key=${x.id} onClick=${() => setSel(x.id)}>
-      <${I} n=${KIND_ICON[x.kind] || "image"} /><span><b>${x.name}</b><small>${x.models[0] || ""}</small></span>${x.favorite && html`<${I} n="star" />`}</button>`)}</div>
+      <${Kind} k=${x.kind} /><span><b>${x.name}</b><small>${x.models[0] || ""}</small></span>${x.favorite && html`<${I} n="star" />`}</button>`)}</div>
     ${t && html`<section class="panel" data-span="12">
       <div class="ph"><h2><${I} n=${KIND_ICON[t.kind] || "image"} />${t.name}</h2><div class="acts">
         <button class="btn sm icon ghost" title=${t.favorite ? "Unpin" : "Pin to the front"} aria-label="Favourite" onClick=${() => tplAct({ favorite: !t.favorite })}><${I} n=${t.favorite ? "pin-off" : "pin"} /></button>
-        <button class="btn sm icon ghost" title="Rename" aria-label="Rename template" onClick=${() => { const n = prompt(tr("Template name"), t.name); if (n) tplAct({ name: n }); }}><${I} n="pencil" /></button>
+        <button class="btn sm icon ghost" title="Rename" aria-label="Rename template" onClick=${async () => { const n = await ui.ask({ title: "Rename this template", input: { label: "Template name", value: t.name, max: 60 }, yes: "Rename" }); if (n) tplAct({ name: n }); }}><${I} n="pencil" /></button>
         <button class="btn sm icon ghost danger" title="Delete template" aria-label="Delete template" onClick=${() => tplAct({ delete: true }, { title: "Delete this template?", text: t.name + ". Your images and videos are not touched.", yes: "Delete", danger: true })}><${I} n="trash-2" /></button></div></div>
       <p class="pnote">${[t.models.join(", "), t.loras.length ? "LoRA: " + t.loras.join(", ") : null, t.source ? "from " + t.source : null].filter(Boolean).join(" · ")}</p>
       ${tight && html`<div class="alert warn memwarn"><${I} n="triangle-alert" /><span>${fit.text}</span>
@@ -308,8 +320,16 @@ export function CreatePage({ S, ui }) {
       <div class="createform">
         ${main && html`<label class="field"><span>${main.label}</span><textarea class="inp ta big" rows="5" value=${val(main.key, main.value)} onInput=${e => setV({ ...v, [main.key]: e.currentTarget.value })}></textarea></label>`}
         ${f.images.map(x => html`<${ImageField} key=${x.key} f=${x} ui=${ui} up=${up} value=${v[x.key]} onChange=${n => setV(o => ({ ...o, [x.key]: n }))} />`)}
-        ${f.numbers.length > 0 && html`<div class="numgrid">${f.numbers.map(x => html`<label class="field" key=${x.key} title=${x.nodes.join(", ")}><span>${x.label}</span>
-          <input class="inp" type="number" step=${x.int ? 1 : "any"} value=${val(x.key, x.value)} onInput=${e => setV({ ...v, [x.key]: e.currentTarget.value })} /></label>`)}
+        ${(shape || length) && html`<div class="frow">
+          ${shape && html`<div class="field"><span class="flabel"><${I} n="ruler" />Shape</span><div class="pks" role="group" aria-label="Shape">
+            ${shape.map(([name, w, h]) => html`<button type="button" class="pk" key=${name} aria-pressed=${String(+val(W.key, W.value) === w && +val(Hn.key, Hn.value) === h)} title=${`${w} × ${h}`}
+              onClick=${() => setV({ ...v, [W.key]: w, [Hn.key]: h })}>${name}</button>`)}<span class="muted sm num" translate="no">${`${val(W.key, W.value)} × ${val(Hn.key, Hn.value)}`}</span></div></div>`}
+          ${length && html`<div class="field"><span class="flabel"><${I} n="clock" />Length</span><div class="pks" role="group" aria-label="Length">
+            ${length.map(([sec, n]) => html`<button type="button" class="pk" key=${sec} aria-pressed=${String(+val(Ln.key, Ln.value) === n)} title=${`${n} frames`} onClick=${() => setV({ ...v, [Ln.key]: n })}>${`${sec} s`}</button>`)}
+            <span class="muted sm num">${`${((+val(Ln.key, Ln.value) - 1) / fps).toFixed(1)} s`}</span></div></div>`}</div>`}
+        ${f.numbers.length > 0 && html`<div class="numgrid">${f.numbers.map(x => { const k = KNOWN[x.label]; return html`<label class=${"field" + (k?.look === "slider" ? " wide2" : "")} key=${x.key} title=${x.nodes.join(", ")}><span>${x.label}</span>
+          ${k ? html`<${NumberInput} ...${k} label=${x.label} value=${val(x.key, x.value) === "" ? null : +val(x.key, x.value)} onChange=${n => setV({ ...v, [x.key]: n ?? "" })} />`
+            : html`<input class="inp" type="number" step=${x.int ? 1 : "any"} value=${val(x.key, x.value)} onInput=${e => setV({ ...v, [x.key]: e.currentTarget.value })} />`}</label>`; })}
           ${f.seeds.map(x => html`<label class="field" key=${x.key} title=${x.label}><span>Seed${f.seeds.length > 1 ? " · " + x.label.slice(0, 18) : ""}</span>
             <input class="inp" type="number" placeholder="random" value=${fixed[x.key] ?? ""} onInput=${e => setFixed({ ...fixed, [x.key]: e.currentTarget.value })} /></label>`)}</div>`}
         ${(neg.length > 0 || other.length > 0) && html`<button class="btn sm ghost morebtn" onClick=${() => setMore(!more)}><${I} n=${more ? "chevron-down" : "chevron-right"} />
@@ -466,7 +486,7 @@ export function StatsPage({ S, ui }) {
       ${S?.me?.role === "admin" && html`<${KeyUsagePanel} days=${days} />`}
     </div><div class="col">
       <${Panel} id="st-kinds" span=${6} title="Images & videos" icon="film">
-        ${D.kinds.length ? html`<div class="rows">${D.kinds.map(k => html`<div key=${k.kind}><${I} n=${KIND_ICON[k.kind] || "image"} /><div class="nm"><b>${cap(k.kind)}</b>
+        ${D.kinds.length ? html`<div class="rows">${D.kinds.map(k => html`<div key=${k.kind}><${Kind} k=${k.kind} /><div class="nm"><b>${cap(k.kind)}</b>
           <small>${k.n} made · ${Math.round(k.secs / 60)} min${k.n ? ` · about ${dur(k.secs / k.n)} each` : ""}${k.failed ? ` · ${k.failed} failed` : ""}</small></div></div>`)}</div>`
           : html`<div class="quiet mx">No jobs in this range.</div>`}<//>
       <${Panel} id="st-price" span=${6} title="Electricity price" icon="zap">

@@ -35,7 +35,9 @@ from . import booking, events, ledger
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, run, tail_text
 
-KINDS = ("text", "number", "choice", "check", "file")
+KINDS = ("text", "number", "choice", "tags", "check", "file")
+LIST_ITEMS = 200  # the most choices a list on the machine gives
+LIST_AGE = 15  # seconds a list is remembered before it is read again
 LIVE = ("running",)
 OPEN = ("running", "queued")  # not finished yet: never dropped from the list
 KEEP = 60  # finished runs kept in the list
@@ -57,6 +59,102 @@ _lock = threading.RLock()
 RUNS: dict[str, dict] = {}
 PROCS: dict[str, subprocess.Popen] = {}  # runs started as plain processes (no systemd user manager)
 _state = {"loaded": False, "watching": False, "launcher": None}
+
+
+# ---------- lists: choices that live on the machine ----------
+#
+# A field can take its choices from a list instead of naming them: the saved voices, the folders of a project.
+# The settings name each list once, under [tools.lists.<name>]: `folder` (its sub-folders are the choices), or
+# `command` (a program that prints one choice a line: the first word is the choice, the rest says what it is).
+# With `folder` and `sound`, a choice can be listened to: <folder>/<choice>/<sound>. A list may have both: the
+# folders are then the choices, and the command only says what each one is.
+
+_lists_seen: dict[str, tuple[float, list[dict]]] = {}
+
+
+def parse_lists(raw) -> tuple[dict[str, dict], list[str]]:
+    out: dict[str, dict] = {}
+    problems: list[str] = []
+    for name, it in (raw if isinstance(raw, dict) else {}).items():
+        try:
+            if not re.fullmatch(r"[a-z][a-z0-9_-]{0,23}", str(name)) or not isinstance(it, dict):
+                raise ValueError("a list needs a short name of lowercase letters and a table of its own")
+            folder, cmd, sound = it.get("folder"), it.get("command"), it.get("sound")
+            if folder is not None and (not isinstance(folder, str) or not folder):
+                raise ValueError("folder must be the path of a folder")
+            if cmd is not None and (
+                not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) and c and "\x00" not in c for c in cmd)
+            ):
+                raise ValueError('give its command as a list, such as command = ["~/bin/my-voices"]')
+            if not folder and not cmd:
+                raise ValueError("give a folder or a command")
+            if sound is not None and (
+                not folder or not isinstance(sound, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}", sound)
+            ):
+                raise ValueError("sound is the name of a file inside each choice's folder, so it needs folder too")
+            argv = None
+            if cmd:
+                program = os.path.expanduser(cmd[0])
+                if not os.path.isabs(program):
+                    program = shutil.which(program, path=ENV["PATH"]) or ""
+                if not program or not os.path.isfile(program) or not os.access(program, os.X_OK):
+                    raise ValueError(f"the program {cmd[0]} was not found, or may not be run")
+                argv = [program, *cmd[1:]]
+            out[str(name)] = {"folder": Path(os.path.expanduser(folder)) if folder else None, "argv": argv, "sound": sound}
+        except ValueError as e:
+            problems.append(f"list {name}: {e}")
+    return out, problems
+
+
+def _choice_word(word: str) -> bool:
+    return bool(re.fullmatch(r"[^\s\x00-\x1f/\\,]{1,60}", word)) and not word.startswith((".", "-"))
+
+
+def list_options(name: str, fresh: bool = False) -> list[dict]:
+    """The choices of a list now, as [{value, note, sound}]: read again after a few seconds, so a voice saved a
+    moment ago is there. A list that cannot be read gives no choices."""
+    spec = LISTS.get(name)
+    if not spec:
+        return []
+    seen = _lists_seen.get(name)
+    if seen and not fresh and time.time() - seen[0] < LIST_AGE:
+        return seen[1]
+    items: list[tuple[str, str]] = []
+    try:
+        if spec["argv"]:
+            done = subprocess.run(spec["argv"], capture_output=True, text=True, timeout=8, env=ENV, stdin=subprocess.DEVNULL)
+            for line in done.stdout.splitlines() if done.returncode == 0 else []:
+                word, _, note = line.strip().partition(" ")
+                if _choice_word(word):
+                    items.append((word, " ".join(note.split())[:120]))
+        if spec["folder"]:  # with a folder, its sub-folders are the choices: the program only says what each one is
+            said = dict(reversed(items))
+            folders = sorted((f for f in spec["folder"].iterdir() if f.is_dir() and _choice_word(f.name)), key=lambda f: f.name.lower())
+            items = [(f.name, said.get(f.name, "")) for f in folders]
+    except (OSError, subprocess.SubprocessError):
+        items = []
+    out, had = [], set()
+    for word, note in items:
+        if word in had or len(out) >= LIST_ITEMS:
+            continue
+        had.add(word)
+        sound = bool(spec["sound"] and spec["folder"] and (spec["folder"] / word / spec["sound"]).is_file())
+        out.append({"value": word, "note": note, "sound": sound})
+    _lists_seen[name] = (time.time(), out)
+    return out
+
+
+def list_sound(name: str, value: str) -> Path:
+    """The file to listen to for one choice of a list: only a choice the list gives now, and only its named file."""
+    spec = LISTS.get(name)
+    if not spec or not spec["sound"] or not spec["folder"] or value not in {o["value"] for o in list_options(name) if o["sound"]}:
+        raise HikmaError("there is nothing to listen to for that")
+    return spec["folder"] / value / spec["sound"]
+
+
+def _options(f: dict) -> list[str]:
+    """What a choice or tags field offers now."""
+    return [o["value"] for o in list_options(f["from"])] if f.get("from") else f["options"]
 
 
 # ---------- the settings ----------
@@ -98,6 +196,9 @@ def _tool(name: str, it: dict) -> dict:
     fields, seen = [], set()
     for f in it.get("fields") or []:
         fields.append(_field(f, seen))
+    for alt in {f["alt"] for f in fields if f.get("alt")}:
+        if len([f for f in fields if f.get("alt") == alt]) < 2:
+            raise ValueError(f"{alt}: fields that stand for one another come two or more together")
     return {
         "name": name,
         "label": str(it.get("label") or name)[:60],
@@ -133,6 +234,19 @@ def _field(f, seen: set) -> dict:
     }
     if flag:
         out["flag"] = str(flag)
+    if f.get("advanced"):
+        out["advanced"] = True  # shown under "More options"
+    if f.get("section"):
+        out["section"] = str(f["section"])[:40]  # a heading above this field and those after it
+    if f.get("icon"):
+        if not re.fullmatch(r"[a-z0-9-]{1,30}", str(f["icon"])):
+            raise ValueError(f"{name}: icon must be the name of an icon")
+        out["icon"] = str(f["icon"])
+    if f.get("alt"):  # one of several fields that stand for one another: the form shows one at a time
+        if kind == "check" or f.get("required") or "default" in f:
+            raise ValueError(f"{name}: a field that stands for another is not a check, not required and has no default")
+        out["alt"] = str(f["alt"])[:40]
+        out["alt_as"] = str(f.get("alt_as") or out["label"])[:40]
     if kind == "text":
         out["long"] = bool(f.get("long"))
         out["max"] = max(1, min(int(f.get("max", 4000)), 100_000))
@@ -141,11 +255,27 @@ def _field(f, seen: set) -> dict:
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (lo, hi)) or lo > hi:
             raise ValueError(f"{name}: min and max must be numbers")
         out.update(min=lo, max=hi, whole=all(isinstance(x, int) for x in (lo, hi)))
-    elif kind == "choice":
-        opts = f.get("options")
-        if not isinstance(opts, list) or not opts or not all(isinstance(o, str) and o for o in opts):
+        step = f.get("step")
+        if step is not None:
+            if isinstance(step, bool) or not isinstance(step, (int, float)) or step <= 0:
+                raise ValueError(f"{name}: step must be a number above zero")
+            out["step"] = step
+            out["whole"] = out["whole"] and isinstance(step, int)
+    elif kind in ("choice", "tags"):
+        opts, source = f.get("options"), f.get("from")
+        if source is not None:
+            if opts is not None or source not in LISTS:
+                raise ValueError(f"{name}: from must name a list of the settings ([tools.lists.{source}]), in place of options")
+            out["from"] = str(source)
+        elif not isinstance(opts, list) or not opts or not all(isinstance(o, str) and o.strip() for o in opts):
             raise ValueError(f"{name}: give its options as a list of words")
-        out["options"] = [o[:60] for o in opts[:40]]
+        else:
+            out["options"] = [o.strip()[:60] for o in opts[:60]]
+            if kind == "tags" and any("," in o for o in out["options"]):
+                raise ValueError(f"{name}: an option of a tags field has no comma in it")
+        out["other"] = bool(f.get("other"))  # a word of one's own may be typed as well
+        if kind == "tags":
+            out["most"] = max(1, min(int(f.get("most", 8)), 20))
     elif kind == "file":
         accept = f.get("accept") or []
         if not isinstance(accept, list) or not all(isinstance(a, str) and re.fullmatch(r"\.[a-z0-9]{1,8}", a) for a in accept):
@@ -190,12 +320,39 @@ def _value(f: dict, v) -> str | None:
             return str(int(v))
         return repr(float(v))
     if kind == "choice":
-        if v not in f["options"]:
-            raise HikmaError(f"{label}: choose one of {', '.join(f['options'])}")
-        return v
+        opts = _options(f)
+        if v in opts:
+            return v
+        if not f.get("other"):
+            raise HikmaError(f"{label}: choose one of {', '.join(opts[:20]) or 'nothing yet'}")
+        return _own_word(label, v)
+    if kind == "tags":
+        picked = [x.strip() for x in v.split(",")] if isinstance(v, str) else v
+        if not isinstance(picked, list) or not all(isinstance(x, str) for x in picked):
+            raise HikmaError(f"{label}: this is a list of words")
+        picked = list(dict.fromkeys(x for x in picked if x))
+        if not picked:
+            return _value(f, None)
+        if len(picked) > f["most"]:
+            raise HikmaError(f"{label}: at most {f['most']}")
+        opts = _options(f)
+        for x in picked:
+            if x not in opts:
+                if not f.get("other"):
+                    raise HikmaError(f"{label}: choose from {', '.join(opts[:20]) or 'nothing yet'}")
+                if "," in _own_word(label, x):
+                    raise HikmaError(f"{label}: a word of your own has no comma in it")
+        return ", ".join(picked)
     if kind == "file":
         return str(file_path(v, f))
     raise HikmaError(f"{label}: unknown kind")
+
+
+def _own_word(label: str, v) -> str:
+    """A choice the person typed where the field allows one of their own: one short line."""
+    if not isinstance(v, str) or not v.strip() or len(v) > 80 or re.search(r"[\x00-\x1f]", v):
+        raise HikmaError(f"{label}: one short line of text")
+    return " ".join(v.split())
 
 
 def file_path(spec, f: dict) -> Path:
@@ -228,6 +385,12 @@ def build(tool: dict, values: dict) -> tuple[list[str], dict]:
     if unknown:
         raise HikmaError(f"unknown field: {sorted(unknown)[0]}")
     argv, tail, shown = list(tool["argv"]), [], {}
+    filled: dict[str, str] = {}
+    for f in tool["fields"]:
+        if f.get("alt") and values.get(f["name"]) not in (None, "", []):
+            if f["alt"] in filled:
+                raise HikmaError(f"{f['alt']}: give {filled[f['alt']]} or {f['label']}, not both")
+            filled[f["alt"]] = f["label"]
     for f in tool["fields"]:
         v = values.get(f["name"], f.get("default") if f["name"] not in values else None)
         if f["kind"] == "check":
@@ -432,7 +595,15 @@ def public(r: dict) -> dict:
 
 
 def tool_public(t: dict) -> dict:
-    fields = [{k: v for k, v in f.items() if k != "flag"} for f in t["fields"]]
+    fields = []
+    for f in t["fields"]:
+        g = {k: v for k, v in f.items() if k != "flag"}
+        if f.get("from"):  # the choices of a list on the machine, as they are now
+            found = list_options(f["from"])
+            g["options"] = [o["value"] for o in found]
+            g["notes"] = {o["value"]: o["note"] for o in found if o["note"]}
+            g["sounds"] = [o["value"] for o in found if o["sound"]]
+        fields.append(g)
     return {
         **{k: t[k] for k in ("name", "label", "detail", "icon", "gpu")},
         "fields": fields,
@@ -444,6 +615,8 @@ def tool_public(t: dict) -> dict:
 
 def view() -> dict:
     _load()
+    for name in LISTS:  # read the lists before the lock is taken: one of them may be a program
+        list_options(name)
     with _lock:
         runs = sorted(RUNS.values(), key=lambda r: -r["started"])
         return {
@@ -1047,7 +1220,10 @@ def start(wait: float = 90) -> None:
 # ---------- tools added in the dashboard ----------
 
 TOOL_KEYS = ("name", "label", "detail", "icon", "gpu", "command", "resume", "fields")
-FIELD_KEYS = ("name", "kind", "label", "required", "hint", "flag", "long", "max", "min", "options", "accept", "default")
+FIELD_KEYS = (
+    *("name", "kind", "label", "required", "hint", "flag", "long", "max", "min", "step", "options", "from", "other", "most", "accept"),
+    *("default", "advanced", "section", "icon", "alt", "alt_as"),
+)
 
 
 def _in_editor_dirs(program: str) -> bool:
@@ -1124,6 +1300,7 @@ def editor_view() -> dict:
         "programs": programs,
         "made": list(_made.values()),
         "kinds": list(KINDS),
+        "lists": sorted(LISTS),
     }
 
 
@@ -1170,7 +1347,9 @@ def tool_delete(body: dict, source: str = "hikma") -> str:
 
 # read the settings last: checking a field's default needs the functions above
 _opts = CFG["tools"]
+LISTS, _list_problems = parse_lists(_opts.get("lists", {}))
 _from_settings, _settings_problems = parse(_opts.get("list", []))
+_settings_problems = _list_problems + _settings_problems
 UPLOAD_MAX = int(float(_opts.get("upload_max_gib", 4)) * 2**30)
 AUTO_RESUME = bool(_opts.get("auto_resume", True))
 EDITOR_DIRS = [str(d) for d in _opts.get("editor_dirs") or [] if isinstance(d, str) and d]

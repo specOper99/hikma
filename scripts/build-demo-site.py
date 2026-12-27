@@ -44,6 +44,7 @@ def build(out: Path) -> int:
     for rel in demo.MODELS_3D:  # the 3D viewer needs real files to draw
         (out / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
         (out / "files" / rel).write_bytes(demo.model_file(rel))
+    (out / "files" / "voice.wav").write_bytes(demo.voice_sample())  # what a saved voice sounds like on the Tools page
     world = demo.World(now=built)
     variants = dict(VARIANTS)
     variants["/api/create-fit"] = ("template", [t[0] for t in demo.TEMPLATES])

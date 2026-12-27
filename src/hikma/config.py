@@ -78,6 +78,7 @@ DEFAULTS: dict[str, Any] = {
         "upload_max_gib": 4,
         "auto_resume": True,
         "editor_dirs": [],
+        "lists": {},  # choices that live on the machine: [tools.lists.<name>] folder = "...", or command = [...]
         "list": [],
     },  # largest file sent to a tool; carry on after a power cut
 }

@@ -87,6 +87,11 @@ auto_resume = true    # after a power cut, carry on the tools that can (those wi
 # administrator can also add and change tools on the Tools page, for programs in these folders and no others.
 editor_dirs = []      # for example ["~/bin"]
 
+# Choices that live on the machine, for a field that says from = "<name>" in place of options (docs/tools.md):
+# [tools.lists.voices]
+# folder = "~/voices"                       # each folder inside it is a choice
+# sound = "sample.wav"                      # <folder>/<choice>/sample.wav can be listened to on the form
+
 # [[tools.list]]
 # name = "minutes"
 # label = "Recording to minutes"
@@ -100,5 +105,6 @@ editor_dirs = []      # for example ["~/bin"]
 #   { name = "language", label = "Language of the minutes", kind = "choice", flag = "--language", options = ["english", "arabic"] },
 #   { name = "speakers", label = "Speakers at most", kind = "number", flag = "--speakers", min = 1, max = 8, default = 4 },
 #   { name = "title", label = "Title", kind = "text", flag = "--title" },
-#   { name = "short", label = "Summary only", kind = "check", flag = "--short" },
+#   { name = "tone", label = "Tone", kind = "tags", flag = "--tone", options = ["formal", "friendly", "brief"], other = true },
+#   { name = "short", label = "Summary only", kind = "check", flag = "--short", advanced = true },
 # ]

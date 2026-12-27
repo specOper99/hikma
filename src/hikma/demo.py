@@ -1451,7 +1451,8 @@ class World:
                 "dirs": [f"{HOME}/bin"],
                 "programs": [f"{HOME}/bin/{x}" for x in ("ai-dub", "ai-film", "ai-minutes", "ai-voiceover")],
                 "made": [],
-                "kinds": ["text", "number", "choice", "check", "file"],
+                "kinds": ["text", "number", "choice", "tags", "check", "file"],
+                "lists": ["voices"],
             },
             "/api/tool-log": lambda: {"id": p.get("id", ""), "text": TOOL_LOG},
             "/api/log-search": lambda: self.log_search(p),
@@ -1945,9 +1946,15 @@ class World:
                     if f["required"] and f["name"] != into and values.get(f["name"]) in (None, ""):
                         raise ValueError(f"{f['label']}: this is needed")
                 shown = {
-                    k: (v.get("name") or v.get("output") or "file") if isinstance(v, dict) else v if v is True else str(v)[:300]
+                    k: (v.get("name") or v.get("output") or "file")
+                    if isinstance(v, dict)
+                    else v
+                    if v is True
+                    else ", ".join(map(str, v))[:300]
+                    if isinstance(v, list)
+                    else str(v)[:300]
                     for k, v in values.items()
-                    if v not in (None, "", False)
+                    if v not in (None, "", False, [])
                 }
                 if into:
                     shown[into] = "the result of the step before"
@@ -2035,12 +2042,83 @@ TOOLS = [  # what an owner might list in the settings: scripts that chain severa
         "resume": True,
         "fields": [
             _f("picture", "file", "Photo of one object", True, accept=[".png", ".jpg", ".jpeg", ".webp"]),
-            _f("fast", "check", "Quicker, with painted colours", "About three minutes in place of five."),
+            _f("fast", "check", "Quicker, with painted colours", hint="About three minutes in place of five."),
+        ],
+    },
+    {
+        "name": "voice",
+        "label": "Text to voice",
+        "detail": "Says a text in a voice you choose: a saved one, one you describe, or the voice of a recording.",
+        "icon": "mic",
+        "gpu": True,
+        "resume": True,
+        "fields": [
+            _f("text", "text", "What to say", True, long=True, max=6000, icon="type"),
+            _f(
+                "speaker",
+                "choice",
+                "A saved voice",
+                alt="Voice",
+                alt_as="Saved",
+                icon="user",
+                other=False,
+                options=["Amal", "Idris", "Noor"],
+                sounds=["Amal", "Idris", "Noor"],
+                **{"from": "voices"},
+                notes={
+                    "Amal": "a young woman, clear and warm",
+                    "Idris": "a man in his forties, deep and calm",
+                    "Noor": "copied from a recording",
+                },
+            ),
+            _f(
+                "voice",
+                "text",
+                "Describe the voice",
+                alt="Voice",
+                alt_as="Describe",
+                max=300,
+                hint="A calm older man, a cheerful young woman.",
+            ),
+            _f("like", "file", "A recording of the voice", alt="Voice", alt_as="Copy a recording", accept=[".wav", ".mp3", ".m4a"]),
+            _f(
+                "language",
+                "choice",
+                "Language",
+                icon="languages",
+                other=True,
+                default="arabic",
+                options=["arabic", "english", "french", "turkish", "urdu", "kurdish", "spanish", "german"],
+            ),
+            _f(
+                "tone",
+                "tags",
+                "Tone",
+                icon="smile",
+                other=True,
+                most=4,
+                hint="One feeling, and a speed if you like.",
+                options=["warm", "calm", "happy", "serious", "sad", "excited", "whispering", "slower", "faster"],
+            ),
+            _f("speed", "number", "Speed", min=0.7, max=1.3, step=0.05, whole=False, default=1.0, advanced=True, section="Fine tuning"),
+            _f(
+                "take",
+                "number",
+                "Reading",
+                min=1,
+                max=9,
+                step=1,
+                whole=True,
+                default=1,
+                advanced=True,
+                hint="Another reading of the same words.",
+            ),
+            _f("marks", "check", "Add the vowel marks first", hint="For Standard Arabic.", advanced=True),
         ],
     },
 ]
 BOTH = "A chat request and a ComfyUI job are running at once. They share the GPU, so both are slower."
-TOOL_SECS = {"film": 2460, "minutes": 610, "model3d": 330}  # what a run of each takes on the real machine
+TOOL_SECS = {"film": 2460, "minutes": 610, "model3d": 330, "voice": 45}  # what a run of each takes on the real machine
 
 
 def usual(took: float, wh: float, peak: int | None = None, step: float | None = None) -> dict:
@@ -2069,6 +2147,7 @@ TOOL_STEPS = {
         "Putting the film together",
     ],
     "minutes": ["Writing down who said what", "Writing down who said what", "Writing the minutes"],
+    "voice": ["Preparing the text", "Speaking", "Checking that every word is heard"],
     "model3d": ["Cutting the object out of its background", "Building the 3D model", "Building the 3D model"],
 }
 TOOL_LOG = """Job folder: ~/Pictures/AI/films/20260101-lighthouse
@@ -2199,6 +2278,18 @@ def _bracket_stl() -> bytes:
     return out
 
 
+def voice_sample() -> bytes:
+    """What a saved voice sounds like in the demo: two soft notes, made here (no recording of anyone)."""
+    rate, out = 16000, bytearray()
+    for i in range(int(rate * 0.7)):
+        t = i / rate
+        note = 330 if t < 0.35 else 440
+        fade = min(1.0, t * 30, (0.7 - t) * 12, abs(t - 0.35) * 40 + 0.15)
+        out += struct.pack("<h", int(9000 * fade * math.sin(2 * math.pi * note * t)))
+    head = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(out), b"WAVE", b"fmt ", 16, 1, 1, rate, rate * 2, 2, 16, b"data", len(out))
+    return head + bytes(out)
+
+
 def picture(name: str, small: bool) -> bytes:
     """A placeholder for an output file: two colours picked from its name, and the name."""
     n = sum(name.encode())
@@ -2249,6 +2340,8 @@ class DemoHandler(Handler):
         if path == "/api/output" and params.get("f") in MODELS_3D:
             kind = {"stl": "model/stl", "glb": "model/gltf-binary"}.get(params["f"].rsplit(".", 1)[-1], "application/octet-stream")
             return self.send(200, model_file(params["f"]), kind)
+        if path == "/api/tool-sound":
+            return self.send(200, voice_sample(), "audio/wav")
         if path in ("/api/thumb", "/api/output"):
             return self.send(200, picture(params.get("f", "demo"), path == "/api/thumb"), "image/svg+xml")
         try:
