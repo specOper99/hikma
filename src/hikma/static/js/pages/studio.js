@@ -374,6 +374,7 @@ export function Viewer({ it, ui, onClose, onChanged }) {
   return html`<${Modal} cls="media viewer" onClose=${onClose} label=${it.rel}>
     <div class="vwrap">
       <div class=${"stage" + (it.type === "3d" ? " s3d" : "")}>${it.type === "image" ? html`<img src=${src} alt=${it.prompt || it.rel} />` : it.type === "video" ? html`<video src=${src} controls autoplay loop playsinline></video>`
+        : it.type === "audio" ? html`<audio src=${src} controls autoplay></audio>`
         : it.type === "3d" ? html`<${Model3D} src=${src} name=${it.rel} size=${it.size} onPicture=${keep} />`
         : html`<div class="noprev"><${I} n=${KIND_ICON[it.type] || "file-text"} s=${40} /><p>This file has no preview here. Download it to open it.</p></div>`}</div>
       <aside class="vside">

@@ -54,13 +54,15 @@ export function Logs({ name, onClose, services }) {
   <//>`;
 }
 export function Media({ o, onClose }) {
-  const src = "/api/output?f=" + encodeURIComponent(o.path);
+  const src = "/api/output?f=" + encodeURIComponent(o.path), seen = o.type === "image" || o.type === "video";
   return html`<${Modal} cls="media" onClose=${onClose} label=${o.name}>
     <div class="dh"><b>${o.name}</b><span class="mono muted" style="font-size:12px">${GB(o.size)} · ${ago(o.mtime)}</span>
-      <a class="btn sm" href=${src} target="_blank" rel="noopener"><${I} n=${o.type === "3d" ? "download" : "maximize-2"} />${o.type === "3d" ? "Download" : "Full size"}</a>
+      <a class="btn sm" href=${src} target="_blank" rel="noopener"><${I} n=${seen ? "maximize-2" : "download"} />${seen ? "Full size" : "Download"}</a>
       <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
     <div class=${"stage" + (o.type === "3d" ? " s3d" : "")}>${o.type === "image" ? html`<img src=${src} alt=${o.name} />` : o.type === "video" ? html`<video src=${src} controls autoplay playsinline></video>`
-      : html`<${Model3D} src=${src} name=${o.name} size=${o.size} />`}</div>
+      : o.type === "audio" ? html`<audio src=${src} controls autoplay></audio>`
+      : o.type === "3d" ? html`<${Model3D} src=${src} name=${o.name} size=${o.size} />`
+      : html`<div class="noprev"><${I} n="file-text" s=${40} /><p>This file has no preview here. Download it to open it.</p></div>`}</div>
   <//>`;
 }
 export function Confirm({ c, onDone }) {

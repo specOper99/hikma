@@ -139,7 +139,7 @@ export function Jobs({ S, ui, span }) {
         return html`<button class="thumb" key=${o.path + o.mtime} title=${`${o.name} · ${GB(o.size)} · ${ago(o.mtime)}`} aria-label=${"Open " + o.name} onClick=${() => ui.setMedia(o)}>
           ${o.type === "image" ? html`<img src=${src} alt="" loading="lazy" />`
             : o.type === "video" ? html`<video src=${src + "#t=0.5"} muted preload="metadata" playsinline></video>`
-            : html`<span class="glb"><${I} n="box" /></span>`}
+            : html`<span class="glb"><${I} n=${o.type === "3d" ? "box" : o.type === "audio" ? "music" : "file-text"} /></span>`}
           <span class="k">${o.type === "video" ? html`<${I} n="play" />video` : o.type === "3d" ? "3D" : ago(o.mtime)}</span></button>`;
       })}</div>`}
   <//>`;
@@ -188,7 +188,7 @@ export function VideoSide({ S, ui }) {
   const c = S.comfy, cj = S.comfy_jobs, p = c.progress;
   const jobs = cj?.jobs || [], done = cj?.done || [];
   const run = jobs.find(j => j.state === "running"), queued = jobs.filter(j => j.state === "queued");
-  const open = (f) => { const o = (S.outputs || []).find(x => x.path === f) || { path: f, name: f.split("/").pop(), type: /\.(mp4|webm|mov)$/i.test(f) ? "video" : /\.(glb|stl)$/i.test(f) ? "3d" : "image", size: 0, mtime: now() }; ui.setMedia(o); };
+  const open = (f) => { const o = (S.outputs || []).find(x => x.path === f) || { path: f, name: f.split("/").pop(), type: /\.(mp4|webm|mov)$/i.test(f) ? "video" : /\.(glb|stl|spz)$/i.test(f) ? "3d" : /\.(wav|mp3|flac)$/i.test(f) ? "audio" : "image", size: 0, mtime: now() }; ui.setMedia(o); };
   const stop = (j) => ui.act("comfy-cancel", "comfy-cancel", { id: j.id }, j.state === "running"
     ? { title: "Stop the running job?", text: "ComfyUI stops after the current step. The partial result is not saved.", yes: "Stop job", danger: true } : null);
   const kindIcon = { video: "film", image: "image", "3d": "box" };
