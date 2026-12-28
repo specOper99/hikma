@@ -31,6 +31,15 @@ if os.environ.get("HIKMA_COVERAGE"):  # before any test imports hikma
     coverage_probe.start(os.environ["HIKMA_COVERAGE"])
 
 
+@pytest.fixture(autouse=True)
+def nobody_sent_a_wrong_key():
+    """The counts of requests and of wrong tokens are for the whole process; each test starts at none."""
+    from hikma import access
+
+    access._wrong.clear()
+    access._asked.clear()
+
+
 @pytest.fixture
 def tmp_data(monkeypatch, tmp_path):
     """A fresh data folder for tests that write settings, schedules or uptime."""

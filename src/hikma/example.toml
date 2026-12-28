@@ -7,6 +7,8 @@ unit = "hikma.service"              # the user unit that runs `hikma serve`
 data_dir = "~/.local/share/hikma"   # activity log, history, settings, schedule, usage stats
 outputs_dir = "~/Pictures/AI"       # where ComfyUI saves images and videos (its --output-directory)
 default_model = ""                  # the model `hikma mode chat` loads; empty = the first preset
+hsts = false                        # true: browsers use only https for this machine's Tailscale name from then on, for
+                                    # a year and on every port. Only when nothing else on it is served over plain http
 
 [chat]                              # llama.cpp `llama-server` in router mode
 url = "http://127.0.0.1:1234"

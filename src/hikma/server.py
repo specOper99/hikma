@@ -42,7 +42,7 @@ from . import (
     undo,
     ups,
 )
-from .config import DASH_PORT, DATA, HERE, OUTPUTS, TAILSCALE
+from .config import DASH_PORT, DATA, HERE, HSTS, OUTPUTS, TAILSCALE
 from .util import HikmaError, file_in
 
 MANIFEST = {
@@ -74,12 +74,15 @@ STATIC_TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg
 
 
 CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-    "media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+    "media-src 'self' blob:; connect-src 'self'; font-src 'self'; "
+    "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 
 
-# What is not a page loads nothing and runs nothing, should a browser open it by itself
+# What is not a page loads nothing and runs nothing, should a browser open it by itself. (A browser that shows a picture
+# or a video by itself builds a page around it with styles of its own; an SVG has them too.)
+CSP_JSON = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 CSP_DATA = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'"
 
 SECURITY_HEADERS = {
@@ -106,7 +109,14 @@ def _static(path: str, mtime: int, size: int) -> tuple[bytes, bytes | None, str]
     return data, gzip.compress(data, 9, mtime=0) if text and size > SQUEEZE_FROM else None, hashlib.sha256(data).hexdigest()[:20]
 
 
+def as_file(name: str) -> str:
+    """The header that has a browser save an answer under this name, whatever letters it has (RFC 6266)."""
+    plain = re.sub(r"[^\w.\- ()]", "_", name, flags=re.ASCII)
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name, safe='')}"
+
+
 class Handler(BaseHTTPRequestHandler):
+    wait = 0  # seconds, for who sent many wrong tokens
     answered = False  # whether the first line of the answer has left: after that an error can only be logged
     ident: dict  # who asks and their role (identity()), set before anything is answered
     server_version = "hikma"
@@ -131,14 +141,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")  # tells the client, and sets close_connection for this response
         for k, v in SECURITY_HEADERS.items():
             self.send_header(k, v)
+        if HSTS and self.headers.get("X-Forwarded-Proto") == "https":
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         self.answered = True
         super().end_headers()
 
     def log_message(self, format, *args) -> None:
-        if self.command == "POST":
+        code = str(int(args[1])) if len(args) > 1 and str(args[1]).isdigit() else ""
+        if self.command == "POST" or code in ("401", "403", "429"):  # every change, and everyone who was turned away
             who = getattr(self, "chat_key", None)  # a request through the /v1 door: the key's name, never the key
-            by = f"key '{who}'" if who else self.headers.get("Tailscale-User-Login", "local")
-            log.info("http", f"POST {urllib.parse.urlsplit(self.path).path}", by=by, status=args[1] if len(args) > 1 else format % args)
+            ident = getattr(self, "ident", None) or {}
+            by = f"key '{who}'" if who else ident.get("who") or "nobody we know"
+            log.info("http", f"{self.command} {urllib.parse.urlsplit(self.path).path}", by=by, status=code or format % args)
 
     def send_error(self, code, message=None, explain=None) -> None:
         """What the standard library refuses by itself (a method that is not offered, a request it cannot read)."""
@@ -168,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
         if may:
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", CSP if ctype == "text/html" else CSP_DATA)
+        self.send_header("Content-Security-Policy", CSP if ctype == "text/html" else CSP_JSON if ctype == "application/json" else CSP_DATA)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -226,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
             # a request that presents a token is judged by that token alone: a wrong one is refused, never
             # quietly treated as a local or Tailscale request
             tok = access.token_identity(auth)
+            if not tok:
+                self.wait = access.wrong(self.headers.get("X-Forwarded-For") or self.client_address[0])
             return {**tok, "token": True} if tok else None
         login = self.headers.get("Tailscale-User-Login")
         if login is not None:
@@ -236,8 +252,18 @@ class Handler(BaseHTTPRequestHandler):
             return {"role": access.ACCESS_LOCAL, "who": "this machine"}
         return None
 
+    def stranger(self) -> None:
+        """The answer to somebody who may not come in."""
+        if self.wait:
+            what = "requests" if self.ident else "wrong tokens"
+            self.send(429, problems.plain("wait", f"too many {what}; wait {self.wait} seconds"))
+        else:
+            self.send(403, problems.plain("forbidden", FORBIDDEN))
+
     def allowed(self) -> bool:
         self.ident = self.identity() or {}
+        if self.ident:
+            self.wait = access.too_many(self.source(), "POST" if self.command == "POST" else "GET")
         return bool(self.ident)
 
     def same_origin(self) -> bool:
@@ -294,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "private, max-age=300")
         self.send_header("Content-Security-Policy", CSP_DATA)
         if path.suffix.lower() in (".glb", ".stl", ".spz"):
-            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+            self.send_header("Content-Disposition", as_file(path.name))
         self.end_headers()
         with open(path, "rb") as f:
             f.seek(start)
@@ -372,15 +398,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             if TAILSCALE and not tailscale.tailscale_info().get("dns"):
                 return self.send(503, problems.plain("starting", "Tailscale is still starting; reload in a few seconds"))
-            return self.send(403, problems.plain("forbidden", FORBIDDEN))
+            return self.stranger()
+        if self.wait:
+            return self.stranger()
         parsed = urllib.parse.urlsplit(self.path)
-        path, params = parsed.path, dict(urllib.parse.parse_qsl(parsed.query))
+        pairs = urllib.parse.parse_qsl(parsed.query)
+        path, params = parsed.path, dict(pairs)
         ops.seen(self.source(), path)
         need = access.route_role(path)
         if not access.allows(self.ident["role"], need):
             said = f"this needs the {need} role; you have {self.ident['role']}"
             return self.send(403, problems.plain("role", said, ASK_OWNER))
         try:
+            if len(pairs) > len(params):
+                raise HikmaError("a parameter is there twice; send each one once", code="bad_request")
             accepts.check_query(path, params)
             if path in OWN_ROUTES:
                 return OWN_ROUTES[path](self, params)
@@ -466,7 +497,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.chat_door("POST"):
             return
         if not self.allowed():
-            return self.send(403, problems.plain("forbidden", FORBIDDEN))
+            return self.stranger()
+        if self.wait:
+            return self.stranger()
         if not self.own_request():
             return
         name = self.path.split("?")[0].removeprefix("/api/")

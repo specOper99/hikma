@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from hikma import admin, llm, newer, system
+from hikma import admin, llm, newer, outside, system
 from hikma.util import HikmaError
 
 Room = namedtuple("Room", "total used free")
@@ -86,6 +86,7 @@ def shop(machine, tmp_path, monkeypatch):
         "DL_FILE": tmp_path / "downloads.json",
     }.items():
         monkeypatch.setattr(admin, name, value)
+    monkeypatch.setattr(outside, "may_ask", lambda url, hosts: True)  # the shop is on this machine; the list: test_security.py
     monkeypatch.setattr(newer, "ORIGINS", tmp_path / "origins.json", raising=False)
     monkeypatch.setattr(admin.Path, "home", lambda: tmp_path)  # no login of the owner's goes along
     monkeypatch.setattr(admin.time, "sleep", lambda s: None)
@@ -177,7 +178,7 @@ def test_a_refused_file_and_a_connection_that_never_works(shop, monkeypatch):
         raise ConnectionResetError("reset")
 
     files = admin.hf_files("maker/robin-gguf")["groups"][1]["files"]
-    monkeypatch.setattr(admin.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(outside, "ask", broken)
     t = admin.task("download", "x", admin._download, "maker/robin-gguf", files, "comfy:loras", "loras", None)
     assert "kept failing" in finished(t)["detail"] and admin.KEPT in t["detail"]
 

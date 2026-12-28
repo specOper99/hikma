@@ -30,7 +30,7 @@ def test_release_versions():
 
 def test_release_check_can_be_turned_off(monkeypatch):
     monkeypatch.setattr(release, "UPDATE_CHECK", False)
-    monkeypatch.setattr(release.urllib.request, "urlopen", lambda *a, **k: pytest.fail("must not go online"))
+    monkeypatch.setattr(release.outside, "ask", lambda *a, **k: pytest.fail("must not go online"))
     assert release.check()["enabled"] is False
 
 
@@ -60,7 +60,9 @@ def test_saved_backups_are_private_rotated_and_safe_to_fetch(tmp_path, monkeypat
     assert health.backup_file("../settings.json") is None
 
 
-def test_an_old_root_helper_and_a_missing_ups_are_optional_not_errors():
+def test_an_old_root_helper_and_a_missing_ups_are_optional_not_errors(monkeypatch):
+    assert doctor.check_helper("/tmp", True, "hikma-root 5")["ok"] is False, "anybody could put another program there"
+    monkeypatch.setattr(doctor.admin, "root_only", lambda path: True)
     old = doctor.check_helper(doctor.HELPER_INSTALLED_AT, True, "hikma-root 1")
     assert old["ok"] is None and "version 1" in old["detail"] and old["fix"] == "sudo bash root/install.sh"
     # settings that name another file: the installer alone would not change which helper is used

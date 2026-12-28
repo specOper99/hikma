@@ -21,7 +21,7 @@ passed to a shell. Paths can be changed in /etc/hikma/root.toml, which only root
 import os, pwd, re, stat, subprocess, sys, time, tomllib
 from pathlib import Path
 
-VERSION = "4"
+VERSION = "5"
 
 
 def _settings():
@@ -38,13 +38,19 @@ def _settings():
 
 _S = _settings()
 # the dashboard user: the one sudo says called us (sudo sets SUDO_UID itself; the caller can't fake it)
-CALLER = pwd.getpwuid(int(os.environ.get("SUDO_UID", "0") or 0))
+CALLER = pwd.getpwuid(int(os.environ.get("SUDO_UID") or 0))
 USER = CALLER.pw_name
-STAGING = Path(_S["staging_dir"] or f"{CALLER.pw_dir}/.local/share/hikma/staging")
 MODELS = Path(_S["models_dir"])
 INI = Path(_S["presets"])
 SPEECH_UNIT = Path(_S["speech_unit"])
-TEMPLATES = Path(_S["templates_dir"] or INI.parent / "templates")  # root-owned chat templates, one per preset
+
+
+def folders(s, home):
+    """The staging folder, and the one for chat templates (root-owned, one file per preset)."""
+    return Path(s["staging_dir"] or f"{home}/.local/share/hikma/staging"), Path(s["templates_dir"] or Path(s["presets"]).parent / "templates")
+
+
+STAGING, TEMPLATES = folders(_S, CALLER.pw_dir)
 TEMPLATE_MAX = 256 * 1024
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,150}\.gguf$")
 DIR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -66,6 +72,12 @@ def number(v, low, high):
 def die(msg, code=2):
     print("error: " + msg, file=sys.stderr)
     sys.exit(code)
+
+
+def sane(args):
+    """No more and no longer than anything the dashboard sends, and nothing that a terminal or a log would act on."""
+    if len(args) > 200 or any(len(a) > 1000 or broken(a) for a in args):
+        die("too many arguments, or one that is too long or has a character that is not allowed")
 
 
 def in_models(p):
@@ -124,6 +136,8 @@ def staged_file(staged, name_ok):
     and its use. So the folder is opened once and everything after that goes through that open folder, and the
     checks are made on the open file, not on its name."""
     src = Path(staged)
+    if ".." in src.parts:
+        die("the file must be in the staging folder")  # "staging/../x" has the staging folder in its name, and is not in it
     if not src.is_absolute():
         src = STAGING / src
     if src.parent.parent != STAGING and src.parent != STAGING:
@@ -222,7 +236,7 @@ def checked(k, v):
 
 
 def preset_add(pid, pairs):
-    if not ID_RE.fullmatch(pid) or pid == "*":
+    if not ID_RE.fullmatch(pid):
         die("bad preset name (lowercase letters, digits, . _ -)")
     kv = {}
     for pair in pairs:
@@ -332,6 +346,7 @@ def main():
     if len(sys.argv) < 2:
         die(__doc__)
     cmd, args = sys.argv[1], sys.argv[2:]
+    sane(sys.argv[1:])
     if cmd == "status":
         print("hikma-root", VERSION)
     elif cmd == "install-model" and len(args) == 2:

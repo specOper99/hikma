@@ -10,6 +10,7 @@ ways out of every `with` and past every `except` and in type hints, are not coun
 raise it when the number rises."""
 
 import ast
+import dis
 import json
 import sys
 from pathlib import Path
@@ -21,7 +22,7 @@ HELPER = ROOT / "root/hikma-root"
 FLOOR = {"lines": 90, "branches": 75}  # per cent
 # Who may come in, keys, writing files, and what runs as root: every line is run by a test. The branches that are left
 # are ways out that Python has and the code never takes (`x or default` where x is always there).
-WHOLE = {"access.py": 95, "chatkeys.py": 85, "store.py": 95, "hikma-root": 85}
+WHOLE = {"access.py": 95, "chatkeys.py": 85, "store.py": 95, "hikma-root": 100}
 
 
 def codes(code: CodeType):
@@ -43,6 +44,12 @@ def unwritten(source: str) -> set[tuple]:
     return out
 
 
+def own_shortcut(c: CodeType, at: int) -> bool:
+    """Whether Python made this branch itself: it turns any(x for …) into a loop, after a look that any is still any."""
+    before = c.co_code[at - 4 : at] if at >= 4 else b""
+    return len(before) == 4 and (dis.opname[before[0]], dis.opname[before[2]]) == ("LOAD_COMMON_CONSTANT", "IS_OP")
+
+
 def main(folder: str, everything: bool) -> int:
     lines, turns = set(), set()
     for f in Path(folder).glob("*.json"):
@@ -58,7 +65,7 @@ def main(folder: str, everything: bool) -> int:
             at = list(c.co_positions())
             have |= {(name, n) for _, _, n in c.co_lines() if n}
             for a, left, right in c.co_branches():
-                if (at[a // 2][0], at[a // 2][2]) in skip:
+                if (at[a // 2][0], at[a // 2][2]) in skip or own_shortcut(c, a):
                     continue
                 ways |= {(name, c.co_firstlineno, a, left), (name, c.co_firstlineno, a, right)}
         got = [len(have & lines), len(have), len(ways & turns), len(ways)]

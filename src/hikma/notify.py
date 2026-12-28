@@ -7,7 +7,7 @@ import urllib.request
 
 from . import events, log, settings, store, tailscale, undo, webhooks
 from .config import DATA, NTFY_URL, SHARES
-from .util import NET_ERRORS, HikmaError, http
+from .util import NET_ERRORS, HikmaError, ask_here, http
 
 NOTIFY_FILE = DATA / "notify.json"
 
@@ -62,7 +62,7 @@ def push(text, kind="test", title="Hikma") -> bool:
         headers["Click"] = address
     req = urllib.request.Request(f"{NTFY_LOCAL}/{c['topic']}", data=text.encode(), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with ask_here(req, timeout=5) as r:
             return r.status == 200
     except NET_ERRORS:
         return False

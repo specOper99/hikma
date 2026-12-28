@@ -13,7 +13,7 @@ from typing import Any
 
 from . import admin, events, log, notify, ops, status, store, system, tailscale, tuning
 from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL, TAILSCALE
-from .util import BAD_DATA, NET_ERRORS, HikmaError, read, run
+from .util import BAD_DATA, NET_ERRORS, HikmaError, ask_here, read, run
 
 UP_KEEP = 7 * 1440
 
@@ -118,7 +118,7 @@ def uptime(rng="24h") -> dict:
 
 def _get(url, timeout=4) -> tuple:
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "hikma"}), timeout=timeout) as r:
+        with ask_here(urllib.request.Request(url, headers={"User-Agent": "hikma"}), timeout=timeout) as r:
             return r.status, r.read(4000)
     except urllib.error.HTTPError as e:
         return e.code, b""
@@ -250,12 +250,13 @@ def checks() -> dict:
         "Install a memory guard: see docs/strix-halo.md",
     )
     helper = os.path.exists(HELPER)
+    safe = helper and admin.root_only(HELPER)
     add(
         "Safety",
         "Root helper installed",
-        helper,
-        HELPER if helper else "missing",
-        None if helper else "sudo bash root/install.sh (from the Hikma folder)",
+        safe,
+        HELPER if safe else f"{HELPER} can be changed by somebody other than root" if helper else "missing",
+        None if safe else "sudo bash root/install.sh (from the Hikma folder)",
     )
     if "alerts" in SERVICES:
         nc = notify.notify_config()

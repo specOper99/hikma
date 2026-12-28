@@ -36,12 +36,13 @@ How Hikma keeps the untrusted out:
 |---|---|
 | Someone on the network reaches the dashboard | It listens on 127.0.0.1 only; remote access only via `tailscale serve`, accepted only for the owner's Tailscale login and people listed in `[access] users` |
 | Someone with access does more than they should | Every request has a role, checked on the server; secrets are left out of what viewers receive; the activity log records who did what |
-| A leaked API token | Tokens have a role and can be revoked at once; only SHA-256 hashes are stored; a wrong token is refused outright |
+| A leaked API token | Tokens have a role and can be revoked at once; only SHA-256 hashes are stored; a wrong token is refused outright, and after ten in a minute its sender has to wait |
 | Webhooks used to reach internal systems or leak data | Admin only; link-local addresses, credentials in the address, plain http to the internet, and redirects are refused; addresses are stored privately and shown masked |
 | A fault that one person's page could show another | Every answer carries `nosniff`, no framing, no referrer and a content policy; what is not a page may run nothing |
 | DNS rebinding from a malicious website | The Host header must be 127.0.0.1, localhost or the machine's Tailscale name |
 | Cross-site request forgery | Actions are POST only, need the `X-Hikma` header (which forces a CORS preflight) and same-origin `Origin`/`Sec-Fetch-Site` |
-| Script injection in the page | Strict Content Security Policy (`script-src 'self'`); text is never inserted as HTML |
+| Script injection in the page | Strict Content Security Policy (only Hikma's own scripts and styles, no plug-ins); text is never inserted as HTML |
+| Hikma being used to reach other systems | It asks only Hugging Face and GitHub, over https, also after a redirect; the Hugging Face token goes to no other host |
 | Path traversal | Every file path is resolved and checked against its folder before use |
 | Privilege escalation | The dashboard runs as the user; root actions go through `hikma-root`, which takes a fixed list of commands, validates every argument, never uses a shell and refuses files in use |
 | Malicious downloads | Files are checked against the publisher's SHA-256 before installation; downloads go to a staging folder owned by the user |
@@ -49,6 +50,9 @@ How Hikma keeps the untrusted out:
 
 Which role each route asks for is listed in [docs/api.md](docs/api.md). `tests/test_permissions.py` asks every route as
 nobody, viewer, operator and admin, from other websites and under other host names, so a new route cannot be left out.
+
+[docs/security.md](docs/security.md) goes through a published checklist (OWASP ASVS 5.0) line by line, with the evidence for
+each, what the root helper may do, and the gaps that are known.
 
 Out of scope:
 

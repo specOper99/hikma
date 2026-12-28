@@ -95,7 +95,7 @@ def connect(url: str, timeout: float = 5.0) -> tuple[socket.socket, bytes]:
                 raise OSError("no websocket answer")
             head += chunk
         head, rest = head.split(b"\r\n\r\n", 1)
-        want = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest())
+        want = base64.b64encode(hashlib.sha1((key + GUID).encode(), usedforsecurity=False).digest())
         if b" 101 " not in head.split(b"\r\n", 1)[0] + b" " or want not in head:
             raise OSError("the server did not agree to a websocket")
         return s, rest

@@ -19,9 +19,9 @@ from http.client import HTTPConnection  # not `import http.client`: util.http be
 from pathlib import Path
 from typing import Any
 
-from . import booking, comfy, events, jobmem, ledger, llm, log, preview, problems, settings, status, store, undo
+from . import booking, comfy, events, filetype, jobmem, ledger, llm, log, preview, problems, settings, status, store, undo
 from .config import CHAT_UNIT, COMFY, DATA, LIVE_MODEL, LLAMA, OUTPUT_TYPES, OUTPUTS
-from .util import BAD_DATA, BAD_FILE, HikmaError, file_in, http, run
+from .util import BAD_DATA, BAD_FILE, HikmaError, ask_here, file_in, http, run
 
 
 def start() -> None:
@@ -339,7 +339,7 @@ PICTURES = (".png", ".jpg", ".jpeg", ".webp")
 
 
 def _thumb_file(rel, p) -> Path:
-    return DATA / "thumbs" / (hashlib.sha1(f"{rel}|{int(p.stat().st_mtime)}".encode()).hexdigest()[:20] + ".jpg")
+    return DATA / "thumbs" / (hashlib.sha1(f"{rel}|{int(p.stat().st_mtime)}".encode(), usedforsecurity=False).hexdigest()[:20] + ".jpg")
 
 
 def thumb(h, rel) -> None:
@@ -907,6 +907,8 @@ def comfy_upload(body, source="hikma") -> str:
         raise HikmaError("the image could not be read") from None
     if not data or len(data) > 25 * 2**20:
         raise HikmaError("images up to 25 MB")
+    if filetype.kind(data[:64]) != "picture":
+        raise HikmaError("this file is not a PNG, JPEG or WebP image, whatever its name says")
     bnd = uuid.uuid4().hex
     payload = (
         (
@@ -916,7 +918,7 @@ def comfy_upload(body, source="hikma") -> str:
         + f'\r\n--{bnd}\r\nContent-Disposition: form-data; name="type"\r\n\r\ninput\r\n--{bnd}--\r\n'.encode()
     )
     req = urllib.request.Request(COMFY + "/upload/image", data=payload, headers={"Content-Type": f"multipart/form-data; boundary={bnd}"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with ask_here(req, timeout=60) as r:
         res = json.loads(r.read())
     return (res.get("subfolder") + "/" if res.get("subfolder") else "") + res["name"]
 

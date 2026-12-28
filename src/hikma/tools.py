@@ -31,7 +31,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import booking, events, ledger, log, store, undo
+from . import booking, events, filetype, ledger, log, store, undo
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
 from .shapes import ToolRun
 from .util import HikmaError, file_in, run, tail_text
@@ -507,6 +507,9 @@ def upload(stream, length: int, name: str, source: str = "hikma") -> dict:
                 left -= len(chunk)
         if left:
             raise HikmaError("the upload was cut short; send the file again")
+        with open(part, "rb") as f:
+            if not filetype.fits(name, f.read(64)):
+                raise HikmaError(f"{name} is not the kind of file that its ending says")
         path.parent.mkdir(mode=0o700)
         part.replace(path)
     finally:

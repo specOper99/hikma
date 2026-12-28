@@ -18,8 +18,6 @@ The dashboard's own tokens (access.py) do not open this door, and a chat key ope
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import re
 import secrets
@@ -29,7 +27,7 @@ import urllib.parse
 from http.client import HTTPConnection
 from pathlib import Path
 
-from . import events, llm, store, tailscale
+from . import access, events, llm, store, tailscale
 from .config import DASH_PORT, DATA, LLAMA
 from .util import HikmaError
 
@@ -62,10 +60,6 @@ def _usage() -> dict[str, dict]:
 
 def _save(file, data) -> None:
     store.write_json(file, data, backup=file == _usage_file())  # an old list could bring back a removed key
-
-
-def _hash(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()
 
 
 def _day(t: float | None = None) -> str:
@@ -102,7 +96,7 @@ def key_create(body: dict, source: str = "hikma") -> dict:
             {
                 "id": secrets.token_hex(4),
                 "name": name,
-                "hash": _hash(key),
+                **access.hashed(key),
                 "on": True,
                 "daily": daily,
                 "created": time.time(),
@@ -162,10 +156,10 @@ def find(header: str | None) -> dict | None:
     """The key a 'Bearer hkc_…' header names, or None. Every stored key is compared, each in constant time."""
     if not header or not header.startswith("Bearer "):
         return None
-    h, found = _hash(header[7:].strip()), None
+    key, found = header[7:].strip(), None
     with _lock:
         for k in _keys():
-            if hmac.compare_digest(k["hash"], h):
+            if access.is_token(k, key):
                 found = k
     return found
 
@@ -363,6 +357,9 @@ def _enter(h, path: str | None) -> dict:
     """The key a request comes with, when it may be used now for this path."""
     key = find(h.headers.get("Authorization"))
     if not key:
+        wait = access.wrong(h.headers.get("X-Forwarded-For") or h.client_address[0], "chat key") if h.headers.get("Authorization") else 0
+        if wait:
+            raise _Refused(429, "rate_limit_exceeded", f"Too many wrong keys. Wait {wait} seconds.")
         said = "This server's chat API needs a key: send it as Authorization: Bearer <key>. The owner makes keys on the dashboard."
         raise _Refused(401, "invalid_api_key", said)
     h.chat_key = key["name"]  # for the service's log line
