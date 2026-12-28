@@ -486,7 +486,7 @@ def serve(port=DASH_PORT):
     tools.start()
     preview.start()
     tailscale.tailscale_info()
-    DATA.mkdir(parents=True, exist_ok=True)
+    store.private_folder(DATA)
     store.sweep(DATA)
     events.trim_events()
     threading.Thread(target=status.sampler, daemon=True).start()

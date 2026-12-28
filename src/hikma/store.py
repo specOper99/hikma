@@ -135,6 +135,13 @@ def append_line(path: Path | str, line: str) -> None:
         os.fdatasync(f.fileno())
 
 
+def private_folder(folder: Path) -> None:
+    """Make the folder, or close it: nobody but the owner looks inside, whatever the files in it allow (logs, old files)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):  # somebody else's folder: it works as before
+        folder.chmod(0o700)
+
+
 def damaged(folder: Path) -> list[Path]:
     """Files that were set aside, newest first."""
     return sorted(folder.rglob("*.damaged"), key=lambda p: -p.stat().st_mtime) if folder.is_dir() else []

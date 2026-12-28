@@ -154,3 +154,13 @@ def test_no_module_writes_a_file_by_itself():
             if m and not m[0].startswith("store.") and not any(x in line for x in ELSEWHERE.get(f.name, ())):
                 found.append(f"{f.name}:{n}: {line.strip()}")
     assert found == [], "use store.write_json, store.write_text or store.append_line"
+
+
+def test_the_data_folder_is_closed_to_other_accounts(tmp_path):
+    new, old = tmp_path / "a" / "new", tmp_path / "old"
+    old.mkdir(mode=0o775)
+    store.append_line(old / "events.jsonl", "{}")
+    for folder in (new, old):
+        store.private_folder(folder)
+        assert folder.stat().st_mode & 0o777 == 0o700
+    assert (old / "events.jsonl").read_text() == "{}\n"
