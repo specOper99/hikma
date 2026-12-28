@@ -31,7 +31,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   outside the theme. Three checks hold that: `check-css`, `check-contrast` and two new parts of the browser test.
 - The edges of buttons and fields are easier to see: at least 2 to 1 against what is behind them.
 - The Models page shows what each model needs at once: the memory is measured once for the whole list (29 models took
-  1.5 seconds, and take 0.06).
+  1.5 seconds, and take 0.06). The memory planner below it reads each model file's header once, until the file
+  changes, instead of twice on every visit (2.4 seconds, and now 0.1).
 - **For developers**: no type errors, no function with more than fifteen branches, and errors are caught by name except
   where one must not stop the rest, with the reason beside it. The tests reach 92% of the lines (75% before) and every
   line of what decides who may do what, writes files or runs as root. The front end has unit tests in Node's own
@@ -47,6 +48,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   helper refuses such names (`sudo bash root/install.sh` brings the new helper; nothing else in it changed).
 - A file name longer than a disk allows, in an address or a tool's form, was a server error on Python before 3.14.
 - **Reset** in Customize did nothing.
+- On a phone the Logs page cut its lines off at the edge, and on a wide screen the list did not use the room it had.
+- With large text on a phone, a long panel heading ran out of its panel. It takes a second line now.
 - White text on red buttons was hard to read in the dark looks.
 - The disk warning counted space that Linux keeps for itself as free: a disk that was 97% full was shown as 92%.
 

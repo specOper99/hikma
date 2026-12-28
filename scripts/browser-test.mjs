@@ -91,8 +91,11 @@ async function visit(page, where) {
   await until(`(() => { const m = document.querySelector("main"); return m && m.innerText.trim().length > 30 && !m.querySelector(".pagemsg"); })()`, `${where}: content`);
   await sleep(500);
   const seen = await evaluate(`({ over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    hidden: [...document.querySelectorAll("main .panel, main .dl")].filter(e => e.offsetParent && getComputedStyle(e).overflowX === "hidden" && e.scrollWidth > e.clientWidth + 1)
+      .map(e => (e.querySelector("h2, h3") || e).innerText.trim().slice(0, 40).replace(/\\s+/g, " ") + " by " + (e.scrollWidth - e.clientWidth) + "px"),
     heading: (document.querySelector("main h1, main h2") || {}).innerText || "", bad: [...document.querySelectorAll("main .bad-t")].map(e => e.innerText).join(" | ") })`);
   if (seen.over > 1) fail(where, `the page scrolls sideways by ${seen.over}px`);
+  if (seen.hidden.length) fail(where, `a panel cuts off what is in it: ${seen.hidden.join(", ")}`);
   if (!seen.heading.trim()) fail(where, "no heading");
   if (seen.bad) fail(where, `an error is shown: ${seen.bad.slice(0, 160)}`);
   for (const e of errors) fail(where, e);

@@ -266,3 +266,8 @@ def test_the_planner_reads_the_model_files(machine, tmp_path, monkeypatch):
     assert llm.kv_cache_bytes(tmp_path / "b.gguf", 1024) == 1024 * 2 * 32 * 2, "only every second layer, and only those with heads"
     p = llm.planner()
     assert [(m["id"], m["trained"], bool(m["plan"])) for m in p["models"]] == [("a", 32768, True), ("b", 32768, True), ("c", None, False)]
+    with monkeypatch.context() as m:
+        m.setattr(llm.struct, "unpack", lambda *_: pytest.fail("the header was read again"))
+        assert llm.planner()["models"][0] == p["models"][0]
+    gguf(tmp_path / "a.gguf", {**head, "robin.context_length": 8192, "robin.block_count": 20})
+    assert llm.planner()["models"][0]["trained"] == 8192, "a file that was replaced is read again"
