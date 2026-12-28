@@ -2377,7 +2377,7 @@ class DemoHandler(Handler):
     def log_message(self, fmt, *args):
         pass
 
-    def do_GET(self):
+    def get(self):
         if not self.allowed():
             return self.send(403, {"error": "forbidden: open the demo from the computer it runs on"})
         parsed = urllib.parse.urlsplit(self.path)
@@ -2403,7 +2403,7 @@ class DemoHandler(Handler):
             return self.send(400, {"error": str(e)})
         return self.send(404, {"error": "not in the demo"}) if body is None else self.send(200, body)
 
-    def do_POST(self):
+    def post(self):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")) or not self.demo_origin():

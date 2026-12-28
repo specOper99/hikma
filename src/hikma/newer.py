@@ -17,7 +17,6 @@ name as search words, so that step runs only when asked for by name (`names`), n
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 import time
@@ -27,7 +26,7 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from . import admin, booking, events, llm, status
+from . import admin, booking, events, llm, status, store
 from .config import DATA, EVENTS, LLAMA
 from .util import HikmaError, http, tail_text
 
@@ -46,18 +45,12 @@ _lock = threading.Lock()
 
 
 def _load(path: Path, default: dict) -> dict:
-    try:
-        d = json.loads(path.read_text())
-        return d if isinstance(d, dict) else dict(default)
-    except (OSError, ValueError):
-        return dict(default)
+    d = store.read_json(path, None)
+    return d if isinstance(d, dict) else dict(default)
 
 
 def _save(path: Path, d: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
-    tmp.replace(path)
+    store.write_json(path, d)
 
 
 def origins() -> dict:

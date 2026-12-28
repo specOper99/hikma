@@ -8,11 +8,11 @@ Nothing here asks the GPU or a model for anything: every number comes from files
 from __future__ import annotations
 
 import hashlib
-import json
 import statistics
 import threading
 import time
 
+from . import store
 from .config import DATA
 
 FILE = DATA / "ledger.json"
@@ -32,19 +32,13 @@ def short(signature: str | None) -> str:
 
 def _rows() -> list[dict]:
     if _mem["rows"] is None:
-        try:
-            v = json.loads(FILE.read_text())
-            _mem["rows"] = [r for r in v if isinstance(r, dict)] if isinstance(v, list) else []
-        except (OSError, ValueError):
-            _mem["rows"] = []
+        v = store.read_json(FILE, [])
+        _mem["rows"] = [r for r in v if isinstance(r, dict)] if isinstance(v, list) else []
     return _mem["rows"]
 
 
 def _save() -> None:
-    FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = FILE.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(_rows(), separators=(",", ":")))
-    tmp.replace(FILE)
+    store.write_json(FILE, _rows(), indent=None)
 
 
 def tick(running: dict[str, dict], watts: float | None, free: int | None, now: float | None = None) -> None:

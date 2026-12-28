@@ -1,13 +1,11 @@
 """Phone push alerts through a self-hosted ntfy server, plus muting."""
 
-import json
-import os
 import secrets
 import threading
 import time
 import urllib.request
 
-from . import events, settings, tailscale, webhooks
+from . import events, settings, store, tailscale, webhooks
 from .config import DATA, NTFY_URL, SHARES
 from .util import HikmaError, http
 
@@ -37,10 +35,7 @@ PUSH_STYLE = {
 
 
 def notify_config():
-    try:
-        c = json.loads(NOTIFY_FILE.read_text())
-    except Exception:
-        c = {}
+    c = store.read_json(NOTIFY_FILE, {})
     changed = False
     if not c.get("topic"):  # a long random topic name: only someone who knows it can subscribe
         c["topic"] = "ai-" + secrets.token_urlsafe(18).replace("-", "x").replace("_", "y")
@@ -55,11 +50,7 @@ def notify_config():
 
 
 def save_notify(c):
-    DATA.mkdir(parents=True, exist_ok=True)
-    tmp = NOTIFY_FILE.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(c, indent=1))
-    os.chmod(tmp, 0o600)
-    tmp.replace(NOTIFY_FILE)
+    store.write_json(NOTIFY_FILE, c, private=True)
 
 
 def push(text, kind="test", title="Hikma"):
@@ -168,7 +159,7 @@ def mute_set(body, source="hikma"):
         m["until"] = time.time() + hours * 3600 if hours else 0
         what = "all phone alerts"
     s["mute"] = m
-    settings.SETTINGS_FILE.write_text(json.dumps(s, indent=1))
+    store.write_json(settings.SETTINGS_FILE, s)
     msg = f"Muted {what} for {hours:g} h" if hours else f"Unmuted {what}"
     events.log_event("action", msg, source)
     return msg

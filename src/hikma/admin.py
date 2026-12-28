@@ -19,7 +19,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import comfy, events, llm, services, system
+from . import comfy, events, llm, services, store, system
 from .config import APT_LOG, CHAT_MODELS, COMFY_DIR, COMFY_MODELS, DATA, HELPER, LLAMA_DIR, SPEECH_UNIT, STAGING
 from .util import HikmaError, run
 
@@ -518,7 +518,7 @@ def load_downloads():
     global DL_FILE
     DL_FILE = DATA / "downloads.json"
     try:
-        for t in json.loads(DL_FILE.read_text()):
+        for t in store.read_json(DL_FILE, []):
             if t["status"] == "running":
                 # the dashboard stopped mid-download (restart, update, power cut): start() picks it up again
                 t["status"], t["detail"], t["interrupted"] = "failed", "stopped by a restart", True
@@ -587,7 +587,7 @@ def save_downloads():
     try:
         # every download that is not finished is kept, so it resumes after a restart; of the finished, the newest 30
         open_ = [t for t in items if t["status"] == "running" or t.get("interrupted")]
-        DL_FILE.write_text(json.dumps(open_ + [t for t in items if t not in open_][-30:]))
+        store.write_json(DL_FILE, open_ + [t for t in items if t not in open_][-30:])
     except Exception:
         pass
 

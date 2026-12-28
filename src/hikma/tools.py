@@ -31,7 +31,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import booking, events, ledger
+from . import booking, events, ledger, store
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, run, tail_text
 
@@ -481,7 +481,7 @@ def _load() -> None:
             return
         _state["loaded"] = True
         try:
-            for r in json.loads(FILE.read_text()):
+            for r in store.read_json(FILE, []):
                 RUNS[r["id"]] = r
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -495,14 +495,7 @@ def _save() -> None:
             del RUNS[r["id"]]
             (LOGS / f"{r['id']}.log").unlink(missing_ok=True)
         items = live + done[:KEEP]
-    FOLDER.mkdir(parents=True, exist_ok=True)
-    tmp = FILE.with_suffix(".tmp")
-    with open(tmp, "w") as f:
-        json.dump(items, f)
-        f.flush()
-        os.fsync(f.fileno())  # the next thing to happen may be a power cut
-    os.chmod(tmp, 0o600)  # what people typed into the forms
-    tmp.replace(FILE)
+    store.write_json(FILE, items, private=True, indent=None)  # private: what people typed into the forms
 
 
 def _result(path: str) -> dict:
@@ -822,14 +815,8 @@ def tool_answer(body: dict, source: str = "hikma") -> str:
             marks[k] = {"text": text[:2000]} if text is not None and text.strip() and text != items[k]["text"] else {}
         if choice["marks"] and not marks:
             raise HikmaError(f"mark at least one item for “{choice['label']}”")
-        folder = ANSWERS / r["id"]
-        folder.mkdir(parents=True, exist_ok=True)
-        tmp = folder / f".{q['id']}.{os.getpid()}.tmp"
-        tmp.write_text(
-            json.dumps({"ask": q["id"], "choice": choice["id"], "marks": marks if choice["marks"] else {}, "by": source, "t": time.time()})
-        )
-        os.chmod(tmp, 0o600)
-        tmp.replace(folder / f"{q['id']}.json")
+        said = {"ask": q["id"], "choice": choice["id"], "marks": marks if choice["marks"] else {}, "by": source, "t": time.time()}
+        store.write_json(ANSWERS / r["id"] / f"{q['id']}.json", said, private=True, backup=False)
         r["ask"], r["answered"] = None, {"ask": q["id"], "title": q["title"], "choice": choice["label"], "t": time.time()}
         _save()
     events.log_event("action", f"{r['label']}: “{choice['label']}” was answered to “{q['title']}”", source)
@@ -1236,20 +1223,14 @@ def _in_editor_dirs(program: str) -> bool:
 
 
 def _read_made() -> list[dict]:
-    try:
-        v = json.loads(MADE.read_text())
-        return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
-    except (OSError, ValueError):
-        return []
+    v = store.read_json(MADE, [])
+    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
 def _write_made(items: list[dict]) -> None:
     FOLDER.mkdir(parents=True, exist_ok=True)
     os.chmod(FOLDER, 0o700)
-    tmp = MADE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(items, indent=1))
-    os.chmod(tmp, 0o600)
-    tmp.replace(MADE)
+    store.write_json(MADE, items, private=True)
 
 
 def _checked(raw: dict, taken: dict) -> dict:

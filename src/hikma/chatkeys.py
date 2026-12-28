@@ -28,7 +28,7 @@ import time
 import urllib.parse
 from http.client import HTTPConnection
 
-from . import events, llm, tailscale
+from . import events, llm, store, tailscale
 from .config import DASH_PORT, DATA, LLAMA
 from .util import HikmaError
 
@@ -51,18 +51,12 @@ def _usage_file():
 
 
 def _load(file) -> dict | list:
-    try:
-        return json.loads(file.read_text())
-    except (OSError, ValueError):
-        return {} if file == _usage_file() else []
+    counts = file == _usage_file()
+    return store.read_json(file, {} if counts else [], backup=counts)
 
 
 def _save(file, data) -> None:
-    DATA.mkdir(parents=True, exist_ok=True)
-    tmp = file.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1))
-    tmp.chmod(0o600)
-    tmp.replace(file)
+    store.write_json(file, data, private=True, backup=file == _usage_file())  # an old list could bring back a removed key
 
 
 def _hash(key: str) -> str:

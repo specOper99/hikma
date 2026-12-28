@@ -1,6 +1,8 @@
 """The access rules: only this machine and the owner's Tailscale devices, and no cross-site actions."""
 
+import gzip
 import http.client
+import json
 import threading
 
 import pytest
@@ -124,3 +126,56 @@ def test_the_sound_of_a_listed_choice_is_served_and_nothing_else(port, tmp_path,
     assert code == 206 and body == b"RIFF"
     for query in ("list=voices&value=..", "list=voices&value=../secret.wav", "list=other&value=Amal", "list=voices"):
         assert req(port, "GET", "/api/tool-sound?" + query)[0] == 400, query
+
+
+# ---------- compression, caching and errors ----------
+
+
+def test_text_is_compressed_only_for_who_can_read_it(port):
+    plain = req(port, "GET", "/static/js/app.js")
+    small = req(port, "GET", "/static/js/app.js", {"Accept-Encoding": "gzip, deflate, br"})
+    assert "Content-Encoding" not in plain[1] and small[1]["Content-Encoding"] == "gzip"
+    assert gzip.decompress(small[2]) == plain[2] and len(small[2]) < len(plain[2]) / 2
+    assert small[1]["Vary"] == plain[1]["Vary"] == "Accept-Encoding"
+    assert "Content-Encoding" not in req(port, "GET", "/static/js/app.js", {"Accept-Encoding": "gzip;q=0"})[1]
+
+
+def test_answers_are_compressed_from_a_size_on_and_never_for_a_post(port):
+    gz = {"Accept-Encoding": "gzip"}
+    code, headers, body = req(port, "GET", "/api/help", gz)
+    assert code == 200 and headers["Content-Encoding"] == "gzip" and json.loads(gzip.decompress(body))
+    assert "Content-Encoding" not in req(port, "GET", "/api/nothing", gz)[1]
+    assert "Content-Encoding" not in req(port, "GET", "/static/icon-512.png", gz)[1]  # a picture is compressed already
+    assert "Content-Encoding" not in req(port, "POST", "/api/nope", {**gz, "X-Hikma": "1"}, "{}")[1]
+
+
+def test_an_unchanged_file_is_not_sent_again(port):
+    _, first, body = req(port, "GET", "/static/css/app.css", {"Accept-Encoding": "gzip"})
+    code, again, nothing = req(port, "GET", "/static/css/app.css", {"Accept-Encoding": "gzip", "If-None-Match": first["ETag"]})
+    assert (code, nothing) == (304, b"") and again["ETag"] == first["ETag"] and body
+    assert "Content-Length" not in again
+    plain = req(port, "GET", "/static/css/app.css", {"If-None-Match": first["ETag"]})
+    assert plain[0] == 200 and plain[1]["ETag"] != first["ETag"]  # another form of the file has another mark
+
+
+def test_a_changed_file_gets_a_new_mark(tmp_path, monkeypatch, port):
+    monkeypatch.setattr(server, "STATIC", tmp_path)
+    (tmp_path / "a.js").write_text("1")
+    first = req(port, "GET", "/static/a.js")[1]["ETag"]
+    (tmp_path / "a.js").write_text("22")
+    code, headers, body = req(port, "GET", "/static/a.js", {"If-None-Match": first})
+    assert code == 200 and body == b"22" and headers["ETag"] != first
+
+
+def test_an_error_in_hikma_itself_is_answered_and_logged(port, monkeypatch, capsys):
+    def broken(_params):
+        raise RuntimeError("the secret part")
+
+    monkeypatch.setitem(server.actions.GET_ROUTES, "/api/now", broken)
+    code, _, body = req(port, "GET", "/api/now")
+    assert code == 500 and b"RuntimeError" in body and b"secret part" not in body
+    assert "the secret part" in capsys.readouterr().err
+
+
+def test_a_parameter_that_makes_no_sense_is_a_bad_request(port):
+    assert req(port, "GET", "/api/events?n=many")[0] == 400

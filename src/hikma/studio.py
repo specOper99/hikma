@@ -17,7 +17,7 @@ from datetime import datetime
 from http.client import HTTPConnection  # not `import http.client`: util.http below would hide it
 from pathlib import Path
 
-from . import booking, comfy, events, jobmem, ledger, llm, preview, settings, status
+from . import booking, comfy, events, jobmem, ledger, llm, preview, settings, status, store
 from .config import CHAT_UNIT, COMFY, DATA, LIVE_MODEL, LLAMA, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, http, run
 
@@ -27,18 +27,11 @@ def start():
 
 
 def _jload(p, default):
-    try:
-        return json.loads(Path(p).read_text())
-    except Exception:
-        return default
+    return store.read_json(p, default)
 
 
 def _jsave(p, v):
-    p = Path(p)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(v, separators=(",", ":")))
-    tmp.replace(p)
+    store.write_json(p, v, indent=None)
 
 
 def _model_ready(model):
@@ -1036,7 +1029,7 @@ def energy_price(body, source="hikma"):
         if not 0 <= v <= 10:
             raise HikmaError("price per kWh must be 0–10")
         s["energy_price"] = v
-    settings.SETTINGS_FILE.write_text(json.dumps(s, indent=1))
+    store.write_json(settings.SETTINGS_FILE, s)
     return "Saved"
 
 

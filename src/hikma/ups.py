@@ -11,7 +11,7 @@ import shutil
 import threading
 import time
 
-from . import events, settings
+from . import events, settings, store
 from .config import DATA
 from .util import HikmaError, read, run
 
@@ -108,8 +108,7 @@ def shutting_down() -> bool:
 
 
 def shut_down(u: dict) -> None:
-    MARKER.parent.mkdir(parents=True, exist_ok=True)
-    MARKER.write_text((read("/proc/sys/kernel/random/boot_id") or "").replace("-", ""))
+    store.write_text(MARKER, (read("/proc/sys/kernel/random/boot_id") or "").replace("-", ""))
     events.log_event("alert", f"The UPS battery is almost empty ({left(u)}). Shutting the computer down now.", "detected")
     time.sleep(3)  # let the alert leave
     from . import admin  # imported here: admin is the largest module and is not needed to read a UPS

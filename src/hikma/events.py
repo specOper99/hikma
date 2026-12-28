@@ -5,8 +5,8 @@ import os
 import threading
 import time
 
-from . import notify
-from .config import DATA, EVENTS
+from . import notify, store
+from .config import EVENTS
 from .util import read, tail_text
 
 _events_lock = threading.Lock()
@@ -30,10 +30,9 @@ def who_cli():
 
 
 def log_event(kind, text, source, meta=None):
-    DATA.mkdir(parents=True, exist_ok=True)
     line = json.dumps({"t": round(time.time(), 1), "kind": kind, "text": text, "source": source})
-    with _events_lock, open(EVENTS, "a") as f:
-        f.write(line + "\n")
+    with _events_lock:
+        store.append_line(EVENTS, line)
     notify.maybe_push(kind, text, meta or {})
 
 
@@ -53,6 +52,6 @@ def trim_events(keep=3000):
     try:
         lines = EVENTS.read_text().splitlines()
         if len(lines) > keep:
-            EVENTS.write_text("\n".join(lines[-keep:]) + "\n")
+            store.write_text(EVENTS, "\n".join(lines[-keep:]) + "\n")
     except Exception:
         pass

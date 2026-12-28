@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import events, notify, ops, status, tailscale, tuning
+from . import events, notify, ops, status, store, tailscale, tuning
 from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL, TAILSCALE
 from .util import HikmaError, read, run
 
@@ -25,10 +25,7 @@ def _up_file():
 
 def _up_load():
     if _up["v"] is None:
-        try:
-            _up["v"] = json.loads(_up_file().read_text())
-        except Exception:
-            _up["v"] = {}
+        _up["v"] = store.read_json(_up_file(), {})
     return _up["v"]
 
 
@@ -68,9 +65,7 @@ def save():
         d = _up_load()
         for name in d:
             d[name] = {k: v for k, v in d[name].items() if int(k) >= cutoff}
-        tmp = _up_file().with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, separators=(",", ":")))
-        tmp.replace(_up_file())
+        store.write_json(_up_file(), d, indent=None)
         _up["dirty"] = False
 
 
@@ -339,8 +334,7 @@ def backup_now(body=None, source="hikma"):
     d = DATA / "backups"
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
     f = d / f"hikma-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    f.touch(mode=0o600)
-    f.write_text(json.dumps(backup(), indent=1))
+    store.write_json(f, backup(), private=True, backup=False)
     for old in sorted(d.glob("hikma-*.json"), reverse=True)[BACKUP_KEEP:]:
         old.unlink()
     events.log_event("action", f"Saved a settings backup ({f.name})", source)
@@ -382,9 +376,7 @@ def restore(body, source="hikma"):
             dest = DATA / p
             if dest.exists():
                 shutil.copy2(dest, dest.with_suffix(".before-restore"))
-            dest.write_text(json.dumps(v, indent=1))
-            if p in PRIVATE_PARTS:
-                os.chmod(dest, 0o600)
+            store.write_json(dest, v, private=p in PRIVATE_PARTS, backup=False)
             done.append(p)
     if not done:
         raise HikmaError("nothing to restore")

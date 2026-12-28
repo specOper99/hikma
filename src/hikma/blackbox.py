@@ -8,7 +8,6 @@ log lines, and the reset reason the AMD kernel logs are combined into a report i
 from __future__ import annotations
 
 import json
-import os
 import re
 import statistics
 import threading
@@ -16,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import ops, status, system
+from . import ops, status, store, system
 from .config import DATA
 from .util import read, run
 
@@ -62,9 +61,7 @@ def reading(m: dict, latest: dict | None, psi: str, now: float) -> dict:
 def trim(path: Path, keep: int = KEEP_LINES) -> None:
     lines = path.read_text().splitlines(keepends=True)
     if len(lines) > keep:
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text("".join(lines[-keep:]))
-        tmp.replace(path)
+        store.write_text(path, "".join(lines[-keep:]))
 
 
 def boot_id() -> str:
@@ -85,10 +82,7 @@ def _record() -> None:
     while True:
         try:
             line = json.dumps(reading(system.quick(), status.LATEST, read("/proc/pressure/memory", "") or "", time.time()))
-            with open(path, "a") as f:
-                f.write(line + "\n")
-                f.flush()
-                os.fdatasync(f.fileno())  # on disk now: this may be the last line this run ever writes
+            store.append_line(path, line)  # on the disk before going on: this may be the last line this run ever writes
             n += 1
             if n % 400 == 0:
                 trim(path)
@@ -112,10 +106,7 @@ _net = {"watching": False}
 
 def starts() -> dict:
     """For each recent start: seconds from power-on until the router answered (None: it never did)."""
-    try:
-        return json.loads((folder() / "starts.json").read_text())
-    except (OSError, ValueError):
-        return {}
+    return store.read_json(folder() / "starts.json", {})
 
 
 def gateway(route_table: str) -> str | None:
@@ -141,10 +132,7 @@ def _watch_network(boot: str) -> None:
             time.sleep(2)
         known = {**starts(), boot: {"net": net, "t": round(time.time())}}
         known = dict(sorted(known.items(), key=lambda kv: kv[1]["t"])[-STARTS_KEEP:])
-        folder().mkdir(parents=True, exist_ok=True)
-        tmp = folder() / "starts.tmp"
-        tmp.write_text(json.dumps(known))
-        tmp.replace(folder() / "starts.json")
+        store.write_json(folder() / "starts.json", known)
     finally:
         _net["watching"] = False
 
@@ -355,17 +343,16 @@ def _report(b: dict, following: dict, known: dict, usual: list[float]) -> dict:
     """One stop. The facts are kept on disk, because the logs and readings they come from expire; the verdict is
     worked out each time, so that new evidence and better advice reach old reports too."""
     keep = _saved(b["id"])
-    try:
-        out, stored = json.loads(keep.read_text()), True
-    except (OSError, ValueError):
-        out, stored = _facts(b, following), False
+    out = store.read_json(keep, None, backup=False)
+    stored = isinstance(out, dict)
+    if not stored:
+        out = _facts(b, following)
     entry = known.get(following["id"])
     fresh = "net" not in out and entry is not None and not entry.get("pending")
     if fresh:
         out["net"] = entry
     if (fresh and stored) or (not stored and out["samples"]):
-        keep.parent.mkdir(parents=True, exist_ok=True)
-        keep.write_text(json.dumps({k: v for k, v in out.items() if k != "verdict"}))
+        store.write_json(keep, {k: v for k, v in out.items() if k != "verdict"}, backup=False)
     can_tell = out.get("can_tell", (out.get("verdict") or {}).get("cause") != "unknown")
     out["verdict"] = verdict(out["reasons"], can_tell, out["last"], power_evidence(out.get("net") or entry, usual))
     return out

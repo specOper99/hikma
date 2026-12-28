@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 import time
 from datetime import datetime
 
-from . import blackbox, comfy, events, llm, settings, ups
+from . import blackbox, comfy, events, llm, settings, store, ups
 from .config import COMFY, DATA, LIVE_MODEL
 from .util import HikmaError, http, read
 
@@ -28,22 +27,11 @@ def _file(name: str):
 
 
 def _load(name: str, default=None):
-    try:
-        return json.loads(_file(name).read_text())
-    except (OSError, ValueError):
-        return default
+    return store.read_json(_file(name), default)
 
 
 def _save(name: str, data) -> None:
-    path = _file(name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    with open(tmp, "w") as f:
-        json.dump(data, f)
-        f.flush()
-        os.fsync(f.fileno())  # the next thing to happen may be a power cut
-    os.chmod(tmp, 0o600)  # job graphs hold prompts
-    tmp.replace(path)
+    store.write_json(_file(name), data, private=True, indent=None)  # private: job graphs hold prompts
 
 
 # ---------- remembering ----------
@@ -260,7 +248,7 @@ def check_last_stop(boots: list[dict]) -> None:
     mark = DATA / "unclean-reported"
     if read(mark) == prev["id"]:
         return
-    mark.write_text(prev["id"])
+    store.write_text(mark, prev["id"])
     after_stop(prev, planned)
 
 

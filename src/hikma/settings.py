@@ -1,8 +1,6 @@
 """Settings changed from the dashboard (data/settings.json): default model, alert thresholds."""
 
-import json
-
-from . import events, llm
+from . import events, llm, store
 from .config import DATA, DEFAULT_MODEL
 from .util import HikmaError
 
@@ -10,10 +8,8 @@ SETTINGS_FILE = DATA / "settings.json"
 
 
 def settings():
-    try:
-        return {"default_model": DEFAULT_MODEL, **json.loads(SETTINGS_FILE.read_text())}
-    except Exception:
-        return {"default_model": DEFAULT_MODEL}
+    saved = store.read_json(SETTINGS_FILE, {})
+    return {"default_model": DEFAULT_MODEL, **(saved if isinstance(saved, dict) else {})}
 
 
 def default_model() -> str:
@@ -50,8 +46,7 @@ def settings_set(body, source="hikma"):
         events.log_event(
             "action", f"On UPS battery: shut down when {minutes} min are left" if minutes else "On UPS battery: never shut down", source
         )
-    DATA.mkdir(parents=True, exist_ok=True)
-    SETTINGS_FILE.write_text(json.dumps(cur, indent=1))
+    store.write_json(SETTINGS_FILE, cur)
     return "Saved"
 
 
@@ -83,7 +78,6 @@ def alert_rules_set(body, source="hikma"):
             cur[k] = v
     s = settings()
     s["alerts"] = cur
-    DATA.mkdir(parents=True, exist_ok=True)
-    SETTINGS_FILE.write_text(json.dumps(s, indent=1))
+    store.write_json(SETTINGS_FILE, s)
     events.log_event("action", "Changed alert rules: " + ", ".join(f"{k} {v}" for k, v in cur.items()), source)
     return "Alert rules saved"

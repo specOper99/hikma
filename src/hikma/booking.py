@@ -12,14 +12,12 @@ server directly is not stopped by it. `hikma gpu wait` is for those: it returns 
 from __future__ import annotations
 
 import contextlib
-import json
-import os
 import threading
 import time
 import uuid
 from pathlib import Path
 
-from . import events
+from . import events, store
 from .config import DATA
 from .util import HikmaError
 
@@ -39,10 +37,7 @@ class InUse(HikmaError):
 
 def claim(now: float | None = None) -> dict | None:
     """The claim that stands now, or None. Read from the file each time: the command line is another process."""
-    try:
-        c = json.loads(FILE.read_text())
-    except (OSError, ValueError):
-        return None
+    c = store.read_json(FILE, None, backup=False)
     if not isinstance(c, dict) or not c.get("id") or float(c.get("until", 0)) <= (time.time() if now is None else now):
         return None
     return c
@@ -57,13 +52,10 @@ def describe(c: dict) -> str:
 
 
 def _write(c: dict | None) -> None:
-    FILE.parent.mkdir(parents=True, exist_ok=True)
     if c is None:
         FILE.unlink(missing_ok=True)
         return
-    tmp = FILE.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(c))
-    tmp.replace(FILE)
+    store.write_json(FILE, c, backup=False)  # an old booking must not come back
 
 
 def start() -> None:

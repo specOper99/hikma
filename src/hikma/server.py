@@ -1,10 +1,14 @@
 """The web dashboard: a small HTTP server (stdlib only) with access control, static files and the API."""
 
+import functools
+import gzip
+import hashlib
 import json
 import re
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -24,6 +28,7 @@ from . import (
     recovery,
     services,
     status,
+    store,
     studio,
     tailscale,
     tools,
@@ -66,7 +71,32 @@ CSP = (
 )
 
 
+# What is not a page loads nothing and runs nothing, should a browser open it by itself
+CSP_DATA = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'"
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
+}
+
+SQUEEZE_FROM = 1024  # bytes; below this the gzip header costs more than it saves
+SQUEEZED = ("text/", "application/json", "application/manifest+json", "image/svg+xml")
+
+
+@functools.lru_cache(maxsize=256)
+def _static(path: str, mtime: int, size: int) -> tuple[bytes, bytes | None, str]:
+    """A file of the interface, its compressed form (None: not worth it) and a mark that changes with its content."""
+    data = (STATIC / path).read_bytes()
+    text = STATIC_TYPES[path[path.rfind(".") :]].startswith(("text/", "image/svg"))
+    return data, gzip.compress(data, 9, mtime=0) if text and size > SQUEEZE_FROM else None, hashlib.sha256(data).hexdigest()[:20]
+
+
 class Handler(BaseHTTPRequestHandler):
+    answered = False  # whether the first line of the answer has left: after that an error can only be logged
     server_version = "hikma"
     protocol_version = "HTTP/1.1"
 
@@ -80,6 +110,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("Connection", "close")  # tells the client, and sets close_connection for this response
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.answered = True
         super().end_headers()
 
     def log_message(self, fmt, *args):
@@ -88,21 +121,43 @@ class Handler(BaseHTTPRequestHandler):
             sys.stderr.write("{} {}\n".format(f"key '{who}'" if who else self.headers.get("Tailscale-User-Login", "local"), fmt % args))
 
     def headers_common(self):
+        """For an answer that is a person's own data: kept nowhere, and inert if a browser opens it by itself."""
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", CSP_DATA)
+
+    def wants_gzip(self) -> bool:
+        return bool(re.search(r"\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))", self.headers.get("Accept-Encoding") or ""))
 
     def send(self, code, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else (json.dumps(body) if ctype.endswith("json") else body).encode()
+        # An answer to a POST is never compressed: it can hold a new key, and the size of a compressed secret says
+        # something about it to whoever can choose what stands beside it.
+        may = self.command != "POST" and len(data) > SQUEEZE_FROM and ctype.startswith(SQUEEZED)
+        squeeze = may and self.wants_gzip()
+        if squeeze:
+            data = gzip.compress(data, 5, mtime=0)
         self.send_response(code)
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
         self.send_header("Content-Length", str(len(data)))
-        self.headers_common()
-        if ctype == "text/html":
-            self.send_header("Content-Security-Policy", CSP)
+        if squeeze:
+            self.send_header("Content-Encoding", "gzip")
+        if may:
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", CSP if ctype == "text/html" else CSP_DATA)
         self.end_headers()
         self.wfile.write(data)
+
+    def failed(self, e: Exception) -> None:
+        """Something in Hikma itself went wrong. The person gets a sentence, the log gets the rest."""
+        if isinstance(e, (BrokenPipeError, ConnectionResetError)):
+            return  # the other side went away: a closed tab, a video that was scrubbed
+        where = traceback.extract_tb(e.__traceback__)[-1]
+        sys.stderr.write(f"error in {self.command} {self.path.split('?')[0]}: {''.join(traceback.format_exception(e))}\n")
+        if not self.answered:
+            self.send(
+                500, {"ok": False, "error": f"Hikma hit an error of its own ({type(e).__name__} in {where.name}). The log has the details."}
+            )
 
     def source(self):
         ident = getattr(self, "ident", None) or {}
@@ -209,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Cache-Control", "private, max-age=300")
-        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", CSP_DATA)
         if path.suffix.lower() in (".glb", ".stl", ".spz"):
             self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
         self.end_headers()
@@ -230,18 +285,43 @@ class Handler(BaseHTTPRequestHandler):
         f = (STATIC / name).resolve()
         if not f.is_relative_to(STATIC.resolve()) or not f.is_file() or f.suffix not in STATIC_TYPES:
             return self.send(404, {"error": "not found"})
-        data = f.read_bytes()
-        self.send_response(200)
-        self.send_header("Content-Type", STATIC_TYPES[f.suffix] + ("; charset=utf-8" if f.suffix in (".js", ".css") else ""))
-        self.send_header("Content-Length", str(len(data)))
-        # our own code changes with every update; fonts and third-party libraries can be cached for a day
+        st = f.stat()
+        data, small, mark = _static(f.relative_to(STATIC.resolve()).as_posix(), st.st_mtime_ns, st.st_size)
+        squeeze = small is not None and self.wants_gzip()
+        etag = f'"{mark}{"-gz" if squeeze else ""}"'
+        known = {t.strip().removeprefix("W/") for t in (self.headers.get("If-None-Match") or "").split(",")}
+        same = etag in known or "*" in known
+        self.send_response(304 if same else 200)
+        if not same:
+            self.send_header("Content-Type", STATIC_TYPES[f.suffix] + ("; charset=utf-8" if f.suffix in (".js", ".css") else ""))
+            self.send_header("Content-Length", str(len(small if squeeze else data)))
+            if squeeze:
+                self.send_header("Content-Encoding", "gzip")
+        self.send_header("ETag", etag)
+        if small is not None:
+            self.send_header("Vary", "Accept-Encoding")
+        # our own code changes with every update, so a browser asks each time whether its copy is still right; fonts
+        # and third-party libraries are not asked about for a day
         long = name.startswith(("vendor/", "fonts/"))
         self.send_header("Cache-Control", "private, max-age=86400" if long else "no-cache")
-        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", CSP_DATA)
         self.end_headers()
-        self.wfile.write(data)
+        if not same:
+            self.wfile.write(small if squeeze else data)
 
     def do_GET(self):
+        try:
+            self.get()
+        except Exception as e:  # the last line of defence: without it the browser gets an empty answer and no reason
+            self.failed(e)
+
+    def do_POST(self):
+        try:
+            self.post()
+        except Exception as e:
+            self.failed(e)
+
+    def get(self):
         if self.chat_door("GET"):
             return
         if not self.allowed():
@@ -317,8 +397,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
         except HikmaError as e:
             return self.send(400, {"error": str(e)})
+        except ValueError as e:  # a parameter that is not what the route expects, such as n=many
+            if self.answered:
+                raise
+            return self.send(400, {"error": f"bad request: {e}"})
 
-    def do_POST(self):
+    def post(self):
         if self.chat_door("POST"):
             return
         if not self.allowed():
@@ -392,6 +476,7 @@ def serve(port=DASH_PORT):
     preview.start()
     tailscale.tailscale_info()
     DATA.mkdir(parents=True, exist_ok=True)
+    store.sweep(DATA)
     events.trim_events()
     threading.Thread(target=status.sampler, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
