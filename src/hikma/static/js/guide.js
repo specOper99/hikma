@@ -8,7 +8,8 @@ const GUIDES = [["user-guide", "User guide"], ["setup", "Setting up"], ["tools",
   ["mcp", "For AI agents (MCP)"], ["api", "The API"], ["design", "How the interface is designed"], ["architecture", "How Hikma is built"],
     ["releasing", "Making a release"]];
 const SOURCE = "https://github.com/specOper99/hikma/blob/main/docs/";
-const doc = (new URLSearchParams(location.search).get("doc") || "user-guide").replace(/[^a-z0-9-]/g, "");
+const asked = new URLSearchParams(location.search).get("doc") || "user-guide";
+const doc = GUIDES.find(([id]) => id === asked)?.[0];  // the list's own text, never what the address says
 
 /* a link to another guide stays here; one to a file of the project goes to its page on GitHub */
 const where = (href) => /^(https?:|#|mailto:)/.test(href) ? href : /^[a-z0-9-]+\.md(#.*)?$/.test(href) ? href.replace(/^([a-z0-9-]+)\.md/, "guide.html?doc=$1")
@@ -33,14 +34,14 @@ function Guide({ parts }) {
       <ul>${GUIDES.map(([id, name]) => html`<li><a href=${"guide.html?doc=" + id} aria-current=${id === doc ? "page" : null}>${name}</a></li>`)}</ul></nav>
     <main>${parts ? parts.map((b, i) => html`<${Block} key=${i} b=${b} />`)
       : html`<h1>This guide is not on this machine</h1>
-        <p>The guides come with the source code. <a href=${SOURCE + doc + ".md"}>Read it on GitHub</a>.</p>`}</main>
+        <p>The guides come with the source code. <a href=${SOURCE + (doc ? doc + ".md" : "")}>Read it on GitHub</a>.</p>`}</main>
     ${chapters.length > 2 && html`<aside aria-label="On this page"><b>On this page</b>
       <ul>${chapters.map(c => html`<li class=${"h" + c.heading}><a href=${"#" + c.id}><${Words} of=${c.text} /></a></li>`)}</ul></aside>`}
   </div>`;
 }
 
 globalThis.hikmaTheme.apply(globalThis.hikmaTheme.first());
-const said = await fetch("/docs/" + doc + ".md").then(r => r.ok ? r.text() : null).catch(() => null), parts = said && blocks(said);
+const said = doc && await fetch(`/docs/${doc}.md`).then(r => r.ok ? r.text() : null).catch(() => null), parts = said && blocks(said);
 document.title = (parts?.find(b => b.heading === 1)?.text || "Guides") + " · Hikma";
 const app = document.getElementById("app");
 app.textContent = "";

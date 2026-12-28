@@ -62,6 +62,16 @@ def read(path, default=None) -> Any:
         return default
 
 
+def file_in(folder: Path, name: str) -> Path | None:
+    """The file that `name`, which came with a request, means in a folder; None when there is none or it lies outside."""
+    try:
+        root = folder.resolve()
+        path = (root / name).resolve()
+        return path if path.is_relative_to(root) and path.is_file() else None
+    except (OSError, ValueError, RuntimeError):  # a name longer than a disk allows, a zero byte, links in a circle
+        return None
+
+
 def tail_text(path, nbytes) -> str:
     try:
         with open(path, "rb") as f:

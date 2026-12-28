@@ -43,6 +43,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - One wrong kind of value in one tool of the settings file kept every tool from loading.
 - A model file with an unusual Unicode line break in its name could split a line of the chat server's presets. The root
   helper refuses such names (`sudo bash root/install.sh` brings the new helper; nothing else in it changed).
+- A file name longer than a disk allows, in an address or a tool's form, was a server error on Python before 3.14.
 - **Reset** in Customize did nothing.
 - White text on red buttons was hard to read in the dark looks.
 - The disk warning counted space that Linux keeps for itself as free: a disk that was 97% full was shown as 92%.

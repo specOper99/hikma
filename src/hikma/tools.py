@@ -34,7 +34,7 @@ from pathlib import Path
 from . import booking, events, ledger, log, store
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
 from .shapes import ToolRun
-from .util import HikmaError, run, tail_text
+from .util import HikmaError, file_in, run, tail_text
 
 KINDS = ("text", "number", "choice", "tags", "check", "file")
 LIST_ITEMS = 200  # the most choices a list on the machine gives
@@ -408,9 +408,10 @@ def file_path(spec, f: dict) -> Path:
             raise HikmaError(f"{label}: that upload is no longer here; send the file again")
         path = found[0]
     elif spec.get("output"):
-        path = (OUTPUTS / str(spec["output"])).resolve()
-        if not path.is_relative_to(OUTPUTS.resolve()) or not path.is_file():
+        inside = file_in(OUTPUTS, str(spec["output"]))
+        if not inside:
             raise HikmaError(f"{label}: no such file in the outputs folder")
+        path = inside
     else:
         raise HikmaError(f"{label}: choose a file")
     if f["accept"] and path.suffix.lower() not in f["accept"]:

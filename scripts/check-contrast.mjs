@@ -8,7 +8,7 @@ runInThisContext(readFileSync("src/hikma/static/js/theme.js", "utf8"));
 const { ACCENTS, LOOKS, fit, ratio } = globalThis.hikmaTheme;
 const css = readFileSync("src/hikma/static/css/app.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const tokens = (block) => Object.fromEntries([...(block || "").matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{3,8})\b/g)].map(m => [m[1], m[2]]));
-const all = (selector) => Object.assign({}, ...[...css.matchAll(new RegExp("(?:^|\\n)" + selector.replace(/[[\]"=]/g, "\\$&") + "\\s*\\{([^}]*)\\}", "g"))].map(m => tokens(m[1])));
+const all = (selector) => Object.assign({}, ...[...css.matchAll(new RegExp("(?:^|\\n)" + selector.replace(/[[\]"=\\]/g, "\\$&") + "\\s*\\{([^}]*)\\}", "g"))].map(m => tokens(m[1])));
 const BEHIND = ["bg", "panel", "panel2", "inset"], KINDS = ["k-image", "k-video", "k-audio", "k-3d", "k-text"];
 /* any colour a person might pick: a grid over all of them, black and white included */
 const ANY = [0, 85, 170, 255].flatMap(r => [0, 85, 170, 255].flatMap(g => [0, 85, 170, 255].map(b => "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join(""))));

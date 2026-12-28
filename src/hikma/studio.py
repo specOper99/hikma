@@ -21,7 +21,7 @@ from typing import Any
 
 from . import booking, comfy, events, jobmem, ledger, llm, log, preview, settings, status, store
 from .config import CHAT_UNIT, COMFY, DATA, LIVE_MODEL, LLAMA, OUTPUT_TYPES, OUTPUTS
-from .util import BAD_DATA, BAD_FILE, HikmaError, http, run
+from .util import BAD_DATA, BAD_FILE, HikmaError, file_in, http, run
 
 
 def start() -> None:
@@ -229,8 +229,8 @@ def _meta_save() -> None:
 
 def media_info(rel, want_graph=False, save=True) -> dict:
     """Prompt, models, seed and size of an output file (cached by path + mtime)."""
-    p = (OUTPUTS / rel).resolve()
-    if not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file():
+    p = file_in(OUTPUTS, rel)
+    if not p:
         raise HikmaError("no such file")
     st = p.stat()
     with _meta_lock:
@@ -343,8 +343,8 @@ def _thumb_file(rel, p) -> Path:
 
 
 def thumb(h, rel) -> None:
-    p = (OUTPUTS / rel).resolve()
-    if not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file():
+    p = file_in(OUTPUTS, rel)
+    if not p:
         return h.send(404, {"error": "not found"})
     kind = OUTPUT_TYPES.get(p.suffix.lower())
     if kind not in ("image", "video", "3d"):
@@ -397,8 +397,8 @@ def model_picture(body) -> str:
 
     The first picture stays, unless the viewer says that the model was turned over (again: true)."""
     rel = str(body.get("file") or "")
-    p = (OUTPUTS / rel).resolve()
-    if not rel or not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file() or OUTPUT_TYPES.get(p.suffix.lower()) != "3d":
+    p = file_in(OUTPUTS, rel)
+    if not p or OUTPUT_TYPES.get(p.suffix.lower()) != "3d":
         raise HikmaError("that is not a 3D model in the Gallery")
     head, _, data = str(body.get("picture") or "").partition(",")
     try:
@@ -448,8 +448,8 @@ def output_delete(body, source="hikma") -> str:
         raise HikmaError("choose files")
     paths = []
     for rel in rels:
-        p = (OUTPUTS / str(rel)).resolve()
-        if not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file():
+        p = file_in(OUTPUTS, str(rel))
+        if not p:
             raise HikmaError(f"{rel} is not an output file")
         paths.append(p)
     for p in paths:

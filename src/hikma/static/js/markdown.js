@@ -30,7 +30,8 @@ function list(lines, at, indent) {
 }
 
 export function blocks(text) {
-  const lines = text.replace(/\r/g, "").replace(/<!--[\s\S]*?-->/g, "").split("\n"), out = [], used = new Map();
+  const seen = text.replace(/\r/g, "").split("<!--").map((part, i) => i ? part.split("-->").slice(1).join("-->") : part).join("");  // no comments
+  const lines = seen.split("\n"), out = [], used = new Map();
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }

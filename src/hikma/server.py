@@ -40,7 +40,7 @@ from . import (
     ups,
 )
 from .config import DASH_PORT, DATA, HERE, OUTPUTS, TAILSCALE
-from .util import HikmaError
+from .util import HikmaError, file_in
 
 MANIFEST = {
     "name": "Hikma",
@@ -304,8 +304,8 @@ class Handler(BaseHTTPRequestHandler):
         return etag in known or "*" in known
 
     def send_static(self, name) -> None:
-        f = (STATIC / name).resolve()
-        if not f.is_relative_to(STATIC.resolve()) or not f.is_file() or f.suffix not in STATIC_TYPES:
+        f = file_in(STATIC, name)
+        if not f or f.suffix not in STATIC_TYPES:
             return self.send(404, {"error": "not found"})
         st = f.stat()
         data, small, mark = _static(f.relative_to(STATIC.resolve()).as_posix(), st.st_mtime_ns, st.st_size)
@@ -335,8 +335,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def guide(self, path) -> None:
         """A guide of the repository's docs/ folder as plain text (source installs); guide.html draws it."""
-        f = (DOCS / path.removeprefix("/docs/")).resolve()
-        if f.is_relative_to(DOCS.resolve()) and f.is_file():
+        f = file_in(DOCS, path.removeprefix("/docs/"))
+        if f:
             return self.send(200, f.read_text(), "text/plain")
         return self.send(404, {"error": "not found"})
 
@@ -487,8 +487,8 @@ def _get_logs(h: Handler, p: dict) -> None:
 
 
 def _get_output(h: Handler, p: dict) -> None:
-    f = (OUTPUTS / p.get("f", "")).resolve()
-    if not f.is_relative_to(OUTPUTS.resolve()) or not f.is_file():
+    f = file_in(OUTPUTS, p.get("f", ""))
+    if not f:
         return h.send(404, {"error": "not found"})
     return h.send_file(f)
 

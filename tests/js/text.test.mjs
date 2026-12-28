@@ -73,6 +73,9 @@ test("headings, lists, tables and code", () => {
   assert.deepEqual([b[2].items.length, b[2].items[0].text, b[2].items[0].under[0].ordered], [2, "a more", true]);
   assert.deepEqual([b[3].head, b[3].rows, b[4].code], [["h", "`a|b`"], [["1", "x | y"]], "# not a heading"]);
 });
+test("a comment is not shown, and leaves nothing of itself behind", () => {
+  assert.deepEqual(md.blocks("a <!-- b\n\nc --> d\n\n<!-- e -->\nf <!-- never closed").map(x => x.text), ["a  d", "f"]);
+});
 test("marks in a line", () => {
   assert.deepEqual(md.inline("a **b** `c*d*` *e* [f [g]](h#i) 2*3*4"),
     ["a ", { bold: "b" }, " ", { code: "c*d*" }, " ", { em: "e" }, " ", { link: "h#i", text: "f [g]" }, " 2*3*4"]);

@@ -18,13 +18,20 @@ const RUNS_OVER = `(() => {
 
 export function themeTests({ send, evaluate, until, fail, click, open, visit, sleep, base, errors, SIZES, PAGES }) {
   const root = (code) => evaluate(`(() => { const r = document.documentElement, css = getComputedStyle(r); return ${code}; })()`);
-  const same = async (what, code, want) => { const got = await root(code); if (JSON.stringify(got) !== JSON.stringify(want)) fail("theme", `${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); };
+  /* a slow machine draws later: ask again for three seconds before calling it wrong */
+  const same = async (what, code, want) => {
+    let got;
+    for (const end = Date.now() + 3000; Date.now() < end; await sleep(100)) if (JSON.stringify(got = await root(code)) === JSON.stringify(want)) return;
+    fail("theme", `${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+  };
+  /* text as it goes into a program: nothing in it can end the string or the script around it */
+  const quoted = (text) => JSON.stringify(text).replace(/[<>\u2028\u2029]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
   const sheet = async () => { if (await evaluate(`!!document.querySelector("dialog.sheet[open]")`)) return; await click("Customize"); await until(`!!document.querySelector("dialog.sheet[open] .looks")`, "the Customize panel"); };
   /* press a button of one setting: its group is named after it */
   const choose = async (group, words) => {
     await sheet();
-    const done = await evaluate(`(() => { const g = [...document.querySelectorAll("dialog.sheet [role=group]")].find(g => g.getAttribute("aria-label") === ${JSON.stringify(group)});
-      const b = g && [...g.querySelectorAll("button")].find(b => (b.innerText + " " + (b.getAttribute("aria-label") || "")).includes(${JSON.stringify(words)})); if (b) b.click(); return !!b; })()`);
+    const done = await evaluate(`(() => { const g = [...document.querySelectorAll("dialog.sheet [role=group]")].find(g => g.getAttribute("aria-label") === ${quoted(group)});
+      const b = g && [...g.querySelectorAll("button")].find(b => (b.innerText + " " + (b.getAttribute("aria-label") || "")).includes(${quoted(words)})); if (b) b.click(); return !!b; })()`);
     if (!done) fail("theme", `no button "${words}" for ${group}`);
     await sleep(200);
   };

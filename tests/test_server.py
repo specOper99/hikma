@@ -57,7 +57,17 @@ def test_owner_over_tailscale_is_allowed(port):
 
 
 @pytest.mark.parametrize(
-    "path", ["/static/../server.py", "/static/%2e%2e/server.py", "/api/output?f=../../etc/passwd", "/docs/../src/hikma/server.py"]
+    "path",
+    [
+        "/static/../server.py",
+        "/static/%2e%2e/server.py",
+        "/api/output?f=../../etc/passwd",
+        "/docs/../src/hikma/server.py",
+        "/static/" + "a" * 300,
+        "/api/output?f=" + "a" * 300,
+        "/api/output?f=%00",
+        "/api/thumb?f=" + "a" * 300,
+    ],
 )
 def test_no_path_traversal(port, path):
     assert req(port, "GET", path)[0] == 404
