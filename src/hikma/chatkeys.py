@@ -56,7 +56,7 @@ def _load(file) -> dict | list:
 
 
 def _save(file, data) -> None:
-    store.write_json(file, data, private=True, backup=file == _usage_file())  # an old list could bring back a removed key
+    store.write_json(file, data, backup=file == _usage_file())  # an old list could bring back a removed key
 
 
 def _hash(key: str) -> str:

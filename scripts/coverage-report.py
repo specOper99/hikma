@@ -14,7 +14,7 @@ from types import CodeType
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src/hikma"
-FLOOR = {"lines": 72, "branches": 50}  # per cent
+FLOOR = {"lines": 72, "branches": 52}  # per cent
 
 
 def codes(code: CodeType):

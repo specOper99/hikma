@@ -51,10 +51,11 @@ def test_a_damaged_file_never_replaces_the_good_version_before(tmp_path):
     assert json.loads(p.with_name("x.json.bak").read_text()) == {"v": 1}
 
 
-def test_a_private_file_stays_private_when_it_is_put_back(tmp_path):
+def test_only_the_owner_reads_a_file_also_after_it_was_put_back(tmp_path):
     p = tmp_path / "x.json"
-    store.write_json(p, {"v": 1}, private=True)
-    store.write_json(p, {"v": 2}, private=True)
+    store.write_json(p, {"v": 1})
+    store.write_json(p, {"v": 2})
+    assert p.stat().st_mode & 0o777 == 0o600
     p.write_text("{")
     assert store.read_json(p) == {"v": 1}
     assert p.stat().st_mode & 0o777 == 0o600
@@ -62,8 +63,8 @@ def test_a_private_file_stays_private_when_it_is_put_back(tmp_path):
 
 def test_without_a_version_before_a_damaged_file_gives_the_default(tmp_path):
     p = tmp_path / "tokens.json"
-    store.write_json(p, [1], private=True, backup=False)
-    store.write_json(p, [2], private=True, backup=False)
+    store.write_json(p, [1], backup=False)
+    store.write_json(p, [2], backup=False)
     assert [f.name for f in tmp_path.iterdir()] == ["tokens.json"]
     p.write_text("[")
     assert store.read_json(p, [], backup=False) == []

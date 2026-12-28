@@ -31,7 +31,7 @@ def _load(name: str, default=None):
 
 
 def _save(name: str, data) -> None:
-    store.write_json(_file(name), data, private=True, indent=None)  # private: job graphs hold prompts
+    store.write_json(_file(name), data, indent=None)  # private: job graphs hold prompts
 
 
 # ---------- remembering ----------

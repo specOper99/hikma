@@ -35,7 +35,7 @@ def load() -> list[dict]:
 
 
 def _save(items: list[dict]) -> None:
-    store.write_json(_file(), items, private=True)
+    store.write_json(_file(), items)
 
 
 def check_url(url: str) -> str:

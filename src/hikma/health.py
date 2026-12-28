@@ -299,7 +299,6 @@ def checks():
 
 
 BACKUP_PARTS = ("settings.json", "schedule.json", "notify.json", "webhooks.json", "templates.json")
-PRIVATE_PARTS = ("notify.json", "webhooks.json")  # hold secrets: the alert topic and webhook addresses
 BACKUP_KEEP = 14
 
 
@@ -334,7 +333,7 @@ def backup_now(body=None, source="hikma"):
     d = DATA / "backups"
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
     f = d / f"hikma-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    store.write_json(f, backup(), private=True, backup=False)
+    store.write_json(f, backup(), backup=False)
     for old in sorted(d.glob("hikma-*.json"), reverse=True)[BACKUP_KEEP:]:
         old.unlink()
     events.log_event("action", f"Saved a settings backup ({f.name})", source)
@@ -376,7 +375,7 @@ def restore(body, source="hikma"):
             dest = DATA / p
             if dest.exists():
                 shutil.copy2(dest, dest.with_suffix(".before-restore"))
-            store.write_json(dest, v, private=p in PRIVATE_PARTS, backup=False)
+            store.write_json(dest, v, backup=False)
             done.append(p)
     if not done:
         raise HikmaError("nothing to restore")

@@ -27,6 +27,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   visit fetches almost nothing.
 - **Files that a power cut cannot damage.** Settings and records are written beside the old file, forced to the disk
   and then swapped in; a file found damaged is set aside and the version before it is used.
+  Only the owner of the machine's account can read them.
 - **Tools grouped by the kind of work.** With more than six tools the Tools page lists them under *Video*,
   *Pictures*, *Sound and voice*, *3D* and *Text*, each kind in its colour, with a box that finds a tool by a word
   of its name or of what it does; on a phone, choosing one brings its form into view. The alert rules are sliders

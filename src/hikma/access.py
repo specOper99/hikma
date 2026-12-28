@@ -131,7 +131,7 @@ def _load() -> list[dict]:
 
 
 def _save(items: list[dict]) -> None:
-    store.write_json(_file(), items, private=True, backup=False)  # no version before: it could bring back a removed token
+    store.write_json(_file(), items, backup=False)  # no version before: it could bring back a removed token
 
 
 def _hash(token: str) -> str:

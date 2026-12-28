@@ -50,7 +50,7 @@ def notify_config():
 
 
 def save_notify(c):
-    store.write_json(NOTIFY_FILE, c, private=True)
+    store.write_json(NOTIFY_FILE, c)
 
 
 def push(text, kind="test", title="Hikma"):

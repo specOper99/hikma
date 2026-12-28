@@ -495,7 +495,7 @@ def _save() -> None:
             del RUNS[r["id"]]
             (LOGS / f"{r['id']}.log").unlink(missing_ok=True)
         items = live + done[:KEEP]
-    store.write_json(FILE, items, private=True, indent=None)  # private: what people typed into the forms
+    store.write_json(FILE, items, indent=None)  # private: what people typed into the forms
 
 
 def _result(path: str) -> dict:
@@ -816,7 +816,7 @@ def tool_answer(body: dict, source: str = "hikma") -> str:
         if choice["marks"] and not marks:
             raise HikmaError(f"mark at least one item for “{choice['label']}”")
         said = {"ask": q["id"], "choice": choice["id"], "marks": marks if choice["marks"] else {}, "by": source, "t": time.time()}
-        store.write_json(ANSWERS / r["id"] / f"{q['id']}.json", said, private=True, backup=False)
+        store.write_json(ANSWERS / r["id"] / f"{q['id']}.json", said, backup=False)
         r["ask"], r["answered"] = None, {"ask": q["id"], "title": q["title"], "choice": choice["label"], "t": time.time()}
         _save()
     events.log_event("action", f"{r['label']}: “{choice['label']}” was answered to “{q['title']}”", source)
@@ -1231,7 +1231,7 @@ def _read_made() -> list[dict]:
 def _write_made(items: list[dict]) -> None:
     FOLDER.mkdir(parents=True, exist_ok=True)
     os.chmod(FOLDER, 0o700)
-    store.write_json(MADE, items, private=True)
+    store.write_json(MADE, items)
 
 
 def _checked(raw: dict, taken: dict) -> dict:

@@ -58,15 +58,15 @@ def _keep_before(path: Path) -> None:
         os.replace(link, path.with_name(path.name + ".bak"))
 
 
-def write_text(path: Path | str, text: str, *, private: bool = False, backup: bool = False) -> None:
-    """Replace a file's content in one step. `private`: only the owner may read it. `backup`: keep the version before."""
+def write_text(path: Path | str, text: str, *, backup: bool = False) -> None:
+    """Replace a file's content in one step; only the owner may read it. `backup`: keep the version before."""
     path = Path(os.path.realpath(path))  # a file that is a link elsewhere stays one
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         with contextlib.suppress(FileNotFoundError):
             tmp.unlink()
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if private else 0o644)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
@@ -81,7 +81,7 @@ def write_text(path: Path | str, text: str, *, private: bool = False, backup: bo
     _sync_folder(path.parent)
 
 
-def write_json(path: Path | str, data: Any, *, private: bool = False, backup: bool = True, indent: int | None = 1) -> None:
+def write_json(path: Path | str, data: Any, *, backup: bool = True, indent: int | None = 1) -> None:
     """`write_text` for data. It is turned into text first: data that cannot be written leaves the file as it was."""
     sep = None if indent else (",", ":")
     text = json.dumps(data, ensure_ascii=False, indent=indent, separators=sep)
@@ -89,7 +89,7 @@ def write_json(path: Path | str, data: Any, *, private: bool = False, backup: bo
         text.encode()
     except UnicodeEncodeError:  # a file name that is not proper text: written as \\u escapes, which JSON can carry
         text = json.dumps(data, indent=indent, separators=sep)
-    write_text(path, text, private=private, backup=backup)
+    write_text(path, text, backup=backup)
 
 
 def _parse(path: Path) -> Any:
@@ -116,7 +116,7 @@ def read_json(path: Path | str, default: Any = None, *, backup: bool = True) -> 
     except (OSError, ValueError):
         return default
     with contextlib.suppress(OSError):
-        write_text(path, before.read_text(encoding="utf-8"), private=not before.stat().st_mode & 0o077)
+        write_text(path, before.read_text(encoding="utf-8"))
     return data
 
 
