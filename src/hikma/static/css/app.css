@@ -587,7 +587,7 @@ dialog .field { margin-top: 14px; } dialog .field .inp { width: 100%; }
 .ll.warn { box-shadow: inset 3px 0 0 var(--warn); } .ll.warn .msg { color: color-mix(in oklab, var(--warn) 70%, var(--ink)); }
 .ll.bad { box-shadow: inset 3px 0 0 var(--bad); } .ll.bad .msg { color: color-mix(in oklab, var(--bad) 70%, var(--ink)); }
 .when { display: grid; width: 92px; flex: none; } .when b { font-size: 20px; } .when small { color: var(--muted); font-size: 12px; }
-.rows > .off { opacity: .55; }
+.rows > .off, .rows > .off :is(b, small) { color: var(--muted); }  /* not opacity: faded text is under 4.5 to 1 */
 .rows .end { display: flex; gap: 4px; align-items: center; }
 .editor { display: grid; gap: 12px; padding: 14px var(--pad); border-top: 1px solid var(--line); background: var(--panel2); }
 .erow { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
@@ -1136,15 +1136,15 @@ dialog.compare:not([open]) { display: none; }
 .dl.dense td { padding-block: 2px; height: 34px; }
 .dl tbody tr:hover > td { background: color-mix(in oklab, var(--panel2) 60%, transparent); }
 .dl tr.sel-row > td { background: var(--accent-soft); }
-.dl tr.off > td:not(.ends) { opacity: .6; }
+.dl tr.off > td:not(.ends), .dl tr.off > td :is(b, small) { color: var(--muted); }
 .dl tr.under > td { padding: 0; height: auto; border-top: 0; }
 .dl .n { text-align: end; }
 .dl td.n { font: 13px var(--num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dl .main { width: 60%; }
 .dl td.main { max-width: 0; } .dl th.main { min-width: 170px; }
-.dl .pickc { width: 40px; padding: 0 0 0 14px; }
+.dl .pickc { width: 40px; padding: 0 10px 0 14px; }  /* 24 pixels for the box: the next thing to press is no nearer */
 .dl .pickc input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); vertical-align: middle; }
-[dir="rtl"] .dl .pickc { padding: 0 14px 0 0; }
+[dir="rtl"] .dl .pickc { padding: 0 14px 0 10px; }
 .dl .ends { width: 1px; padding-inline-end: 8px; }
 .dl .ends > div { display: flex; justify-content: flex-end; gap: 4px; }
 .lname { display: grid; min-width: 0; }

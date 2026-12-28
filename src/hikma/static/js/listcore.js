@@ -89,9 +89,9 @@ export function unpack(p, base, o) {
 
 /* The address is "#page?list.sort=-size&list.q=text": several lists on one page each have their own part. */
 export function readAddress(hash, id) {
-  const p = new URLSearchParams(hash.split("?").slice(1).join("?")), out = {};
-  for (const [k, v] of p) if (k.startsWith(id + ".")) out[k.slice(id.length + 1)] = v;
-  return Object.keys(out).length ? out : null;
+  const p = new URLSearchParams(hash.split("?").slice(1).join("?"));
+  const mine = [...p].filter(([k]) => k.startsWith(id + ".")).map(([k, v]) => [k.slice(id.length + 1), v]);
+  return mine.length ? Object.fromEntries(mine) : null;  // not out[k] = v: a link could name __proto__
 }
 export function writeAddress(hash, id, packed) {
   const [page, ...rest] = hash.split("?"), p = new URLSearchParams(rest.join("?"));

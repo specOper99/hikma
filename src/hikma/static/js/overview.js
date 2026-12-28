@@ -33,7 +33,7 @@ export function Console({ S, ui, span }) {
       <div class="lbl"><span>Mode</span></div>
       <div class="modes" role="group" aria-label="Mode">
         ${modesFor(S).map(([id, label, icon, desc]) => html`<button class="mode" aria-pressed=${String(S.mode === id)} disabled=${ui.busy.has("mode")}
-            aria-label=${`${label} mode: ${desc}`} onClick=${() => id === "video" ? ui.videoMode() : ui.act("mode", "mode", { mode: id }, modeConfirm(S, id))}>
+            onClick=${() => id === "video" ? ui.videoMode() : ui.act("mode", "mode", { mode: id }, modeConfirm(S, id))}>
           <span class="led"></span><b><${I} n=${icon} />${label}</b><small>${desc}</small></button>`)}
       </div>
       <div class="power"><span>Power</span>
@@ -137,7 +137,7 @@ export function Jobs({ S, ui, span }) {
     ${(S.outputs || []).length > 0 && html`<div class="gallery">
       ${S.outputs.map(o => {
         const src = "/api/output?f=" + encodeURIComponent(o.path);
-        return html`<button class="thumb" key=${o.path + o.mtime} title=${`${o.name} · ${GB(o.size)} · ${ago(o.mtime)}`} aria-label=${"Open " + o.name} onClick=${() => ui.setMedia(o)}>
+        return html`<button class="thumb" key=${o.path + o.mtime} title=${`${o.name} · ${GB(o.size)} · ${ago(o.mtime)}`} aria-label=${`Open ${o.name}, ${{ video: "video, ", "3d": "3D, " }[o.type] || ""}${ago(o.mtime)}`} onClick=${() => ui.setMedia(o)}>
           ${o.type === "image" ? html`<img src=${src} alt="" loading="lazy" />`
             : o.type === "video" ? html`<video src=${src + "#t=0.5"} muted preload="metadata" playsinline></video>`
             : html`<span class="glb"><${I} n=${o.type === "3d" ? "box" : o.type === "audio" ? "music" : "file-text"} /></span>`}
@@ -298,7 +298,7 @@ export function Services({ S, ui, span }) {
 export function Activity({ S, span }) {
   const evs = S.events || [];
   return html`<${Panel} id="activity" span=${span} title="Activity" icon="history" acts=${evs.length ? html`<span class="tag">${evs.length} recent</span>` : null}>
-    ${evs.length ? html`<div class="feed">${evs.map(e => {
+    ${evs.length ? html`<div class="feed" role="group" aria-label="Activity" tabindex="0">${evs.map(e => {
       const [cls, icon] = EV[e.kind] || ["", "info"];
       return html`<div class="ev" key=${e.t + e.text}><time datetime=${new Date(e.t * 1000).toISOString()} title=${new Date(e.t * 1000).toLocaleString(loc())}>${now() - e.t > 86400 ? ago(e.t) : clock(e.t)}</time>
         <${I} c=${cls} n=${icon} />
@@ -394,6 +394,6 @@ curl -s -X POST ${o}/api/mode -H 'X-Hikma: 1' \\
   return html`<${Panel} id="help" span=${span} title="Command line & API" icon="terminal"
       acts=${html`<button class="btn sm ghost" onClick=${() => navigator.clipboard?.writeText(text).then(() => ui.toast("Copied"))}><${I} n="copy" />Copy</button>`}>
     <p class="pnote">Any Claude session on this machine can run <code class="mono">hikma</code>. From other devices: Tailscale SSH, or the web API.</p>
-    <pre class="code">${text}</pre>
+    <pre class="code" role="group" aria-label="Command line & API" tabindex="0">${text}</pre>
   <//>`;
 }

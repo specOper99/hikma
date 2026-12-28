@@ -276,7 +276,8 @@ def _tokens(d, seen: list) -> None:
 
 def door(h, method: str):
     """Answer a request for /v1/… on the dashboard's port. h is the request handler."""
-    path = urllib.parse.urlsplit(h.path).path
+    asked = urllib.parse.urlsplit(h.path).path
+    path = next((p for p in ROUTES.get(method, ()) if p == asked), None)  # our own text goes on to the chat server, never the caller's
     key = find(h.headers.get("Authorization"))
     if not key:
         return _refuse(
@@ -288,7 +289,7 @@ def door(h, method: str):
     h.chat_key = key["name"]  # for the service's log line
     if not key.get("on", True):
         return _refuse(h, 403, "key_switched_off", f"The key '{key['name']}' is switched off. Ask the owner to switch it on.")
-    if path not in ROUTES.get(method, ()):
+    if path is None:
         return _refuse(h, 404, "not_found", "This address passes on only: " + ", ".join(f"{m} {p}" for m, ps in ROUTES.items() for p in ps))
     limit = key.get("daily", 0)
     if limit and used_today(key["id"]) >= limit:

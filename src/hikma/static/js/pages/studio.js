@@ -14,7 +14,7 @@ import { ago, api, cap, clock, dur, GB, go, I, KIND_ICON, Kind, liveModel, loc, 
 export function Rich({ text }) {
   const parts = String(text || "").split(/```/);
   return html`${parts.map((p, i) => i % 2
-    ? html`<pre class="codeblk" key=${i}><code>${p.replace(/^[\w+-]*\n/, "")}</code></pre>`
+    ? html`<pre class="codeblk" key=${i} tabindex="0"><code>${p.replace(/^[\w+-]*\n/, "")}</code></pre>`
     : html`<div class="prose" translate="no" dir="auto" key=${i}>${p}</div>`)}`;
 }
 
@@ -376,7 +376,7 @@ export function Recent({ ui }) {
 export function Card({ it, onOpen, selecting, selected, onSelect, v }) {
   const [bad, setBad] = useState(false);
   useEffect(() => { if (v) setBad(false); }, [v]);  // its picture was made just now
-  return html`<button class=${"card" + (selected ? " sel" : "")} onClick=${selecting ? onSelect : onOpen} title=${it.prompt || it.rel} aria-label=${(selecting ? "Select " : "Open ") + it.rel}>
+  return html`<button class=${"card" + (selected ? " sel" : "")} onClick=${selecting ? onSelect : onOpen} title=${it.prompt || it.rel} aria-pressed=${selecting ? String(!!selected) : null}>
     <div class="cimg">${(it.type === "image" || it.type === "video" || it.type === "3d") && !bad
       ? html`<img loading="lazy" src=${"/api/thumb?f=" + encodeURIComponent(it.rel) + "&m=" + it.mtime + (v ? "&v=" + v : "")} alt="" onError=${() => setBad(true)} />`
       : html`<${I} n=${KIND_ICON[it.type] || "file-text"} s=${30} />`}

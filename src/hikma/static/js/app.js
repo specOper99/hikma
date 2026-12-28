@@ -137,7 +137,7 @@ export function App() {
         ${prefs.pins.map(id => actions.find(a => a.id === id)).filter(Boolean).map(a => html`<button class="pin ${a.on ? "on" : ""}" key=${a.id} disabled=${a.disabled}
             title=${a.title} onClick=${a.run}><${I} n=${a.icon} />${a.short ? a.title : a.title.replace(/ mode$/, "")}</button>`)}
       </nav>
-      <button class="cmdk" onClick=${() => setPalette(true)} aria-label="Command palette"><${I} n="search" /><span class="lab">Actions</span><kbd>/</kbd></button>
+      <button class="cmdk" onClick=${() => setPalette(true)} aria-label="Actions" aria-keyshortcuts="/"><${I} n="search" /><span class="lab">Actions</span><kbd aria-hidden="true">/</kbd></button>
       <button class="btn icon ghost" aria-label="Customize dashboard" title="Customize" onClick=${() => setSheet(true)}><${I} n="sliders-horizontal" /></button>
       <${Bell} S=${S} />
       <span class="live" role="status"><span class="led ${fresh ? "ok" : "bad"}"></span><span class="lab">${fresh ? "live" : "offline"}</span></span>
@@ -153,7 +153,7 @@ export function App() {
       <button class="navmore" aria-label="More pages" aria-haspopup="dialog" aria-current=${PAGES.find(p => p[0] === view)?.[3] !== "Use" ? "page" : null} onClick=${() => setMore(true)}>
         <${I} n="layout-dashboard" /><span>More</span>${(S.tasks || []).some(x => x.status === "running") && html`<i class="dot"></i>`}</button>
       <span class="grow"></span>
-      <button class="navsize" onClick=${() => setPref({ navSmall: !prefs.navSmall })} aria-label=${prefs.navSmall ? "Show page names" : "Hide page names"} title=${prefs.navSmall ? "Show page names" : "Hide page names"}>
+      <button class="navsize" onClick=${() => setPref({ navSmall: !prefs.navSmall })} aria-label=${prefs.navSmall ? "Show page names" : null} title=${prefs.navSmall ? "Show page names" : "Hide page names"}>
         <${I} n=${prefs.navSmall ? "chevron-right" : "arrow-left"} /><span>Collapse</span></button>
     </nav>
     <main class=${prefs.navSmall ? "nav-small" : ""}>

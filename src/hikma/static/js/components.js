@@ -136,7 +136,7 @@ export function TextModal({ title, load, onClose }) {
   useEffect(() => { load().then(x => { setT(x || "(empty)"); setTimeout(() => { if (ref.current) ref.current.scrollTop = 1e9; }, 0); }).catch(e => setT("Error: " + e.message)); }, []);
   return html`<${Modal} cls="logs" onClose=${onClose} label=${title}>
     <div class="ph"><h2><${I} n="file-text" />${title}</h2><div class="acts"><button class="btn sm icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div></div>
-    <pre class="code" ref=${ref}>${t}</pre><//>`;
+    <pre class="code" ref=${ref} role="group" aria-label=${title} tabindex="0">${t}</pre><//>`;
 }
 
 export function Seg({ value, options, onChange, label }) {

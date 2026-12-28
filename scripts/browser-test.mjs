@@ -300,7 +300,7 @@ async function pressMoreButtons() {
     return new Promise(res => requestAnimationFrame(() => { const at = (x, y) => { const p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return [...p]; };
       res({ corner: at(2, c.height - 3), middle: at(c.width >> 1, c.height >> 1) }); })); })()`);
   for (const [file, says] of [["vase", "triangles"], ["bracket", "60 × 40 × 50"], ["pomegranate", "7,900 points"]]) {
-    await evaluate(`[...document.querySelectorAll("main .cards > *")].find(c => c.getAttribute("aria-label").includes("${file}")).click()`);
+    await evaluate(`[...document.querySelectorAll("main .cards > *")].find(c => c.innerText.includes("${file}")).click()`);
     if (!webgl) {  // this Chrome has no WebGL at all: the viewer must say so in words
       await until(`(document.querySelector("dialog.viewer .m3d-wait")?.innerText || "").includes("cannot draw 3D models")`, "the viewer saying that this browser cannot draw");
     } else if (file === "pomegranate" && !webgl2) {  // splats need the newer WebGL
@@ -539,6 +539,33 @@ async function sortEveryList() {
   await evaluate(`localStorage.removeItem("hikma.lists")`);
 }
 
+/* Runs in the page. Three rules of WCAG 2.2 that axe also has, so that they are checked where axe is not installed:
+   the spoken name holds the words on the control (who steers by voice says what they read), what scrolls can be reached
+   with the keyboard, and nothing to press is smaller than 24 pixels unless there is room around it. */
+const IN_PAGE = `(() => {
+  const words = (s) => s.toLowerCase().replace(/[^\\p{L}\\p{N}\\s]/gu, " ").replace(/\\s+/g, " ").trim();
+  const seen = (e) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getClientRects().length > 0, out = [];
+  const html = (e) => e.outerHTML.replace(/<svg.*?<\\/svg>/gs, "").slice(0, 150);
+  const text = (n) => n.nodeType === 3 ? n.data : n.nodeType !== 1 || n.getAttribute("aria-hidden") === "true" || n.matches("svg, style, select, textarea") || !seen(n) ? "" : [...n.childNodes].map(text).join(" ");
+  for (const e of document.querySelectorAll('button[aria-label], a[aria-label], summary[aria-label], [role="button"][aria-label], [role="tab"][aria-label], [role="menuitem"][aria-label]')) {
+    const t = words(text(e));
+    if (seen(e) && t.length > 1 && !words(e.getAttribute("aria-label")).includes(t)) out.push('the name does not hold the words on it ("' + t + '"): ' + html(e));
+  }
+  const reach = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+  for (const e of document.querySelectorAll("body *")) {
+    const c = getComputedStyle(e), over = (v, a, b) => /auto|scroll/.test(v) && a > b + 13;
+    if (seen(e) && (over(c.overflowY, e.scrollHeight, e.clientHeight) || over(c.overflowX, e.scrollWidth, e.clientWidth)) && !e.matches(reach) && !e.querySelector(reach)) out.push("scrolls, but not with the keyboard: " + html(e));
+  }
+  const press = [...document.querySelectorAll("button, a[href], input, select, summary, textarea")].filter(e => seen(e) && !e.disabled).map(e => [e, e.getBoundingClientRect()]);
+  for (const [e, r] of press) {
+    if ((r.width >= 24 && r.height >= 24) || (e.tagName === "A" && getComputedStyle(e).display === "inline") || (e.tagName === "INPUT" && e.closest("label"))) continue;
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const near = press.find(([o, q]) => o !== e && !o.contains(e) && !e.contains(o) && Math.hypot(Math.max(q.x - x, 0, x - q.right), Math.max(q.y - y, 0, y - q.bottom)) < 12);
+    if (near) out.push("is " + Math.round(r.width) + " by " + Math.round(r.height) + " pixels, too close to another: " + html(e));
+  }
+  return out;
+})()`;
+
 /* What a screen reader is told: every control has a name, no two elements share an id, one main heading. With axe, also
    its rules for WCAG 2.2 AA, where anything serious or critical fails. Dark and light, because contrast is one of them. */
 async function everyoneCanUseIt() {
@@ -560,6 +587,7 @@ async function everyoneCanUseIt() {
         for (const id of await evaluate(`(() => { const all = [...document.querySelectorAll("[id]")].map(e => e.id); return [...new Set(all.filter((x, i) => all.indexOf(x) !== i))]; })()`)) fail(where, `two elements have the id ${id}`);
         const h1 = await evaluate(`document.querySelectorAll("h1").length`);
         if (h1 !== 1) fail(where, `${h1} main headings`);
+        for (const f of await evaluate(IN_PAGE)) fail(where, f);
       }
       if (axe) {
         if (!await evaluate(`!!window.axe`)) await evaluate(axe + "; true");
@@ -651,7 +679,7 @@ try {
     /* the two 3D models are real files there, handed out by the service worker: the viewer draws one */
     await evaluate(`location.hash = "#gallery"`);
     await until(`document.querySelectorAll("main .cards > *").length > 2`, "the Gallery's cards in the browser demo");
-    await evaluate(`[...document.querySelectorAll("main .cards > *")].find(c => c.getAttribute("aria-label").includes("vase")).click()`);
+    await evaluate(`[...document.querySelectorAll("main .cards > *")].find(c => c.innerText.includes("vase")).click()`);
     await until(`!!document.querySelector("dialog.viewer .m3d-bar2") || (document.querySelector("dialog.viewer .m3d-wait")?.innerText || "").includes("cannot draw")`, "the 3D viewer in the browser demo");
     for (const e of errors) fail("site 3D viewer", e);
   }
