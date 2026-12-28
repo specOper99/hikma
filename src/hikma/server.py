@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (
     __version__,
+    accepts,
     access,
     actions,
     admin,
@@ -122,6 +123,10 @@ class Handler(BaseHTTPRequestHandler):
         return ok
 
     def end_headers(self) -> None:
+        old = accepts.DEPRECATED.get(self.path.split("?")[0])
+        if old:  # RFC 9745: since when, and what to use in its place
+            self.send_header("Deprecation", f"@{old[0]}")
+            self.send_header("Link", f'<{old[1]}>; rel="successor-version"')
         self.send_header("X-Request-Id", self.number)
         self.send_header("Connection", "close")  # tells the client, and sets close_connection for this response
         for k, v in SECURITY_HEADERS.items():
@@ -376,6 +381,7 @@ class Handler(BaseHTTPRequestHandler):
             said = f"this needs the {need} role; you have {self.ident['role']}"
             return self.send(403, problems.plain("role", said, ASK_OWNER))
         try:
+            accepts.check_query(path, params)
             if path in OWN_ROUTES:
                 return OWN_ROUTES[path](self, params)
             if path in actions.GET_ROUTES:
@@ -397,7 +403,10 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         if n < 0:  # would be read without an end
             raise ValueError("the Content-Length is not a size")
-        body = json.loads(self.rfile.read(min(n, most)) or b"{}")
+        if n > most:  # not read: what is left on the line would be taken for the next request
+            self.close_connection = True
+            raise ValueError(f"the request is too long: at most {most:,} bytes")
+        body = json.loads(self.rfile.read(n) or b"{}")
         if not isinstance(body, dict):
             raise ValueError("the request is not a JSON object")
         return body
@@ -419,8 +428,11 @@ class Handler(BaseHTTPRequestHandler):
     def post_chat(self) -> None:
         try:
             body = self.body(16_000_000)  # a chat may carry a few pictures
-        except ValueError:
-            return self.send(400, problems.plain("bad_request", "bad request"))
+            accepts.check_body("chat-stream", body)
+        except HikmaError as e:
+            return self.send(400, problems.answer(e))
+        except ValueError as e:
+            return self.send(400, problems.plain("bad_request", f"bad request: {e}"))
         return studio.stream_chat(self, body)
 
     def post_upload(self) -> None:
@@ -437,6 +449,7 @@ class Handler(BaseHTTPRequestHandler):
     def act(self, name: str) -> None:
         """Carry out one action and say what came of it."""
         body = self.body(LONG_BODIES.get(name, 10_000))
+        accepts.check_body(name, body)
         if body.get("force") and not access.allows(self.ident["role"], "admin"):
             # "force" skips a memory check that keeps the computer from freezing
             return self.send(403, problems.plain("role", "only an admin can do this past the memory check", ASK_OWNER))
@@ -538,7 +551,13 @@ OWN_ROUTES: dict = {
     "/api/backup": _get_backup,
 }
 # how long a request may be, in bytes; 10,000 for the actions that are not named here
-LONG_BODIES = {"restore": 2_000_000, "comfy-upload": 36_000_000, "create": 400_000, "create-later": 400_000, "model-picture": 400_000}
+LONG_BODIES = {
+    **dict.fromkeys(("create", "create-later", "model-picture", "job-fit", "preset-set", "tool-run", "side-by-side"), 400_000),
+    **dict.fromkeys(("tool-save", "tool-answer", "side-by-side-prompts", "page-error", "download", "chat-files-delete"), 100_000),
+    **dict.fromkeys(("comfy-model-delete", "output-delete", "task-clear", "tool-forget"), 100_000),
+    "restore": 2_000_000,
+    "comfy-upload": 36_000_000,
+}
 
 
 def serve(port: int = DASH_PORT) -> None:

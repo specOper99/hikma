@@ -25,7 +25,7 @@ import urllib.parse
 from http.server import ThreadingHTTPServer
 from typing import Any
 
-from . import __version__, chatkeys, health, prefs, problems, studio
+from . import __version__, accepts, chatkeys, health, prefs, problems, studio
 from .server import MANIFEST, STATIC, Handler
 from .util import HikmaError
 
@@ -2591,6 +2591,10 @@ class DemoHandler(Handler):
             return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
         if path.startswith("/static/"):
             return self.send_static(path.removeprefix("/static/"))
+        try:
+            accepts.check_query(path, params)
+        except HikmaError as e:
+            return self.send(400, problems.answer(e))
         if path == "/api/output" and params.get("f") in MODELS_3D:
             kind = {"stl": "model/stl", "glb": "model/gltf-binary"}.get(params["f"].rsplit(".", 1)[-1], "application/octet-stream")
             return self.send(200, model_file(params["f"]), kind)
@@ -2621,9 +2625,11 @@ class DemoHandler(Handler):
         if name == "chat-stream":
             return self.stream()
         try:
-            said = self.world.post(name, body if isinstance(body, dict) else {})
+            body = body if isinstance(body, dict) else {}
+            accepts.check_body(name, body)
+            said = self.world.post(name, body)
             return self.send(200, {"ok": True, **said} if isinstance(said, dict) else {"ok": True, "message": said})
-        except (ValueError, TypeError) as e:
+        except (HikmaError, ValueError, TypeError) as e:
             return self.send(400, problems.answer(e))
 
     def demo_origin(self) -> bool:

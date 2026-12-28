@@ -13,6 +13,8 @@ HELPER = Path(__file__).resolve().parents[1] / "root/hikma-root"
 
 @pytest.fixture
 def helper(tmp_path, monkeypatch):
+    for name in ("PATH", "LC_ALL"):  # the helper narrows them for itself; the tests after this one want theirs back
+        monkeypatch.setenv(name, os.environ.get(name, "C.UTF-8"))
     loader = importlib.machinery.SourceFileLoader("hikma_root", str(HELPER))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("hikma_root", loader))
     loader.exec_module(mod)

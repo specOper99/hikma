@@ -42,8 +42,10 @@ front end has no build step. If something truly needs a library, raise it in an 
   needs a test for the refusal cases too.
 - **Words on screen** are for people who are not system administrators: say what happens, in plain language,
   and what to do about a problem.
-- **New actions and routes** go in `API_HELP`, then run `python3 scripts/make-api-docs.py`. Tests fail if the API
-  reference or the example config is out of date.
+- **New actions and routes** go in `API_HELP`, what they take in `src/hikma/accepts.py`, and an answer in `demo.py`.
+  Then run `python3 scripts/make-api-docs.py && python3 scripts/openapi.py`. Tests fail if the API reference or the
+  example config is out of date, and if an answer loses a field that `docs/openapi.json` promises
+  ([compatibility.md](docs/compatibility.md)).
 - Update `CHANGELOG.md` under "Unreleased".
 
 ## Translations

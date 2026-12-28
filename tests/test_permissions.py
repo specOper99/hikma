@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from hikma import access, actions, chatkeys, metrics, server, services, status, studio, tailscale, tools
+from hikma import accepts, access, actions, chatkeys, metrics, server, services, status, studio, tailscale, tools
+from test_accepts import example
 
 TS = {"dns": "box.tail1234.ts.net", "owner": "owner@example.com"}
 PEOPLE = {"viewer": "friend@example.com", "operator": "helper@example.com", "admin": TS["owner"]}
@@ -84,7 +85,9 @@ def test_reading(srv, path, role):
 def test_acting(srv, name, role):
     port, reached = srv
     reached.clear()
-    code, _, body = ask(port, "POST", f"/api/{name}", person(role) | {"X-Hikma": "1"}, '{"theme": {}}')
+    code, _, body = ask(
+        port, "POST", f"/api/{name}", person(role) | {"X-Hikma": "1"}, json.dumps(example(accepts.BODIES.get(name, accepts.table())))
+    )
     needed = "operator" if name == "chat-stream" else access.action_role(name)
     if may(role, needed):
         assert code == 200, body
