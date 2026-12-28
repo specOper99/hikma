@@ -1,4 +1,5 @@
-// Fails if any `import { a, b } from "./x.js"` names something x.js does not export.
+// Fails if any `import { a, b } from "./x.js"` names something x.js does not export, if a file uses a component or a
+// function of another module without importing it (seen only when that part of a page is drawn), or imports one it never uses.
 // No dependencies: a regex pass is enough for this code base's import style.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -24,5 +25,19 @@ for (const f of files) {
     }
   }
 }
-console.log(bad ? `${bad} broken import(s)` : `${files.length} modules, every import resolves`);
+/* a call `name(` or a component `<${Name} ` that another module exports, in a file that neither imports nor makes it */
+const owner = new Map();
+for (const f of files) for (const n of exportsOf(f)) owner.set(n, f);
+for (const f of files) {
+  const src = readFileSync(f, "utf8"), short = f.replace(root + "/", ""), code = src.replace(/^import .*$/gm, "").replace(/(^|[\s;])\/\*[\s\S]*?\*\//gm, "$1").replace(/(^|\s)\/\/.*$/gm, "$1");
+  const imported = new Set([...src.matchAll(/^import \{([^}]+)\} from/gm)].flatMap(m => m[1].split(",").map(x => x.trim().split(" as ").pop())));
+  for (const n of imported) if (n && !new RegExp(`(?<![\\w$.])${n.replaceAll("$", "\\$")}(?![\\w$])`).test(code)) { console.error(`${short}: ${n} is imported and never used`); bad++; }
+  const used = new Set([...code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\(/g), ...code.matchAll(/<\$\{([A-Z]\w*)\}/g)].map(m => m[1]));
+  for (const n of used) {
+    if (!owner.has(n) || owner.get(n) === f || imported.has(n)) continue;
+    if (new RegExp(`(?:function|const|let|class)\\s+${n}\\b|[,(\\[{]\\s*(?:\\w+: )?${n}\\s*[,)\\]}=]|,\\s*${n}\\s*=`).test(code)) continue;
+    console.error(`${short}: ${n} is used but not imported (from ${owner.get(n).replace(root + "/", "")})`); bad++;
+  }
+}
+console.log(bad ? `${bad} problem(s) with imports` : `${files.length} modules, every import resolves`);
 process.exit(bad ? 1 : 0);

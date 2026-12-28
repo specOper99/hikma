@@ -10,7 +10,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import admin, events, studio
+from . import admin, events, store, studio
 from .config import DATA
 from .util import HikmaError
 
@@ -20,10 +20,7 @@ _lock = threading.Lock()
 
 
 def notes() -> dict:
-    try:
-        return json.loads(NOTES.read_text())
-    except (OSError, ValueError):
-        return {}
+    return store.read_json(NOTES, {})
 
 
 def note_save(body: dict, source: str = "hikma") -> str:
@@ -36,10 +33,7 @@ def note_save(body: dict, source: str = "hikma") -> str:
             all_notes[mid] = text
         else:
             all_notes.pop(mid, None)
-        NOTES.parent.mkdir(parents=True, exist_ok=True)
-        tmp = NOTES.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(all_notes, ensure_ascii=False, indent=1))
-        tmp.replace(NOTES)
+        store.write_json(NOTES, all_notes)
     events.log_event("action", f"Note for chat model {mid}: {text or '(removed)'}", source)
     return "Saved"
 

@@ -18,13 +18,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import re
 import secrets
 import threading
 import time
 
-from . import events
+from . import events, store
 from .config import ACCESS_LOCAL, ACCESS_USERS, DATA
 from .util import HikmaError
 
@@ -101,8 +100,12 @@ def allows(role: str | None, needed: str) -> bool:
     return rank(role) >= rank(needed)
 
 
+# what anyone who may look at a page may also do
+VIEWER_ACTIONS = {"page-error"}
+
+
 def action_role(name: str) -> str:
-    return "operator" if name in OPERATOR_ACTIONS else "admin"
+    return "viewer" if name in VIEWER_ACTIONS else "operator" if name in OPERATOR_ACTIONS else "admin"
 
 
 def route_role(path: str) -> str:
@@ -124,18 +127,11 @@ def _file():
 
 
 def _load() -> list[dict]:
-    try:
-        return json.loads(_file().read_text())
-    except Exception:
-        return []
+    return store.read_json(_file(), [], backup=False)
 
 
 def _save(items: list[dict]) -> None:
-    DATA.mkdir(parents=True, exist_ok=True)
-    tmp = _file().with_suffix(".tmp")
-    tmp.write_text(json.dumps(items, indent=1))
-    tmp.chmod(0o600)
-    tmp.replace(_file())
+    store.write_json(_file(), items, backup=False)  # no version before: it could bring back a removed token
 
 
 def _hash(token: str) -> str:

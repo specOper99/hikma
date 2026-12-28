@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import booking, events, llm, settings, status
+from . import booking, events, llm, settings, status, store, system
 from .config import CHAT_UNIT, COMFY_UNIT, DASH_PORT, DASH_UNIT, DATA, SERVICES, SHARES, SPEECH_UNIT, UID
 from .util import HikmaError, run
 
@@ -90,8 +90,9 @@ def _label(comm, cmd):
     return KNOWN.get(comm)
 
 
-def processes(limit=80):
+def processes(limit=2000):
     now = time.time()
+    gpu = system.gpu_by_process()
     mem_total = int(re.search(r"MemTotal:\s+(\d+)", rd("/proc/meminfo", "")).group(1)) * 1024
     ncpu = os.cpu_count() or 1
     ticks, out = {}, []
@@ -124,6 +125,7 @@ def processes(limit=80):
                 "cpu": cpu,
                 "rss": rss,
                 "mem_pct": round(rss / mem_total * 100, 1),
+                "gpu": gpu.get(p.name),  # None: no GPU memory, or another user's program (not readable)
                 "threads": threads,
                 "state": f[0],
                 "start": int(_boot_time() + start / HZ),
@@ -141,8 +143,9 @@ def processes(limit=80):
         "cpus": ncpu,
         "cpu": round(sum(x["cpu"] for x in out), 1),
     }
-    out.sort(key=lambda x: (-x["cpu"], -x["rss"]))
-    return {"totals": totals, "items": out[:limit], "by_mem": sorted(out, key=lambda x: -x["rss"])[:limit]}
+    # the kernel's own threads hold no memory and cannot be stopped: they are counted, and listed only while busy
+    shown = sorted((x for x in out if x["rss"] or x["cpu"]), key=lambda x: (-x["cpu"], -x["rss"]))
+    return {"totals": totals, "items": shown[:limit]}
 
 
 _bt = {}
@@ -642,17 +645,11 @@ def _sched_path():
 
 
 def schedule():
-    try:
-        return json.loads(_sched_path().read_text())
-    except Exception:
-        return []
+    return store.read_json(_sched_path(), [])
 
 
 def _sched_write(items):
-    DATA.mkdir(parents=True, exist_ok=True)
-    tmp = _sched_path().with_suffix(".tmp")
-    tmp.write_text(json.dumps(items, indent=1))
-    tmp.replace(_sched_path())
+    store.write_json(_sched_path(), items)
 
 
 def describe(item):

@@ -1,7 +1,8 @@
 /* Hikma dashboard · pages/setup.js: memory planner, webhooks, setup check, version */
 import { html, useState } from "../preact.js";
 import { Panel, useJSON } from "../components.js";
-import { GiB, I, ago } from "../lib.js";
+import { DataList, Name, When } from "../list.js";
+import { GiB, I } from "../lib.js";
 
 /* ---------------- memory planner (Models page) ---------------- */
 export const fitOf = (need, capacity) => need <= capacity * 0.9 ? "fits" : need <= capacity ? "tight" : "too big";
@@ -51,25 +52,31 @@ function Webhooks({ ui }) {
         placeholder=${f.id ? "leave empty to keep the current address" : "https://…"} /></label>
       <div class="erow">${W.kinds.map(k => html`<label class="chk" key=${k}><input type="checkbox" checked=${f.kinds.includes(k)} onChange=${() => set({ kinds: f.kinds.includes(k) ? f.kinds.filter(x => x !== k) : [...f.kinds, k] })} />${KIND_TEXT[k]}</label>`)}
         <span class="grow"></span><button type="button" class="btn ghost" onClick=${() => setF(null)}>Cancel</button><button class="btn primary" disabled=${!f.name.trim() || !f.kinds.length}>Save</button></div></form>`}
-    <div class="rows">${W.items.map(h => html`<div key=${h.id}><span class="led ${!h.enabled ? "" : h.last && !h.last.ok ? "bad" : "ok"}"></span>
-        <div class="nm"><b>${h.name}</b><small><span class="mono">${h.address}</span> · ${h.kinds.map(k => KIND_TEXT[k].toLowerCase()).join(", ")}${h.last ? html` · last ${ago(h.last.t)}: ${h.last.ok ? "delivered" : "failed, " + h.last.detail}` : ""}</small></div>
-        <div class="end"><button class="btn sm" disabled=${ui.busy.has("hooktest")} onClick=${() => ui.act("hooktest", "webhook-test", { id: h.id }).then(reload)}>Test</button>
-          <button class="btn sm icon ghost" aria-label=${"Edit " + h.name} title="Edit" onClick=${() => edit(h)}><${I} n="pencil" /></button>
-          <button class="btn sm icon ghost danger" aria-label=${"Delete " + h.name} title="Delete" onClick=${() => ui.act("hookdel", "webhook-delete", { id: h.id }, { title: `Delete the webhook "${h.name}"?`, text: "Alerts stop going there.", yes: "Delete", danger: true }).then(reload)}><${I} n="trash-2" /></button></div></div>`)}
-      ${!W.items.length && !f && html`<div><small class="muted">None yet.</small></div>`}</div><//>`;
+    <${DataList} id="hooks" label="Send alerts to other apps" items=${W.items} sort="name" rowKey=${h => h.id} rowName=${h => h.name} empty="None yet." cols=${[
+        { id: "name", label: "Name", main: true, get: h => h.name, text: h => `${h.name} ${h.address}`, cell: h => html`<${Name} pre=${html`<span class="led ${!h.enabled ? "" : h.last && !h.last.ok ? "bad" : "ok"}"></span>`} b=${h.name} data small=${html`<span class="mono" translate="no">${h.address}</span>`} />` },
+        { id: "kinds", label: "What it gets", get: h => h.kinds.length, text: h => h.kinds.map(k => KIND_TEXT[k]).join(" "), cell: h => html`<span class="sm">${h.kinds.map((k, i) => html`${i ? ", " : ""}<span key=${k}>${KIND_TEXT[k]}</span>`)}</span>` },
+        { id: "last", label: "Last sent", get: h => h.last?.t, cell: h => h.last ? html`<span class="sm"><${When} t=${h.last.t} />: <span class=${h.last.ok ? "" : "bad-t"}>${h.last.ok ? "delivered" : "failed, " + h.last.detail}</span></span>` : html`<span class="faint">–</span>` }]}
+      acts=${h => [{ label: "Test", text: true, disabled: ui.busy.has("hooktest"), run: () => ui.act("hooktest", "webhook-test", { id: h.id }).then(reload) }, { label: "Edit", icon: "pencil", run: () => edit(h) },
+        { label: "Delete", icon: "trash-2", danger: true, run: () => ui.act("hookdel", "webhook-delete", { id: h.id }, { title: `Delete the webhook "${h.name}"?`, text: "Alerts stop going there.", yes: "Delete", danger: true }).then(reload) }]} /><//>`;
 }
 
 /* ---------------- setup check and version (System page) ---------------- */
 export function SetupPanel() {
-  const [D, reload] = useJSON("doctor", [], 0);
-  const [all, setAll] = useState(false);
-  const shown = D ? D.items.filter(x => all || x.ok !== true) : [];
+  const [D, reload, err] = useJSON("doctor", [], 0);
   return html`<${Panel} id="s-setup" span=${6} title="Setup check" icon="circle-check" acts=${html`<button class="btn sm ghost" onClick=${reload}><${I} n="refresh-cw" />Check again</button>`}>
-    ${!D ? html`<div class="quiet mx">Checking…</div>` : html`
-      <p class="pnote">${D.summary.missing ? `${D.summary.missing} thing${D.summary.missing > 1 ? "s" : ""} still to set up.` : "Everything Hikma needs is in place."} ${D.summary.ok} of ${D.items.length} ready${D.summary.optional ? `, ${D.summary.optional} optional` : ""}.</p>
-      ${shown.length > 0 && html`<div class="rows">${shown.map(x => html`<div key=${x.group + x.name}><span class="led ${x.ok === true ? "ok" : x.ok === false ? "bad" : ""}"></span>
-        <div class="nm"><b>${x.name}</b><small>${x.detail}</small>${x.fix && html`<small class="fix">${x.fix}</small>`}</div></div>`)}</div>`}
-      <div class="padded"><button class="btn sm ghost" aria-expanded=${String(all)} onClick=${() => setAll(!all)}>${all ? "Show only what's missing" : "Show every check"}</button></div>`}<//>`;
+    ${D && html`<p class="pnote">${D.summary.missing ? `${D.summary.missing} thing${D.summary.missing > 1 ? "s" : ""} still to set up.` : "Everything Hikma needs is in place."} ${D.summary.ok} of ${D.items.length} ready${D.summary.optional ? `, ${D.summary.optional} optional` : ""}.</p>`}
+    <${CheckList} id="setup" label="Setup check" items=${D && D.items} error=${err} retry=${reload} words=${{ ok: "ready", warn: "optional", bad: "missing" }} /><//>`;
+}
+
+/* checks of any kind: what is wrong comes first, with how to put it right under it (also on the Health page) */
+const CHECK = { ok: ["circle-check", 3], warn: ["triangle-alert", 2], bad: ["circle-x", 1] };
+const markOf = (x) => x.ok === true ? "ok" : x.ok === false ? "bad" : "warn";
+export function CheckList({ id, label, items, error, retry, words }) {
+  return html`<${DataList} id=${id} label=${label} items=${items} error=${error} retry=${retry} sort="state,group" rowKey=${x => x.group + x.name} rowName=${x => x.name} rowCls=${x => "check " + markOf(x)} cols=${[
+      { id: "name", label: "Check", main: true, get: x => x.name, text: x => `${x.name} ${x.detail || ""} ${x.fix || ""}`, cell: x => html`<${Name} pre=${html`<${I} n=${CHECK[markOf(x)][0]} c=${markOf(x)} label=${words[markOf(x)]} />`} b=${x.name} small=${html`<span class="wrap">${x.detail}</span>${x.ok !== true && x.fix && html`<span class="fix">${x.fix}</span>`}`} />` },
+      { id: "group", label: "Group", get: x => x.group, cell: x => html`<span class="sm muted">${x.group}</span>` },
+      { id: "state", label: "Result", get: x => CHECK[markOf(x)][1], text: x => words[markOf(x)], cell: x => html`<span class="tag ${markOf(x)}">${words[markOf(x)]}</span>` }]}
+    filters=${[{ id: "state", label: "Result", get: markOf, options: [["bad", words.bad], ["warn", words.warn], ["ok", words.ok]] }, { id: "group", label: "Group", get: x => x.group }]} />`;
 }
 
 export function VersionRow() {

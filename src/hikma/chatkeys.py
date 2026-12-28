@@ -28,7 +28,7 @@ import time
 import urllib.parse
 from http.client import HTTPConnection
 
-from . import events, llm, tailscale
+from . import events, llm, store, tailscale
 from .config import DASH_PORT, DATA, LLAMA
 from .util import HikmaError
 
@@ -51,18 +51,12 @@ def _usage_file():
 
 
 def _load(file) -> dict | list:
-    try:
-        return json.loads(file.read_text())
-    except (OSError, ValueError):
-        return {} if file == _usage_file() else []
+    counts = file == _usage_file()
+    return store.read_json(file, {} if counts else [], backup=counts)
 
 
 def _save(file, data) -> None:
-    DATA.mkdir(parents=True, exist_ok=True)
-    tmp = file.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1))
-    tmp.chmod(0o600)
-    tmp.replace(file)
+    store.write_json(file, data, backup=file == _usage_file())  # an old list could bring back a removed key
 
 
 def _hash(key: str) -> str:
@@ -282,7 +276,8 @@ def _tokens(d, seen: list) -> None:
 
 def door(h, method: str):
     """Answer a request for /v1/… on the dashboard's port. h is the request handler."""
-    path = urllib.parse.urlsplit(h.path).path
+    asked = urllib.parse.urlsplit(h.path).path
+    path = next((p for p in ROUTES.get(method, ()) if p == asked), None)  # our own text goes on to the chat server, never the caller's
     key = find(h.headers.get("Authorization"))
     if not key:
         return _refuse(
@@ -294,7 +289,7 @@ def door(h, method: str):
     h.chat_key = key["name"]  # for the service's log line
     if not key.get("on", True):
         return _refuse(h, 403, "key_switched_off", f"The key '{key['name']}' is switched off. Ask the owner to switch it on.")
-    if path not in ROUTES.get(method, ()):
+    if path is None:
         return _refuse(h, 404, "not_found", "This address passes on only: " + ", ".join(f"{m} {p}" for m, ps in ROUTES.items() for p in ps))
     limit = key.get("daily", 0)
     if limit and used_today(key["id"]) >= limit:

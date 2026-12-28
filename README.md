@@ -160,7 +160,7 @@ its source. The Health page checks them for you.
 ```bash
 python3 -m pytest             # tests (standard library + pytest only)
 ruff check src tests && ruff format --check src tests
-node scripts/browser-test.mjs # every page in a real browser, against the demo
+scripts/browser-test.sh       # every page in a real browser, against the demo
 bin/hikma demo                # the dashboard on made-up data
 bin/hikma serve               # the real thing, from the checkout
 ```

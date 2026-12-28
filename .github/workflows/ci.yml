@@ -15,8 +15,10 @@ jobs:
       matrix:
         python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install pytest ruff
@@ -24,18 +26,46 @@ jobs:
       - run: ruff format --check src tests scripts
       - run: python -m pytest
 
+  quality:
+    name: types and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+      - run: python -m pip install pytest
+      - name: The tests reach at least as much of the code as before
+        run: scripts/coverage.sh
+      - run: npm install --global --ignore-scripts pyright@1.1.414
+      - name: No new type errors
+        run: python scripts/check-types.py
+
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
       - name: Syntax-check every module
         run: find src/hikma/static/js -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Check that every import resolves to an export
         run: node scripts/check-imports.mjs
-      - name: Check that no two features share a CSS class
+      - name: Every list sorts, filters and remembers; none is built by hand
+        run: node scripts/check-list.mjs
+      - name: What a browser fetches stays within its budget
+        run: node scripts/check-size.mjs
+      - name: Text can be read in every theme
+        run: node scripts/check-contrast.mjs
+      - name: No class styled twice or left behind, no colour outside the tokens
         run: node scripts/check-css.mjs
       - name: Check the translations
         run: node scripts/check-i18n.mjs
@@ -45,21 +75,27 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
+      - name: Fetch axe, the accessibility checker
+        run: npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/axe" axe-core@4.14.1
       - name: Open every page in a real browser, against the demo
-        run: node scripts/browser-test.mjs
+        run: AXE="$RUNNER_TEMP/axe/node_modules/axe-core/axe.min.js" scripts/browser-test.sh
 
   package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
       - run: python -m pip install build
@@ -83,7 +119,9 @@ jobs:
       matrix:
         way: [pipx, checkout]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Give the runner a user session, as someone who has logged in has
         run: |
           sudo loginctl enable-linger "$USER"
@@ -91,11 +129,15 @@ jobs:
           test -S "/run/user/$(id -u)/bus"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
       - name: Install Hikma as the README says, start it with the starter settings, and check that it answers
-        run: scripts/install-test.sh ${{ matrix.way }}
+        run: scripts/install-test.sh "$WAY"
+        env:
+          WAY: ${{ matrix.way }}
 
   shell:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - run: bash -n scripts/install.sh scripts/install-test.sh root/install.sh
-      - run: shellcheck scripts/install.sh scripts/install-test.sh root/install.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash -n scripts/*.sh root/install.sh
+      - run: shellcheck scripts/*.sh root/install.sh

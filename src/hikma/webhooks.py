@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import events
+from . import events, store
 from .config import DATA
 from .util import HikmaError
 
@@ -31,18 +31,11 @@ def _file():
 
 
 def load() -> list[dict]:
-    try:
-        return json.loads(_file().read_text())
-    except Exception:
-        return []
+    return store.read_json(_file(), [])
 
 
 def _save(items: list[dict]) -> None:
-    DATA.mkdir(parents=True, exist_ok=True)
-    tmp = _file().with_suffix(".tmp")
-    tmp.touch(mode=0o600)
-    tmp.write_text(json.dumps(items, indent=1))
-    tmp.replace(_file())
+    store.write_json(_file(), items)
 
 
 def check_url(url: str) -> str:

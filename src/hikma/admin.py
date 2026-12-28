@@ -19,7 +19,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import comfy, events, llm, services, system
+from . import comfy, events, llm, services, store, system
 from .config import APT_LOG, CHAT_MODELS, COMFY_DIR, COMFY_MODELS, DATA, HELPER, LLAMA_DIR, SPEECH_UNIT, STAGING
 from .util import HikmaError, run
 
@@ -137,12 +137,14 @@ def task_cancel(tid, source="hikma"):
     return "Cancelling…"
 
 
-def task_clear(source="hikma"):
+def task_clear(source="hikma", ids=None):
+    """Take finished tasks off the list: the named ones, or all of them."""
     with _tlock:
-        for tid in [k for k, t in TASKS.items() if t["status"] != "running"]:
+        gone = [k for k, t in TASKS.items() if t["status"] != "running" and (ids is None or k in ids)]
+        for tid in gone:
             del TASKS[tid]
     save_downloads()
-    return "Finished tasks cleared"
+    return "Finished tasks cleared" if ids is None else f"{len(gone)} removed from the list"
 
 
 _inv = {"t": 0, "v": None}
@@ -518,7 +520,7 @@ def load_downloads():
     global DL_FILE
     DL_FILE = DATA / "downloads.json"
     try:
-        for t in json.loads(DL_FILE.read_text()):
+        for t in store.read_json(DL_FILE, []):
             if t["status"] == "running":
                 # the dashboard stopped mid-download (restart, update, power cut): start() picks it up again
                 t["status"], t["detail"], t["interrupted"] = "failed", "stopped by a restart", True
@@ -587,7 +589,7 @@ def save_downloads():
     try:
         # every download that is not finished is kept, so it resumes after a restart; of the finished, the newest 30
         open_ = [t for t in items if t["status"] == "running" or t.get("interrupted")]
-        DL_FILE.write_text(json.dumps(open_ + [t for t in items if t not in open_][-30:]))
+        store.write_json(DL_FILE, open_ + [t for t in items if t not in open_][-30:])
     except Exception:
         pass
 
@@ -918,7 +920,7 @@ def cleanup_sizes():
 ACTIONS = {
     "download": lambda b, src: download_start(b, src),
     "task-cancel": lambda b, src: task_cancel(str(b.get("id")), src),
-    "task-clear": lambda b, src: task_clear(src),
+    "task-clear": lambda b, src: task_clear(src, [str(x) for x in b["ids"]] if isinstance(b.get("ids"), list) else None),
     "chat-files-delete": lambda b, src: chat_files_delete(b.get("paths") or [], src),
     "preset-remove": lambda b, src: preset_remove(str(b.get("id")), bool(b.get("delete_files")), src),
     "preset-add": lambda b, src: preset_add(

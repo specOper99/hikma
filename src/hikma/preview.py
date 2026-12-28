@@ -21,7 +21,7 @@ import threading
 import time
 import urllib.parse
 
-from . import events
+from . import events, store
 from .config import COMFY, DATA
 from .util import HikmaError
 
@@ -36,8 +36,8 @@ _last: dict = {"t": None, "job": None, "mime": "image/jpeg", "data": b""}
 def enabled() -> bool:
     if _state["on"] is None:
         try:
-            _state["on"] = bool(json.loads(FILE.read_text()).get("on"))
-        except (OSError, ValueError, AttributeError):
+            _state["on"] = bool(store.read_json(FILE, {}).get("on"))
+        except AttributeError:
             _state["on"] = False
     return _state["on"]
 
@@ -52,8 +52,7 @@ def live_preview(body: dict, source: str = "hikma") -> str:
     if not isinstance(on, bool):
         raise HikmaError("on must be true or false")
     _state["on"] = on
-    FILE.parent.mkdir(parents=True, exist_ok=True)
-    FILE.write_text(json.dumps({"on": on}))
+    store.write_json(FILE, {"on": on})
     if not on:
         _last.update(t=None, job=None, data=b"")
     events.log_event("action", f"Live preview turned {'on' if on else 'off'}", source)

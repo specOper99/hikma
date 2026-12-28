@@ -30,6 +30,12 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/planner` | viewer | memory each chat model needs at each context length, and whether it fits |
 | `/api/doctor` | viewer | setup check: what is installed, what is missing and how to fix it |
 | `/api/release` | viewer | this version and the newest one on GitHub (checked at most once a day) |
+| `/api/help` | viewer | this reference, as JSON |
+| `/api/events?n=100` | viewer | the activity log: who changed what, jobs, alerts and problems |
+| `/api/mute` | viewer | which phone alerts are muted, and until when |
+| `/api/speedtests` | viewer | the speed tests that were kept, newest first |
+| `/api/media-info?f=<path>` | viewer | size, length and settings of one picture or video |
+| `/metrics` | viewer | the main readings in the Prometheus text format |
 | `/api/webhooks` | admin | webhooks for alerts (addresses masked) |
 | `/api/tokens` | admin | people, roles and API tokens (without the tokens themselves) |
 | `/api/chat-keys?days=30` | admin | admin: the keys of the chat API (never the keys themselves), what each used today and in these days, and the address they open |
@@ -46,7 +52,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/uptime?range=24h\|7d` | viewer | per-service availability, status strips and outages |
 | `/api/checks` | viewer | run health checks (services answer, network, memory, disk, safety nets) |
 | `/api/backup` | admin | download settings, schedule, phone-alert settings and llama.ini as JSON |
-| `/api/gallery?type=all\|image\|video\|3d&q=<text>&offset=0&limit=60` | viewer | output files with prompt, models, seed |
+| `/api/gallery?type=image,video&q=<words>&model=<name>&when=week&sort=time&order=down&offset=0&limit=60` | viewer | output files with prompt, models, seed. type: image, video, 3d, audio; when: day, week, month, year; sort: time, name, size, length; order: down, up. Nothing set: all, newest first |
 | `/api/thumb?f=<file>` | viewer | small JPEG preview (of a 3D model: the picture its viewer kept, or one beside it with the same name) |
 | `/api/templates` | viewer | image/video templates with their editable fields and the peak memory of past runs |
 | `/api/create-fit?template=<id>` | viewer | whether a job from this template fits in memory now, from the peak of its past runs |
@@ -93,7 +99,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/side-by-side-remove` | operator | `{"id": "<run id>"}` |
 | `/api/download` | admin | `{"repo": "owner/name", "files": ["path/in/repo.gguf"], "target": "chat \| comfy:<folder>", "folder": "<subfolder for chat models>", "preset": {"id": "newmodel", "ctx": 65536}}` |
 | `/api/task-cancel` | operator | `{"id": "<task id>"}` |
-| `/api/task-clear` | admin | none |
+| `/api/task-clear` | admin | `{"ids": ["<task id; leave ids out for every finished task>"]}` |
 | `/api/preset-add` | admin | `{"id": "newmodel", "model": "/var/lib/llama/models/x/x.gguf", "mmproj": null, "draft": null, "ctx": 65536}` |
 | `/api/preset-remove` | admin | `{"id": "<model id>", "delete_files": false}` |
 | `/api/preset-set` | admin | `{"id": "<model id>", "ctx": 65536, "thinking": "default \| off \| <tokens>", "lora": "/var/lib/llama/models/x/x-lora.gguf or empty", "template": "<chat template text, or empty for the model's own>"}` |
@@ -116,6 +122,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/schedule-save` | admin | `{"item": {"id": "<omit for new>", "action": "mode", "body": {"mode": "video"}, "time": "01:00", "days": [0, 1, 2, 3, 4, 5, 6], "enabled": true, "when_idle": true}}` |
 | `/api/schedule-delete` | admin | `{"id": "<id>"}` |
 | `/api/schedule-run` | admin | `{"id": "<id>"}` |
+| `/api/page-error` | viewer | `{"where": "<part of the page>", "error": "<message>", "stack": "<optional>"}` |
 | `/api/mute` | operator | `{"hours": 2, "key": "<alert key, or omit for all phone alerts; hours 0 unmutes>"}` |
 | `/api/restore` | admin | `{"backup": "<contents of a backup file>", "parts": ["settings.json", "schedule.json"]}` |
 | `/api/chat-stream` | operator | `{"model": "qwen4", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 2048, "temperature": 0.7, "thinking": false, "_": "server-sent events, as the OpenAI API streams"}` |
@@ -131,7 +138,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/tool-upload?name=<file name>` | operator | the file itself as the request body; answers with the upload id for a file field |
 | `/api/tool-cancel` | operator | `{"id": "<run id; a waiting run leaves the queue, with the steps that follow it>"}` |
 | `/api/tool-resume` | operator | `{"id": "<run id>", "_": "carry on a run that was cut off, failed or was stopped"}` |
-| `/api/tool-forget` | operator | `{"id": "<run id, or omit for every finished run>"}` |
+| `/api/tool-forget` | operator | `{"id": "<run id, or omit for every finished run>", "ids": ["<several run ids>"]}` |
 | `/api/tool-answer` | operator | `{"id": "<run id>", "ask": "<id of the question the run shows under 'ask'>", "choice": "<id of one of its choices>", "marks": {"<item id>": {"text": "optional: the item's text, changed"}}, "_": "answers the question a running tool asked (see docs/tools.md); marks are for a choice that says it needs them"}` |
 | `/api/live-preview` | operator | `{"on": true, "_": "show the picture forming for jobs queued from here; each step takes a little longer"}` |
 | `/api/tool-save` | admin | `{"tool": {"name": "my-tool", "label": "My tool", "command": ["<a program in an editor folder>"], "fields": []}}` |

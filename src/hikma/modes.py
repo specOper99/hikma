@@ -3,7 +3,7 @@
 import json
 import time
 
-from . import booking, comfy, events, llm, services, settings
+from . import booking, comfy, events, llm, services, settings, store
 from .config import ALL, DATA, LIVE_MODEL, SERVICES
 from .util import HikmaError, read
 
@@ -54,7 +54,7 @@ def mode(name, source="hikma", unload=False):
     else:
         raise HikmaError("mode must be chat, video, on or off")
     try:
-        LAST.write_text(json.dumps({"mode": name, "t": int(time.time())}))
+        store.write_json(LAST, {"mode": name, "t": int(time.time())})
     except OSError:
         pass  # only the highlighted button depends on it
     events.log_event(

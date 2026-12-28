@@ -1,6 +1,7 @@
 /* Hikma dashboard · pages/power.js: battery backup, and what happens after a sudden stop */
 import { html } from "../preact.js";
 import { Panel, Stat, Toggle, bar, useJSON } from "../components.js";
+import { Rows } from "../list.js";
 import { dur, I, loc } from "../lib.js";
 
 const UPS_WORD = { online: ["ok", "on mains power"], battery: ["warn", "on battery"], low: ["bad", "battery almost empty"] };
@@ -50,7 +51,7 @@ export function PowerPanel({ S, ui }) {
     u.runtime != null ? `about ${Math.max(1, Math.round(u.runtime / 60))} min on battery` : null, u.watts != null ? `${u.watts} W load` : null].filter(Boolean);
   return html`<${Panel} id="h-power" span=${12} title="Power cuts" icon="plug" acts=${u && html`<span class=${"tag " + cls}>${word}</span>`}>
     ${["operator", "admin"].includes(S.me?.role) && html`<${CutCalendar} />`}
-    <div class="rows">
+    <${Rows}>
       <div><div class="nm"><b>Battery backup (UPS)</b>${u ? html`<small class="wrap">${facts.join(" · ")}</small>`
         : html`<small class="wrap">None found. With a UPS connected through NUT or apcupsd, Hikma shows its battery, tells your phone when the power goes out, and shuts down before the battery is empty.</small>`}</div>
         ${u && u.charge != null && bar(u.charge, u.charge < 25 ? "bad" : u.charge < 50 ? "warn" : "")}</div>
@@ -61,5 +62,5 @@ export function PowerPanel({ S, ui }) {
         <${Toggle} checked=${r.restore} disabled=${locked} label="Load the same chat model again after a sudden stop" onChange=${(on) => set({ recovery: { restore: on } })} /></div>
       <div><div class="nm"><b>Start cut-off jobs again without asking</b><small class="wrap">Off: Hikma asks first. On: jobs that a power cut interrupted start again by themselves, once each.</small></div>
         <${Toggle} checked=${r.rerun} disabled=${locked} label="Start cut-off jobs again without asking" onChange=${(on) => set({ recovery: { rerun: on } })} /></div>
-    </div><//>`;
+    <//><//>`;
 }

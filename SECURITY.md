@@ -7,7 +7,18 @@ restart the machine. Please report security problems privately.
 
 Use GitHub's **Report a vulnerability** button on the repository's Security tab (private advisory). Please don't
 open a public issue for security problems. Include what an attacker needs (network position, account) and what
-they gain. We aim to reply within a week.
+they gain.
+
+| What you can expect | When |
+|---|---|
+| A first answer from a person | within 7 days |
+| Whether we can reproduce it, and how serious we think it is | within 14 days |
+| A fixed release, or a date for one | within 30 days for something serious, otherwise with the next release |
+| The advisory made public, with your name if you like | with the fix, and at the latest 90 days after your report |
+
+If we need longer than 90 days we ask you first; if we don't answer, publish. There is no bounty: this is a hobby
+project. Testing on your own installation is welcome, and `hikma demo` runs the dashboard on made-up data. Please
+don't test on machines that are not yours.
 
 ## Threat model
 
@@ -27,6 +38,7 @@ How Hikma keeps the untrusted out:
 | Someone with access does more than they should | Every request has a role, checked on the server; secrets are left out of what viewers receive; the activity log records who did what |
 | A leaked API token | Tokens have a role and can be revoked at once; only SHA-256 hashes are stored; a wrong token is refused outright |
 | Webhooks used to reach internal systems or leak data | Admin only; link-local addresses, credentials in the address, plain http to the internet, and redirects are refused; addresses are stored privately and shown masked |
+| A fault that one person's page could show another | Every answer carries `nosniff`, no framing, no referrer and a content policy; what is not a page may run nothing |
 | DNS rebinding from a malicious website | The Host header must be 127.0.0.1, localhost or the machine's Tailscale name |
 | Cross-site request forgery | Actions are POST only, need the `X-Hikma` header (which forces a CORS preflight) and same-origin `Origin`/`Sec-Fetch-Site` |
 | Script injection in the page | Strict Content Security Policy (`script-src 'self'`); text is never inserted as HTML |
@@ -35,8 +47,16 @@ How Hikma keeps the untrusted out:
 | Malicious downloads | Files are checked against the publisher's SHA-256 before installation; downloads go to a staging folder owned by the user |
 | A request hidden inside another request's body (request smuggling) | Each connection carries one request and is then closed, so an unread body is never parsed as a request of its own |
 
-Out of scope: an attacker who already runs code as the owner's user, or has the owner's Tailscale account.
+Which role each route asks for is listed in [docs/api.md](docs/api.md). `tests/test_permissions.py` asks every route as
+nobody, viewer, operator and admin, from other websites and under other host names, so a new route cannot be left out.
+
+Out of scope:
+
+- an attacker who already runs code as the owner's user, or has the owner's Tailscale account or an admin token
+- port 1234 (the chat server) and 8188 (ComfyUI) on the machine itself: they are other projects and have no login of their own
+- a denial of service by someone with a role, and settings that this page or the guides advise against
+- reports from a scanner alone, with no way to use what it found
 
 ## Supported versions
 
-Only the latest release gets security fixes while Hikma is below 1.0.
+Only the latest release gets security fixes while Hikma is below 1.0: update to it first, then see whether the problem is still there.

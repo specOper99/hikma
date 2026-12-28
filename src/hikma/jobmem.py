@@ -5,12 +5,11 @@ fail: it freezes the computer or gets a program killed. While a ComfyUI job runs
 most memory ComfyUI held. That peak is kept per workflow (the same nodes, models and output name), and
 `fit` compares it with what is free now before another job of that workflow is queued."""
 
-import json
 import threading
 import time
 from pathlib import Path
 
-from . import system
+from . import store, system
 from .config import DATA
 from .util import read
 
@@ -65,18 +64,12 @@ def rss(status_text: str) -> int:
 
 def _data() -> dict:
     if _mem["data"] is None:
-        try:
-            _mem["data"] = json.loads(FILE.read_text())
-        except (OSError, ValueError):
-            _mem["data"] = {}
+        _mem["data"] = store.read_json(FILE, {})
     return _mem["data"]
 
 
 def _save() -> None:
-    FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = FILE.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(_data(), separators=(",", ":")))
-    tmp.replace(FILE)
+    store.write_json(FILE, _data(), indent=None)
 
 
 def tick(job_id: str | None, pid: int | None, measure=footprint) -> None:

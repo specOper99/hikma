@@ -2,7 +2,6 @@
 
 import collections
 import json
-import os
 import sys
 import threading
 import time
@@ -22,6 +21,7 @@ from . import (
     recovery,
     services,
     settings,
+    store,
     studio,
     system,
     tailscale,
@@ -152,17 +152,11 @@ RECENT = DATA / "recent-actions.json"  # shared by the CLI and the dashboard, to
 
 
 def note_action(key):
-    try:
-        d = json.loads(read(RECENT, "{}") or "{}")
-    except Exception:
-        d = {}
+    d = store.read_json(RECENT, {}, backup=False)
     now = time.time()
     d = {k: v for k, v in d.items() if now - v < 300}
     d[key] = now
-    DATA.mkdir(parents=True, exist_ok=True)
-    tmp = RECENT.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d))
-    tmp.replace(RECENT)
+    store.write_json(RECENT, d, backup=False)
 
 
 def recently_acted(key, window=45):
@@ -235,16 +229,14 @@ HISTORY_FILE = DATA / "history.json"
 def load_history():
     try:
         cutoff = time.time() - 21600
-        HISTORY.extend(r for r in json.loads(HISTORY_FILE.read_text()) if r[0] > cutoff)
+        HISTORY.extend(r for r in store.read_json(HISTORY_FILE, []) if r[0] > cutoff)
     except Exception:
         pass
 
 
 def save_history():
     try:
-        tmp = HISTORY_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(list(HISTORY)))
-        tmp.replace(HISTORY_FILE)
+        store.write_json(HISTORY_FILE, list(HISTORY), indent=None)
     except Exception:
         pass
 

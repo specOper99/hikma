@@ -1,8 +1,9 @@
 /* Hikma dashboard · pages/health.js */
 import { html, useState } from "../preact.js";
 import { Panel, Seg, Stat, useJSON } from "../components.js";
-import { clock, dur, EV, I, loc } from "../lib.js";
-import { WebhooksPanel } from "./setup.js";
+import { DataList, Name, Rows } from "../list.js";
+import { clock, dur, EV, I, loc, now, tstamp } from "../lib.js";
+import { CheckList, WebhooksPanel } from "./setup.js";
 
 /* ---------------- health and activity pages ---------------- */
 export const UPC = { 1: "s-up", 0: "s-down", 2: "s-off" };
@@ -22,18 +23,17 @@ export function MutePanel({ ui }) {
     <div class="padded"><div class="days">
       ${[[1, "1 hour"], [4, "4 hours"], [12, "12 hours"], [24, "1 day"]].map(([h, t]) => html`<button class="btn sm" key=${h} disabled=${ui.busy.has("mute")} onClick=${() => set(h)}>Mute ${t}</button>`)}
       ${M?.until && html`<button class="btn sm primary" onClick=${() => set(0)}>Unmute</button>`}</div>
-      ${M && Object.keys(M.keys).length > 0 && html`<div class="rows flush">${Object.entries(M.keys).map(([k, t]) => html`<div key=${k}><div class="nm"><b class="mono">${k}</b><small>muted until ${clock(t)}</small></div>
-        <button class="btn sm ghost" onClick=${() => ui.act("mute", "mute", { key: k, hours: 0 }).then(reload)}>Unmute</button></div>`)}</div>`}
+      ${M && Object.keys(M.keys).length > 0 && html`<${Rows} cls="flush">${Object.entries(M.keys).map(([k, t]) => html`<div key=${k}><div class="nm"><b class="mono">${k}</b><small>muted until ${clock(t)}</small></div>
+        <button class="btn sm ghost" onClick=${() => ui.act("mute", "mute", { key: k, hours: 0 }).then(reload)}>Unmute</button></div>`)}<//>`}
     </div><//>`;
 }
 
 export function HealthPage({ S, ui }) {
   const [rng, setRng] = useState("24h");
   const [U] = useJSON("uptime?range=" + rng, [rng], 60000);
-  const [C, rerun] = useJSON("checks", [], 0);
+  const [C, rerun, cerr] = useJSON("checks", [], 0);
   const [running, setRunning] = useState(false);
   const again = async () => { setRunning(true); await rerun(); setRunning(false); };
-  const groups = C ? [...new Set(C.items.map(x => x.group))] : [];
   return html`<div class="grid page">
     <div class="pagehead"><h1>Health</h1><p class="muted">Is everything working, and has it been? Checks run when you open this page.</p></div>
     ${C && html`<div class="stats" data-span="12">
@@ -43,11 +43,8 @@ export function HealthPage({ S, ui }) {
       <${Stat} k="Overall" v=${C.summary.bad ? "Attention" : C.summary.warn ? "Mostly fine" : "All good"} sub=${"checked " + C.items.length + " things"} />
     </div>`}
     <${Panel} id="hl-checks" span=${12} title="Checks" icon="circle-check" acts=${html`<button class="btn sm" disabled=${running} onClick=${again}><${I} n="refresh-cw" />${running ? "Checking…" : "Run again"}</button>`}>
-      ${!C ? html`<div class="quiet mx">Running checks…</div>` : html`<div class="checkgrid">${groups.map(g => html`<div class="cg" key=${g}><div class="side-sub">${g}</div>
-        ${C.items.filter(x => x.group === g).map(x => html`<div class=${"chk-row " + (x.ok === true ? "ok" : x.ok === false ? "bad" : "warn")} key=${x.name}>
-          <svg class="i" width="16" height="16" aria-label=${x.ok === true ? "passed" : x.ok === false ? "problem" : "warning"}><use href=${"/static/icons.svg?v=10#" + (x.ok === true ? "circle-check" : x.ok === false ? "circle-x" : "triangle-alert")} /></svg>
-          <div><b>${x.name}</b><small>${x.detail}</small>${x.ok !== true && x.fix && html`<small class="fix">${x.fix}</small>`}</div></div>`)}
-          ${g === "Strix Halo tuning" && html`<a class="doclink" href="/docs/strix-halo.md" target="_blank" rel="noopener noreferrer">Why these settings, with sources</a>`}</div>`)}</div>`}
+      <${CheckList} id="checks" label="Checks" items=${C && C.items} error=${cerr} retry=${again} words=${{ ok: "passed", warn: "warning", bad: "problem" }} />
+      ${C?.items.some(x => x.group === "Strix Halo tuning") && html`<p class="pnote"><a class="doclink" href="/docs/strix-halo.md" target="_blank" rel="noopener noreferrer">Why the Strix Halo settings, with sources</a></p>`}
     <//>
     <${Panel} id="hl-up" span=${12} title="Uptime" icon="activity" acts=${html`<${Seg} label="Range" value=${rng} onChange=${setRng} options=${[["24h", "24 hours"], ["7d", "7 days"]]} />`}>
       <div class="legend pad"><span><i class="s-up"></i>running</span><span><i class="s-down"></i>failed or not answering</span><span><i class="s-off"></i>turned off</span><span><i class="s-none"></i>no data (computer off)</span></div>
@@ -55,9 +52,12 @@ export function HealthPage({ S, ui }) {
         <div class="nm"><b>${s.label}</b><small>${s.availability == null ? (s.minutes.off ? "turned off the whole time" : "no data yet") : `${s.availability}% while on`}${s.incidents.length ? ` · ${s.incidents.length} outage${s.incidents.length > 1 ? "s" : ""}` : ""}</small></div>
         <${Strip} s=${s} start=${U.start} per=${U.bucket_minutes} /></div>`)}
         <div class="ur axis"><div></div><div class="ax"><span>${rng === "24h" ? "24 h ago" : "7 days ago"}</span><span>now</span></div></div></div>
-        ${U.services.some(s => s.incidents.length) && html`<div class="side-sub pad">Outages</div><div class="rows">${U.services.flatMap(s => s.incidents.map(i => ({ ...i, label: s.label })))
-          .sort((a, b) => b.start - a.start).slice(0, 12).map(i => html`<div key=${i.label + i.start}><span class="led bad"></span>
-          <div class="nm"><b>${i.label}</b><small>${new Date(i.start * 1000).toLocaleString(loc(), { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${dur(i.end - i.start)}</small></div></div>`)}</div>`}
+        ${U.services.some(s => s.incidents.length) && html`<div class="side-sub pad">Outages</div>
+          <${DataList} id="outages" label="Outages" items=${U.services.flatMap(s => s.incidents.map(i => ({ ...i, label: s.label })))} sort="-start" size=${25} rowKey=${i => i.label + i.start} rowName=${i => i.label} cols=${[
+            { id: "name", label: "Service", main: true, get: i => i.label, cell: i => html`<${Name} pre=${html`<span class="led bad"></span>`} b=${i.label} />` },
+            { id: "start", label: "Began", num: true, get: i => i.start, cell: i => tstamp(i.start) },
+            { id: "length", label: "Lasted", num: true, get: i => i.end - i.start, cell: i => dur(i.end - i.start) }]}
+          filters=${[{ id: "service", label: "Service", get: i => i.label }]} />`}
         ${U.first > U.start && html`<p class="pnote">Recording began ${new Date(U.first * 1000).toLocaleString(loc(), { dateStyle: "medium", timeStyle: "short" })}, so earlier times show no data.</p>`}`}
     <//>
     <div class="duo"><div class="col"><${MutePanel} ui=${ui} /><${WebhooksPanel} S=${S} ui=${ui} /></div><div class="col"><${BackupPanel} S=${S} ui=${ui} /></div></div>
@@ -89,50 +89,36 @@ function BackupBox({ ui }) {
       ${file && html`<div class="restore"><b>${file.name}</b>
         <div class="days">${Object.keys(PART_TEXT).filter(p => file.b.files?.[p]).map(p => html`<label class="chk" key=${p}><input type="checkbox" checked=${parts.includes(p)} onChange=${() => tog(p)} />${PART_TEXT[p]}</label>`)}</div>
         <div class="jc-acts"><button class="btn sm ghost" onClick=${() => setFile(null)}>Cancel</button><button class="btn sm primary" disabled=${!parts.length} onClick=${restore}>Restore</button></div></div>`}
-      ${saved?.length > 0 && html`<div class="side-sub">Saved on the server</div><div class="rows flush">${saved.slice(0, 5).map(b => html`<div key=${b.name}><div class="nm"><b>${new Date(b.t * 1000).toLocaleString(loc(), { dateStyle: "medium", timeStyle: "short" })}</b></div>
-        <a class="btn sm ghost" href=${"/api/backup?name=" + encodeURIComponent(b.name)} download><${I} n="download" />Download</a></div>`)}</div>`}
+      ${saved?.length > 0 && html`<div class="side-sub">Saved on the server</div>
+        <${DataList} id="backups" label="Backups" cls="flush" items=${saved} sort="-time" size=${25} rowKey=${b => b.name} rowName=${b => b.name} cols=${[
+          { id: "time", label: "Saved", main: true, get: b => b.t, cell: b => html`<b>${new Date(b.t * 1000).toLocaleString(loc(), { dateStyle: "medium", timeStyle: "short" })}</b>` }]}
+          acts=${b => [{ label: "Download", icon: "download", href: "/api/backup?name=" + encodeURIComponent(b.name), download: b.name }]} />`}
       <small class="muted">To do this every week, add "Back up Hikma's settings" on the <a href="#schedule">Schedule</a> page.</small>
     </div><//>`;
 }
 
 export const KINDS = { action: "Actions", mode: "Mode changes", job: "Jobs started", job_done: "Jobs finished", job_failed: "Jobs failed", alert: "Alerts", error: "Errors", service: "Services", model: "Models", newer: "Newer models", ask: "Questions from tools" };
+const SPANS = [["day", "Last day", 1], ["week", "Last week", 7], ["month", "Last month", 30]];
+const srcOf = (e) => e.source === "detected" ? "noticed by the dashboard" : e.source.startsWith("schedule") ? "schedule" : e.source.startsWith("dashboard") ? e.source.replace(/^dashboard \((.*)\)$/, "$1") : e.source;
+function saveCsv(list) {
+  const esc = (v) => `"${String(v).replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;  // a spreadsheet must not read a text as a formula
+  const lines = [["time", "kind", "source", "text"], ...list.map(e => [new Date(e.t * 1000).toISOString(), e.kind, e.source, e.text])];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.map(r => r.map(esc).join(",")).join("\n")], { type: "text/csv" }));
+  a.download = `hikma-activity-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 export function ActivityPage() {
-  const [E] = useJSON("events?n=3000", [], 15000);
-  const [kind, setKind] = useState("all"), [src, setSrc] = useState("all"), [q, setQ] = useState(""), [lim, setLim] = useState(200);
-  if (!E) return html`<div class="pagemsg">Loading…</div>`;
-  const srcOf = (e) => e.source === "detected" ? "noticed by the dashboard" : e.source.startsWith("schedule") ? "schedule" : e.source.startsWith("dashboard") ? e.source.replace(/^dashboard \((.*)\)$/, "$1") : e.source;
-  const sources = [...new Set(E.map(srcOf))].sort();
-  const kinds = [...new Set(E.map(e => e.kind))];
-  const list = E.filter(e => (kind === "all" || e.kind === kind) && (src === "all" || srcOf(e) === src) && (!q || e.text.toLowerCase().includes(q.toLowerCase())));
-  const csv = () => {
-    const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
-    const rows = [["time", "kind", "source", "text"], ...list.map(e => [new Date(e.t * 1000).toISOString(), e.kind, e.source, e.text])];
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(esc).join(",")).join("\n")], { type: "text/csv" }));
-    a.download = `ai-server-activity-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
-  let day = null;
+  const [E, reload, err] = useJSON("events?n=3000", [], 15000);
   return html`<div class="grid page">
-    <div class="pagehead"><h1>Activity</h1><p class="muted">Who changed what, and what happened on its own. ${E.length.toLocaleString(loc())} entries so far; the newest 3,000 are kept.</p></div>
-    <section class="panel" data-span="12">
-      <div class="filters">
-        <label class="field"><span>Kind</span><select class="sel" value=${kind} onChange=${e => setKind(e.currentTarget.value)}><option value="all">Everything</option>
-          ${kinds.map(k => html`<option value=${k}>${KINDS[k] || k} (${E.filter(e => e.kind === k).length})</option>`)}</select></label>
-        <label class="field"><span>By</span><select class="sel" value=${src} onChange=${e => setSrc(e.currentTarget.value)}><option value="all">Anyone</option>
-          ${sources.map(s => html`<option value=${s}>${s}</option>`)}</select></label>
-        <label class="field grow"><span>Containing</span><div class="inp-i"><${I} n="search" /><input class="inp" value=${q} onInput=${e => setQ(e.currentTarget.value)} placeholder="model name, service, error…" /></div></label>
-        <button class="btn end-f" onClick=${csv} disabled=${!list.length}><${I} n="download" />Export CSV</button>
-      </div>
-      <div class="feed big">${list.slice(0, lim).map(e => {
-        const d = new Date(e.t * 1000).toLocaleDateString(loc(), { weekday: "long", month: "short", day: "numeric" });
-        const head = d !== day ? (day = d, html`<div class="dayhead">${d}</div>`) : null;
-        const [cls, icon] = EV[e.kind] || ["", "info"];
-        return html`${head}<div class="ev" key=${e.t + e.text}><time title=${new Date(e.t * 1000).toLocaleString(loc())}>${clock(e.t)}</time>
-          <svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=10#" + icon} /></svg>
-          <div>${e.text}<small>${srcOf(e)} · ${KINDS[e.kind] || e.kind}</small></div></div>`;
-      })}
-      ${!list.length && html`<div class="quiet mx">Nothing matches.</div>`}</div>
-      ${list.length > lim && html`<div class="padded"><button class="btn" onClick=${() => setLim(lim + 300)}>Show more (${list.length - lim} left)</button></div>`}
+    <div class="pagehead"><h1>Activity</h1><p class="muted">Who changed what, and what happened on its own.${E ? ` ${E.length.toLocaleString(loc())} entries so far; the newest 3,000 are kept.` : ""}</p></div>
+    <section class="panel padtop" data-span="12">
+      <${DataList} id="events" label="Activity" always items=${E && E.map((e, i) => ({ ...e, i }))} error=${err} retry=${reload} sort="-time" size=${100} rowKey=${e => e.t + e.text + e.i} rowName=${e => e.text} cols=${[
+          { id: "time", label: "Time", get: e => e.t, cell: e => html`<time class="num sm" title=${new Date(e.t * 1000).toLocaleString(loc())}>${new Date(e.t * 1000).toLocaleString(loc(), { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>` },
+          { id: "what", label: "What happened", main: true, get: e => e.text, cell: e => { const [cls, icon] = EV[e.kind] || ["", "info"]; return html`<span class="lcell"><${I} n=${icon} c=${cls} /><span>${e.text}</span></span>`; } },
+          { id: "kind", label: "Kind", get: e => KINDS[e.kind] || e.kind, cell: e => html`<span class="sm">${KINDS[e.kind] || e.kind}</span>` },
+          { id: "who", label: "By", get: srcOf, cell: e => html`<span class="sm muted">${srcOf(e)}</span>` }]}
+        filters=${[{ id: "kind", label: "Kind", get: e => e.kind, name: k => KINDS[k] || k }, { id: "who", label: "By", get: srcOf }, { id: "when", label: "When", few: 0, options: SPANS.map(s => s.slice(0, 2)), get: e => SPANS.filter(s => now() - e.t < s[2] * 86400).map(s => s[0]) }]}
+        tools=${shown => html`<button type="button" class="btn sm" onClick=${() => saveCsv(shown)} disabled=${!shown.length}><${I} n="download" />Export CSV</button>`} />
     </section>
   </div>`;
 }

@@ -12,15 +12,12 @@ folder; the activity log gets the models' names and the count, never the text.""
 
 from __future__ import annotations
 
-import json
-import os
 import random
 import threading
 import time
 import uuid
-from pathlib import Path
 
-from . import admin, booking, comfy, events, llm
+from . import admin, booking, comfy, events, llm, store
 from .config import DATA, LLAMA
 from .util import HikmaError, http
 
@@ -43,11 +40,8 @@ _lock = threading.Lock()
 
 
 def _load() -> dict:
-    try:
-        d = json.loads(FILE.read_text())
-        d = d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        d = {}
+    d = store.read_json(FILE, {})
+    d = d if isinstance(d, dict) else {}
     return {
         "prompts": [p for p in d.get("prompts") or [] if isinstance(p, str)],
         "runs": [r for r in d.get("runs") or [] if isinstance(r, dict)],
@@ -55,10 +49,7 @@ def _load() -> dict:
 
 
 def _save(d: dict) -> None:
-    FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(f"{FILE}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
-    tmp.replace(FILE)
+    store.write_json(FILE, d)
 
 
 def _change(run_id: str, fn) -> dict:

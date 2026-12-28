@@ -24,6 +24,12 @@ models_dir = "{_tmp / "models"}"
 (_tmp / "llama.ini").write_text("[*]\nflash-attn = on\nn-gpu-layers = all\n\n[small]\nmodel = /models/Small-Model-7B-Q4_K_M.gguf\n")
 os.environ["HIKMA_CONFIG"] = str(_tmp / "config.toml")
 
+if os.environ.get("HIKMA_COVERAGE"):  # before any test imports hikma
+    sys.path.insert(0, str(ROOT / "tests"))
+    import coverage_probe
+
+    coverage_probe.start(os.environ["HIKMA_COVERAGE"])
+
 
 @pytest.fixture
 def tmp_data(monkeypatch, tmp_path):

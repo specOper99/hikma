@@ -10,6 +10,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from . import store
 from .config import DASH_PORT, HERE, HOME
 from .util import HikmaError, run
 
@@ -67,7 +68,7 @@ def install(start: bool = True) -> list[str]:
     if not shutil.which("systemctl"):
         raise HikmaError("systemd was not found, so the service was not set up. Start the dashboard by hand with: hikma serve")
     UNIT.parent.mkdir(parents=True, exist_ok=True)
-    UNIT.write_text(unit_text(serve_command(top=top)))
+    store.write_text(UNIT, unit_text(serve_command(top=top)))
     run(["systemctl", "--user", "daemon-reload"])
     if start:
         rc, out = run(["systemctl", "--user", "enable", "--now", "hikma.service"])

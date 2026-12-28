@@ -1,16 +1,21 @@
 /* Hikma dashboard · pages/ops.js */
-import { html, useState, useEffect, useRef } from "../preact.js";
+import { html, useState, useEffect } from "../preact.js";
 import { NumberInput, Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
-import { ago, api, cap, GB, GiB, I, loc, MB, mname, now, rate, tstamp, uptime } from "../lib.js";
+import { api, cap, GB, GiB, I, loc, MB, mname, now, rate, tstamp, uptime } from "../lib.js";
+import { DataList, Name, Rows, When } from "../list.js";
+import { readAddress } from "../listcore.js";
 import { CrashPanel } from "./crashes.js";
 import { PowerPanel } from "./power.js";
 
 /* ---------------- ops pages: processes, hardware, logs, schedule ---------------- */
+/* "612MiB" as Docker writes it, as a number to sort by */
+const UNIT = { B: 1, KIB: 1024, MIB: 2 ** 20, GIB: 2 ** 30, KB: 1e3, MB: 1e6, GB: 1e9 };
+const bytesOf = (s) => { const m = /^([\d.]+)\s*([A-Za-z]+)/.exec(s || ""); return m ? +m[1] * (UNIT[m[2].toUpperCase()] || 1) : null; };
 export function ProcessesPage({ S, ui }) {
-  const [tab, setTab] = useState("proc"), [sort, setSort] = useState("cpu"), [q, setQ] = useState(""), [mine, setMine] = useState(false), [modal, setModal] = useState(null);
+  const [tab, setTab] = useState(() => ["ctr", "ports"].find(t => readAddress(location.hash, t)) || "proc"), [modal, setModal] = useState(null);
   const [P, reloadP, perr] = useJSON("processes", [], tab === "proc" ? 3000 : 0);
-  const [C, reloadC] = useJSON("containers", [], tab === "ctr" ? 6000 : 0);
-  const [N] = useJSON("ports", [], 0);
+  const [C, reloadC, cerr] = useJSON("containers", [], tab === "ctr" ? 6000 : 0);
+  const [N, reloadN, nerr] = useJSON("ports", [], 0);
   const stop = async (p, sig) => {
     await ui.act("pid:" + p.pid, "proc-signal", { pid: p.pid, name: p.name, signal: sig }, {
       title: `${sig === "kill" ? "Force-stop" : "Stop"} ${p.label || p.name}?`,
@@ -23,7 +28,46 @@ export function ProcessesPage({ S, ui }) {
       { title: `${cap(action)} container ${c.name}?`, text: c.name === "open-webui" ? "People using Open WebUI lose their connection until it's back." : `${c.image}`, yes: cap(action), danger: action === "stop" });
     reloadC();
   };
-  const list = P ? (sort === "cpu" ? P.items : P.by_mem).filter(p => (!mine || p.own) && (!q || (p.name + " " + p.cmd + " " + (p.label || "")).toLowerCase().includes(q.toLowerCase()))) : [];
+  const busy = (p) => ui.busy.has("pid:" + p.pid), cbusy = (c) => ui.busy.has("ctr:" + c.name);
+  const procs = {
+    cols: [
+      { id: "name", label: "Program", main: true, get: p => p.label || p.name, text: p => `${p.label || ""} ${p.name} ${p.cmd}`,
+        cell: p => html`<${Name} b=${p.label || p.name} small=${html`<span class="mono" translate="no">${p.cmd}</span>`} title=${p.cmd}>${p.label && html` <small class="mono" translate="no">${p.name}</small>`}<//>` },
+      { id: "user", label: "Owner", get: p => p.user, cell: p => html`<span class="mono sm muted" translate="no">${p.user}</span>` },
+      { id: "cpu", label: "CPU", num: true, get: p => p.cpu, cell: p => html`${bar(Math.min(100, p.cpu / 4))}${p.cpu.toFixed(1)}%` },
+      { id: "mem", label: "Memory", num: true, get: p => p.rss, cell: p => MB(p.rss) },
+      { id: "gpu", label: "GPU memory", num: true, get: p => p.gpu, cell: p => p.gpu ? MB(p.gpu) : html`<span class="faint">–</span>` },
+      { id: "started", label: "Started", num: true, hide: true, get: p => p.start, cell: p => html`<${When} t=${p.start} />` },
+      { id: "pid", label: "PID", num: true, get: p => p.pid, cell: p => html`<span class="muted">${p.pid}</span>` }],
+    filters: [{ id: "whose", label: "Whose", get: p => p.own ? "mine" : "system", options: [["mine", "Mine"], ["system", "System"]] }],
+    acts: (p) => p.own && !p.protected ? [
+      { label: "Stop", title: "Stop (ask it to close)", icon: "square", disabled: busy(p), run: () => stop(p, "term") },
+      { label: "Force stop", icon: "octagon-x", danger: true, disabled: busy(p), run: () => stop(p, "kill") }]
+      : [{ note: p.own ? "protected" : "system", title: p.own ? "Needed by the desktop, Docker or the network" : "Runs as " + p.user + "; manage it through its service" }],
+  };
+  const ctrs = {
+    cols: [
+      { id: "name", label: "Container", main: true, get: c => c.name, text: c => `${c.name} ${c.image} ${c.ports}`,
+        cell: c => html`<${Name} b=${html`<span translate="no">${c.name}</span>`} small=${html`<span class="mono" translate="no">${c.image}${c.ports ? " · " + c.ports : ""}</span>`}>${c.managed && html` <span class="tag">service</span>`}<//>` },
+      { id: "state", label: "Status", get: c => c.state, text: c => `${c.state} ${c.status}`,
+        cell: c => html`<span><span class="tag ${c.state === "running" ? (/unhealthy/.test(c.status) ? "warn" : "ok") : ""}">${c.state}</span> <small class="muted sm">${c.status}</small></span>` },
+      { id: "port", label: "Port", num: true, hide: true, get: c => +(/:(\d+)->/.exec(c.ports || "") || [])[1] || null },
+      { id: "cpu", label: "CPU", num: true, get: c => c.cpu ? parseFloat(c.cpu) : null, cell: c => c.cpu || "–" },
+      { id: "mem", label: "Memory", num: true, get: c => bytesOf(c.mem), cell: c => c.mem || "–" }],
+    filters: [{ id: "state", label: "Status", get: c => c.state }],
+    acts: (c) => [
+      { label: "Logs", icon: "file-text", run: () => setModal({ title: "Logs · " + c.name, load: () => api("container-logs?name=" + encodeURIComponent(c.name) + "&n=300").then(d => d.text) }) },
+      ...(c.state === "running" ? [{ label: "Restart", icon: "rotate-cw", disabled: cbusy(c), run: () => ctr(c, "restart") }, { label: "Stop", icon: "square", danger: true, disabled: cbusy(c), run: () => ctr(c, "stop") }]
+        : [{ label: "Start", icon: "play", disabled: cbusy(c), run: () => ctr(c, "start") }])],
+  };
+  const portsOf = {
+    cols: [
+      { id: "name", label: "What", main: true, get: x => x.name, cell: x => x.name ? html`<b>${x.name}</b>` : html`<span class="muted">unknown</span>` },
+      { id: "port", label: "Port", num: true, get: x => x.port, cell: x => html`${x.port}<small class="muted"> ${x.proto}</small>`, text: x => `${x.port} ${x.proto}` },
+      { id: "scope", label: "Reachable from", get: x => x.scope, cell: x => html`<span class="tag ${x.scope === "every network" ? "warn" : x.scope === "your tailnet" ? "acc" : ""}">${x.scope}</span>` },
+      { id: "program", label: "Program", get: x => x.process || "system", cell: x => html`<span class="mono sm muted" translate="no">${x.process || "system"}</span>` }],
+    filters: [{ id: "scope", label: "Reachable from", get: x => x.scope }],
+  };
   return html`<div class="grid page">
     <div class="pagehead"><h1>Processes</h1><p class="muted">Programs, containers and network ports on this server.</p></div>
     ${P && html`<div class="stats" data-span="12">
@@ -34,50 +78,18 @@ export function ProcessesPage({ S, ui }) {
     </div>`}
     <section class="panel" data-span="12">
       <div class="ph"><${Seg} label="View" value=${tab} onChange=${setTab} options=${[["proc", "Processes"], ["ctr", "Containers"], ["ports", "Network ports"]]} />
-        <div class="acts">${tab === "proc" && html`
-          <div class="inp-i sm-s"><${I} n="search" /><input class="inp" placeholder="Filter" value=${q} onInput=${e => setQ(e.currentTarget.value)} aria-label="Filter processes" /></div>
-          <${Seg} label="Sort" value=${sort} onChange=${setSort} options=${[["cpu", "CPU"], ["mem", "Memory"]]} />
-          <label class="chk"><input type="checkbox" checked=${mine} onChange=${() => setMine(!mine)} />Mine only</label>`}</div></div>
-      ${tab === "proc" && (!P ? html`<div class="quiet mx">${perr || "Loading…"}</div>` : html`<div class="table proc">
-        <div class="tr th"><span>Program</span><span>User</span><span>CPU</span><span>Memory</span><span>PID</span><span></span></div>
-        ${list.slice(0, 60).map(p => html`<div class="tr" key=${p.pid}>
-          <span class="nm"><b>${p.label ? html`${p.label} <small class="mono">${p.name}</small>` : p.name}</b><small class="mono" translate="no" title=${p.cmd}>${p.cmd}</small></span>
-          <span class="mono sm muted">${p.user}</span>
-          <span class="num">${bar(Math.min(100, p.cpu / 4))}${p.cpu.toFixed(1)}%</span>
-          <span class="num">${MB(p.rss)}</span>
-          <span class="num muted">${p.pid}</span>
-          <span class="end">${p.own && !p.protected ? html`
-            <button class="btn sm icon ghost" title="Stop (ask it to close)" aria-label=${"Stop " + p.name} disabled=${ui.busy.has("pid:" + p.pid)} onClick=${() => stop(p, "term")}><${I} n="square" /></button>
-            <button class="btn sm icon ghost danger" title="Force stop" aria-label=${"Force stop " + p.name} disabled=${ui.busy.has("pid:" + p.pid)} onClick=${() => stop(p, "kill")}><${I} n="octagon-x" /></button>`
-            : html`<span class="muted sm" title=${p.own ? "Needed by the desktop, Docker or the network" : "Runs as " + p.user + "; manage it through its service"}>${p.own ? "protected" : "system"}</span>`}</span>
-        </div>`)}
-        ${list.length === 0 && html`<div class="tr"><span class="muted">Nothing matches.</span></div>`}
-      </div>`)}
-      ${tab === "ctr" && (!C ? html`<div class="quiet mx">Loading…</div>` : C.error ? html`<p class="pnote bad-t">${C.error}</p>` : html`<div class="table ctr">
-        <div class="tr th"><span>Container</span><span>Status</span><span>CPU</span><span>Memory</span><span></span></div>
-        ${C.items.map(c => html`<div class="tr" key=${c.id}>
-          <span class="nm"><b>${c.name}${c.managed && html` <span class="tag">service</span>`}</b><small class="mono">${c.image}${c.ports ? " · " + c.ports : ""}</small></span>
-          <span><span class="tag ${c.state === "running" ? (/unhealthy/.test(c.status) ? "warn" : "ok") : ""}">${c.state}</span><small class="muted sm"> ${c.status}</small></span>
-          <span class="num">${c.cpu || "–"}</span><span class="num">${c.mem || "–"}</span>
-          <span class="end">
-            <button class="btn sm icon ghost" title="Logs" aria-label=${"Logs of " + c.name} onClick=${() => setModal({ title: "Logs · " + c.name, load: () => api("container-logs?name=" + encodeURIComponent(c.name) + "&n=300").then(d => d.text) })}><${I} n="file-text" /></button>
-            ${c.state === "running" ? html`
-              <button class="btn sm icon ghost" title="Restart" aria-label=${"Restart " + c.name} disabled=${ui.busy.has("ctr:" + c.name)} onClick=${() => ctr(c, "restart")}><${I} n="rotate-cw" /></button>
-              <button class="btn sm icon ghost danger" title="Stop" aria-label=${"Stop " + c.name} disabled=${ui.busy.has("ctr:" + c.name)} onClick=${() => ctr(c, "stop")}><${I} n="square" /></button>`
-            : html`<button class="btn sm icon ghost" title="Start" aria-label=${"Start " + c.name} disabled=${ui.busy.has("ctr:" + c.name)} onClick=${() => ctr(c, "start")}><${I} n="play" /></button>`}
-          </span></div>`)}</div>`)}
-      ${tab === "ports" && (!N ? html`<div class="quiet mx">Loading…</div>` : html`
-        <p class="pnote">Who can reach each port. "Your tailnet" means only your own Tailscale devices; "every network" includes the Wi-Fi or LAN you are on.</p>
-        <div class="table ports"><div class="tr th"><span>Port</span><span>What</span><span>Reachable from</span><span>Program</span></div>
-        ${N.map(x => html`<div class="tr" key=${x.proto + x.port + x.scope}>
-          <span class="num left mono">${x.port}<small class="muted"> ${x.proto}</small></span><span>${x.name || html`<span class="muted">unknown</span>`}</span>
-          <span><span class="tag ${x.scope === "every network" ? "warn" : x.scope === "your tailnet" ? "acc" : ""}">${x.scope}</span></span>
-          <span class="mono sm muted">${x.process || "system"}</span></div>`)}</div>`)}
+      </div>
+      ${tab === "proc" && html`<${DataList} id="proc" label="Processes" items=${P && P.items} error=${perr} retry=${reloadP} ...${procs} sort="-cpu" rowKey=${p => p.pid} rowName=${p => p.label || p.name} />`}
+      ${tab === "ctr" && html`<${DataList} id="ctr" label="Containers" items=${C && !C.error ? C.items : null} error=${C?.error || cerr} retry=${reloadC} ...${ctrs} sort="name" rowKey=${c => c.id} rowName=${c => c.name} empty="No containers on this server." />`}
+      ${tab === "ports" && html`<p class="pnote">Who can reach each port. "Your tailnet" means only your own Tailscale devices; "every network" includes the Wi-Fi or LAN you are on.</p>
+        <${DataList} id="ports" label="Network ports" items=${N} error=${nerr} retry=${reloadN} ...${portsOf} sort="name" rowKey=${x => x.proto + x.port + x.scope} rowName=${x => x.name || x.port} />`}
     </section>
     ${modal && html`<${TextModal} ...${modal} onClose=${() => setModal(null)} />`}
   </div>`;
 }
 
+const netName = (n) => n.name === "tailscale0" ? "Tailscale" : n.wifi ? "Wi-Fi" : "Ethernet";
+const ENDS = { now: ["ok", "running now"], sudden: ["bad", "stopped suddenly"], clean: ["", "shut down"] };
 export function HardwarePage({ S, ui }) {
   const [H] = useJSON("hardware", [], 4000);
   if (!H) return html`<div class="pagemsg">Loading…</div>`;
@@ -95,9 +107,10 @@ export function HardwarePage({ S, ui }) {
     <${PowerPanel} S=${S} ui=${ui} />
     <div class="duo"><div class="col">
       <${Panel} id="h-temp" span=${6} title="Temperatures" icon="thermometer">
-        <div class="rows">${temps.map(t => { const max = t.crit || 100; const pct = t.temp / max * 100;
-          return html`<div key=${t.chip + t.label}><div class="nm"><b>${t.chip}</b><small>${t.label || ""}${t.crit ? ` · limit ${Math.round(t.crit)}°C` : ""}</small></div>
-            ${bar(pct, pct > 85 ? "bad" : pct > 70 ? "warn" : "")}<b class="num w60">${t.temp.toFixed(0)}°C</b></div>`; })}</div><//>
+        <${DataList} id="temps" label="Temperatures" items=${temps} sort="name" rowKey=${t => t.chip + t.label} rowName=${t => t.chip} cols=${[
+          { id: "name", label: "Sensor", main: true, get: t => t.chip, text: t => `${t.chip} ${t.label || ""}`, cell: t => html`<${Name} b=${t.chip} small=${t.label} />` },
+          { id: "temp", label: "Temperature", num: true, get: t => t.temp, cell: t => { const pct = t.temp / (t.crit || 100) * 100; return html`${bar(pct, pct > 85 ? "bad" : pct > 70 ? "warn" : "")}<b>${t.temp.toFixed(0)}°C</b>`; } },
+          { id: "limit", label: "Limit", num: true, get: t => t.crit, cell: t => t.crit ? `${Math.round(t.crit)}°C` : "–" }]} /><//>
       <${Panel} id="h-cpu" span=${6} title="Processor & memory" icon="cpu">
         <div class="kv"><span>Processor</span><code>${H.cpu.model}</code></div>
         <div class="kv"><span>Load average</span><code>${H.cpu.load.map(x => x.toFixed(2)).join("  ")}</code></div>
@@ -106,23 +119,31 @@ export function HardwarePage({ S, ui }) {
         <div class="kv"><span>Swap</span><code>${H.mem.swap_total ? `${GiB(H.mem.swap_total - H.mem.swap_free)} of ${GiB(H.mem.swap_total)} GiB used` : "none"}</code></div><//>
     </div><div class="col">
       <${Panel} id="h-disk" span=${6} title="Disks" icon="hard-drive">
-        ${H.disks.map(d => html`<div class="disk" key=${d.name}><div class="disk-h"><b>${d.model || d.name}</b><span class="muted sm">${d.kind} · ${GB(d.size)}${d.firmware ? " · firmware " + d.firmware : ""}</span></div>
-          ${d.parts.filter(p => p.usage).map(p => { const used = p.usage.total - p.usage.free, pct = used / p.usage.total * 100;
-            return html`<div class="meter" key=${p.name}><div class="ml"><span class="mono">${p.mount}</span><span class="num">${GB(used)} of ${GB(p.usage.total)} · ${GB(p.usage.free)} free</span></div>
-              <div class="track"><i style=${{ width: pct + "%" }}></i></div></div>`; })}</div>`)}<//>
+        ${H.disks.map(d => html`<div class="disk-h pad" key=${d.name}><b translate="no">${d.model || d.name}</b><span class="muted sm">${d.kind} · ${GB(d.size)}${d.firmware ? " · firmware " + d.firmware : ""}</span></div>`)}
+        <${DataList} id="parts" label="Disks" sort="name" items=${H.disks.flatMap(d => d.parts.filter(p => p.usage).map(p => ({ ...p, disk: d.name, used: p.usage.total - p.usage.free })))} rowKey=${p => p.name} rowName=${p => p.mount} cols=${[
+          { id: "name", label: "Folder", main: true, get: p => p.mount, cell: p => html`<${Name} b=${p.mount} mono data small=${html`<span translate="no">${p.name} · ${p.fs}</span>`} />`, text: p => `${p.mount} ${p.name} ${p.fs}` },
+          { id: "used", label: "Used", num: true, get: p => p.used / p.usage.total, cell: p => { const pct = p.used / p.usage.total * 100; return html`${bar(pct, pct > 90 ? "bad" : pct > 80 ? "warn" : "")}${Math.round(pct)}%`; } },
+          { id: "free", label: "Free", num: true, get: p => p.usage.free, cell: p => GB(p.usage.free) },
+          { id: "size", label: "Size", num: true, get: p => p.usage.total, cell: p => GB(p.usage.total) }]} /><//>
       <${Panel} id="h-net" span=${6} title="Network" icon="network">
-        <div class="rows">${H.net.map(n => html`<div key=${n.name}><span class="led ${n.state === "up" || n.state === "unknown" && n.addrs.length ? "ok" : ""}"></span>
-          <div class="nm"><b>${n.name === "tailscale0" ? "Tailscale" : n.wifi ? "Wi-Fi" : "Ethernet"} <small class="mono">${n.name}</small></b>
-            <small class="mono">${n.addrs.join("  ") || (n.state === "down" ? "not connected" : "no address")}${n.speed ? ` · ${n.speed >= 1000 ? n.speed / 1000 + " Gb/s" : n.speed + " Mb/s"}` : ""}</small></div>
-          <div class="io2 mono sm"><span title="Download">↓ ${rate(n.rx_rate)}</span><span title="Upload">↑ ${rate(n.tx_rate)}</span></div></div>`)}</div><//>
+        <${DataList} id="net" label="Network" items=${H.net} sort="name" rowKey=${n => n.name} rowName=${netName} cols=${[
+          { id: "name", label: "Connection", main: true, get: netName, text: n => `${netName(n)} ${n.name} ${n.addrs.join(" ")}`,
+            cell: n => html`<${Name} pre=${html`<span class="led ${n.state === "up" || n.state === "unknown" && n.addrs.length ? "ok" : ""}"></span>`} b=${netName(n)} small=${n.addrs.length ? html`<span class="mono" translate="no">${n.addrs.join("  ")}</span>` : n.state === "down" ? "not connected" : "no address"}> <small class="mono" translate="no">${n.name}</small><//>` },
+          { id: "speed", label: "Speed", num: true, get: n => n.speed, cell: n => n.speed ? n.speed >= 1000 ? n.speed / 1000 + " Gb/s" : n.speed + " Mb/s" : "–" },
+          { id: "down", label: "Download", num: true, get: n => n.rx_rate, cell: n => rate(n.rx_rate) },
+          { id: "up", label: "Upload", num: true, get: n => n.tx_rate, cell: n => rate(n.tx_rate) }]} /><//>
       <${Panel} id="h-boot" span=${6} title="Recent starts" icon="power">
-        <div class="rows">${H.boots.map((b, i) => html`<div key=${b.first}><div class="nm"><b>${tstamp(b.first)}</b><small>${i === 0 ? "running now" : "ran " + uptime(b.last - b.first) + ", until " + tstamp(b.last)}</small></div>
-          ${i === 0 ? html`<span class="tag ok">current</span>` : b.clean === false ? html`<span class="tag bad" title="The log ends without a shutdown: a crash, freeze or power loss">stopped suddenly</span>` : b.clean ? html`<span class="tag">shut down</span>` : null}</div>`)}</div><//>
+        <${DataList} id="boots" label="Recent starts" items=${H.boots.map(b => ({ ...b, end: b.index === 0 ? "now" : b.clean === false ? "sudden" : b.clean ? "clean" : "" }))} sort="-start" rowKey=${b => b.first} rowName=${b => tstamp(b.first)} cols=${[
+          { id: "start", label: "Started", main: true, get: b => b.first, text: b => tstamp(b.first), cell: b => html`<b>${tstamp(b.first)}</b>` },
+          { id: "ran", label: "Ran for", num: true, get: b => b.last - b.first, cell: b => uptime(b.last - b.first) },
+          { id: "end", label: "How it ended", get: b => b.end, text: b => ENDS[b.end]?.[1], cell: b => ENDS[b.end] ? html`<span class="tag ${ENDS[b.end][0]}" title=${b.end === "sudden" ? "The log ends without a shutdown: a crash, freeze or power loss" : null}>${ENDS[b.end][1]}</span>` : "–" }]}
+          filters=${[{ id: "end", label: "How it ended", get: b => b.end, options: [["now", "running now"], ["sudden", "stopped suddenly"], ["clean", "shut down"]] }]} /><//>
     </div></div>
   </div>`;
 }
 
 export const LV = { 0: "bad", 1: "bad", 2: "bad", 3: "bad", 4: "warn", 5: "", 6: "", 7: "" };
+const LEVEL = (p) => p <= 3 ? "error" : p === 4 ? "warning" : "info";
 export function LogsPage() {
   const [f, setF] = useState({ unit: "all", level: "warnings", since: "1h", q: "" }), [q, setQ] = useState(""), [follow, setFollow] = useState(false);
   const path = "log-search?" + new URLSearchParams({ ...f, n: 400 }).toString();
@@ -130,8 +151,6 @@ export function LogsPage() {
   const names = { all: "Everything", chat: "Chat server", speech: "Speech-to-text", comfyui: "ComfyUI", dashboard: "This dashboard", tailscale: "Tailscale",
     docker: "Docker", "memory-guard": "Memory guard", updates: "Automatic updates", kernel: "Kernel", user: "All of your user services" };
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
-  const ref = useRef();
-  useEffect(() => { if (follow && ref.current) ref.current.scrollTop = 1e9; }, [L]);
   return html`<div class="grid page">
     <div class="pagehead"><h1>Logs</h1><p class="muted">Search what every service on the server has written.</p></div>
     <section class="panel" data-span="12">
@@ -144,12 +163,14 @@ export function LogsPage() {
         <label class="chk end-f"><input type="checkbox" checked=${follow} onChange=${() => setFollow(!follow)} />Follow</label>
         <button class="btn end-f" type="button" onClick=${reload}><${I} n="refresh-cw" />Refresh</button>
       </form>
-      ${err ? html`<p class="pnote bad-t">${err}</p>` : !L ? html`<div class="quiet mx">Loading…</div>` : html`
-        <div class="loglist" ref=${ref}>${L.items.length ? L.items.map((e, i) => html`<div class=${"ll " + LV[e.p]} key=${i}>
-          <time>${new Date(e.t * 1000).toLocaleString(loc(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>
-          <span class="src" translate="no" title=${e.src}>${e.src}</span><span class="msg" translate="no">${e.msg}</span></div>`)
-          : html`<div class="quiet">Nothing found. Try a longer time range or a lower level.</div>`}</div>
-        <p class="pnote">${`${L.items.length} ${L.items.length === 1 ? "entry" : "entries"}`}${L.truncated ? " (newest 400; narrow the search to see older ones)" : ""}</p>`}
+      <${DataList} id="lines" label="Logs" cls="logs" items=${L && L.items.map((e, i) => ({ ...e, i }))} error=${err} retry=${reload} find=${false} always sort="-time" size=${100} rowKey=${e => e.t + " " + e.i} rowName=${e => e.src}
+        rowCls=${e => LV[e.p]} empty="Nothing found. Try a longer time range or a lower level." cols=${[
+          { id: "time", label: "Time", get: e => e.t, cell: e => html`<time class="num sm">${new Date(e.t * 1000).toLocaleString(loc(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>` },
+          { id: "level", label: "Level", get: e => e.p, cell: e => html`<span class="tag ${LV[e.p]}">${LEVEL(e.p)}</span>` },
+          { id: "unit", label: "Source", get: e => e.src, cell: e => html`<span class="mono sm muted" translate="no">${e.src}</span>` },
+          { id: "msg", label: "Message", main: true, get: e => e.msg, sort: false, cell: e => html`<span class="msg mono" translate="no">${e.msg}</span>` }]}
+        filters=${[{ id: "level", label: "Level", get: e => LEVEL(e.p) }, { id: "unit", label: "Source", get: e => e.src }]} />
+      ${L?.truncated && html`<p class="pnote">These are the newest 400. Narrow the search to see older ones.</p>`}
     </section>
   </div>`;
 }
@@ -192,34 +213,41 @@ export function SchedulePage({ S, ui }) {
     <div class="pagehead"><h1>Schedule</h1><p class="muted">Let the server switch modes, check for updates or tidy up on its own, at set times. Times are the server's local time.</p></div>
     <${Panel} id="sc-list" span=${12} title="Scheduled actions" icon="calendar-clock" acts=${!edit && html`<button class="btn sm primary" onClick=${() => setEdit({})}><${I} n="plus" />Add</button>`}>
       ${edit && !edit.id && html`<${ScheduleEditor} S=${S} spec=${D} item=${edit} onSave=${save} onCancel=${() => setEdit(null)} />`}
-      ${D.items.length ? html`<div class="rows">${D.items.map(it => edit?.id === it.id ? html`<${ScheduleEditor} key=${it.id} S=${S} spec=${D} item=${it} onSave=${save} onCancel=${() => setEdit(null)} />` : html`<div key=${it.id} class=${it.enabled ? "" : "off"}>
-          <div class="when"><b class="num">${it.time}</b><small>${fmtDays(it.days)}</small></div>
-          <div class="nm"><b>${it.title}</b><small>${it.enabled ? (it.next ? "next " + tstamp(it.next) : "") : "paused"}${it.when_idle ? " · skipped while busy" : ""}
-            ${it.last && html` · last ${tstamp(it.last.t)}: <span class=${it.last.ok ? "" : "bad-t"}>${it.last.text}</span>`}</small></div>
-          <div class="end">
-            <${Toggle} label=${"Enabled: " + it.title} checked=${it.enabled} onChange=${v => save({ ...it, enabled: v })} />
-            <button class="btn sm icon ghost" title="Run now" aria-label=${"Run now: " + it.title} disabled=${ui.busy.has("run:" + it.id)} onClick=${() => ui.act("run:" + it.id, "schedule-run", { id: it.id },
-              { title: "Run it now?", text: it.title, yes: "Run now", danger: ["reboot", "updates-install"].includes(it.action) }).then(reload)}><${I} n="play" /></button>
-            <button class="btn sm icon ghost" title="Edit" aria-label=${"Edit " + it.title} onClick=${() => setEdit(it)}><${I} n="pencil" /></button>
-            <button class="btn sm icon ghost danger" title="Delete" aria-label=${"Delete " + it.title} onClick=${() => ui.act("del:" + it.id, "schedule-delete", { id: it.id },
-              { title: "Delete this scheduled action?", text: it.title, yes: "Delete", danger: true }).then(reload)}><${I} n="trash-2" /></button></div></div>`)}</div>`
+      ${D.items.length ? html`<${DataList} id="plan" label="Scheduled actions" items=${D.items} sort="next" rowKey=${it => it.id} rowName=${it => it.title} rowCls=${it => it.enabled ? "" : "off"} cols=${[
+          { id: "name", label: "Action", main: true, get: it => it.title, cell: it => html`<${Name} b=${it.title} small=${it.when_idle ? "skipped while busy" : null} />` },
+          { id: "when", label: "When", get: it => it.time, text: it => `${it.time} ${fmtDays(it.days)}`, cell: it => html`<span><b class="num">${it.time}</b> <small class="muted">${fmtDays(it.days)}</small></span>` },
+          { id: "next", label: "Next run", get: it => it.enabled ? it.next : null, text: () => "", cell: it => it.enabled ? it.next ? html`<span class="sm">${tstamp(it.next)}</span>` : "–" : html`<span class="muted sm">paused</span>` },
+          { id: "last", label: "Last run", get: it => it.last?.t, text: it => it.last?.text, cell: it => it.last ? html`<span class="sm"><${When} t=${it.last.t} />: <span class=${it.last.ok ? "muted" : "bad-t"}>${it.last.text}</span></span>` : html`<span class="faint">–</span>` },
+          { id: "on", label: "On", get: it => it.enabled ? 1 : 0, text: () => "", cell: it => html`<${Toggle} label=${"Enabled: " + it.title} checked=${it.enabled} onChange=${v => save({ ...it, enabled: v })} />` }]}
+        filters=${[{ id: "on", label: "On", get: it => it.enabled ? "on" : "off", options: [["on", "On"], ["off", "Paused"]] }]}
+        under=${it => edit?.id === it.id && html`<${ScheduleEditor} S=${S} spec=${D} item=${it} onSave=${save} onCancel=${() => setEdit(null)} />`}
+        acts=${it => [
+          { label: "Run now", icon: "play", disabled: ui.busy.has("run:" + it.id), run: () => ui.act("run:" + it.id, "schedule-run", { id: it.id },
+            { title: "Run it now?", text: it.title, yes: "Run now", danger: ["reboot", "updates-install"].includes(it.action) }).then(reload) },
+          { label: "Edit", icon: "pencil", open: edit?.id === it.id, run: () => setEdit(edit?.id === it.id ? null : it) },
+          { label: "Delete", icon: "trash-2", danger: true, run: () => ui.act("del:" + it.id, "schedule-delete", { id: it.id }, { title: "Delete this scheduled action?", text: it.title, yes: "Delete", danger: true }).then(reload) }]} />`
         : !edit && html`<div class="padded"><p class="pnote nopad">Nothing scheduled yet. Start from one of these:</p>
           <div class="presets">${PRESETS.map(p => html`<button class="preset" onClick=${() => setEdit(p)}><${I} n="plus" /><b>${p.title}</b><small>${p.time}</small></button>`)}</div></div>`}
     <//>
   </div>`;
 }
 
+const whereOf = (l) => l.remote ? `remote from ${l.host || "?"}` : l.type === "wayland" || l.type === "x11" ? "at the desktop" : l.service;
 export function SessionsPanel() {
   const [D, , derr] = useJSON("sessions", [], 15000);
   return html`<${Panel} id="s-sess" span=${6} title="Who is connected" icon="users">
     ${!D ? html`<div class="quiet mx">${derr || "Loading…"}</div>` : html`
       <div class="side-sub pad">Logged in on the computer</div>
-      <div class="rows">${D.logins.length ? D.logins.map(l => html`<div key=${l.id}><span class="led ${l.state === "active" ? "ok" : ""}"></span>
-        <div class="nm"><b>${l.user}</b><small>${l.remote ? `remote from ${l.host || "?"}` : l.type === "wayland" || l.type === "x11" ? "at the desktop" : l.service}${l.tty ? " · " + l.tty : ""} · since ${l.since?.split(" ").slice(1, 3).join(" ")}</small></div></div>`)
-        : html`<div><span class="muted">Nobody</span></div>`}</div>
+      <${DataList} id="logins" label="Logged in on the computer" items=${D.logins} sort="name" rowKey=${l => l.id} rowName=${l => l.user} empty="Nobody" cols=${[
+        { id: "name", label: "Person", main: true, get: l => l.user, cell: l => html`<${Name} pre=${html`<span class="led ${l.state === "active" ? "ok" : ""}"></span>`} b=${l.user} data />` },
+        { id: "where", label: "Where", get: whereOf, cell: l => html`<span class="sm">${whereOf(l)}${l.tty && html` <span class="mono muted" translate="no">${l.tty}</span>`}</span>` },
+        { id: "since", label: "Since", get: l => l.since, sort: false, cell: l => html`<span class="num sm">${l.since?.split(" ").slice(1, 3).join(" ")}</span>` }]} />
       <div class="side-sub pad">Devices using this dashboard</div>
-      <div class="rows">${D.dashboard.map(v => html`<div key=${v.device}><span class="led ${now() - v.last < 30 ? "ok" : ""}"></span>
-        <div class="nm"><b>${v.device}</b><small>${now() - v.last < 30 ? "now" : "last " + ago(v.last)} · ${v.count} requests since the dashboard started</small></div></div>`)}</div>`}
+      <${DataList} id="devices" label="Devices using this dashboard" items=${D.dashboard} sort="-seen" rowKey=${v => v.device} rowName=${v => v.device} cols=${[
+        { id: "name", label: "Device", main: true, get: v => v.device, cell: v => html`<${Name} pre=${html`<span class="led ${now() - v.last < 30 ? "ok" : ""}"></span>`} b=${v.device} />` },
+        { id: "seen", label: "Last seen", num: true, get: v => v.last, cell: v => now() - v.last < 30 ? "now" : html`<${When} t=${v.last} />` },
+        { id: "requests", label: "Requests", num: true, get: v => v.count, cell: v => v.count.toLocaleString(loc()) }]} />
+      <p class="pnote">Requests are counted since the dashboard started.</p>`}
   <//>`;
 }
 
@@ -232,7 +260,7 @@ export function AlertRulesPanel({ ui }) {
   const dirty = R && rows.some(([k]) => +v[k] !== R[k]);
   return html`<${Panel} id="s-rules" span=${6} title="Alert rules" icon="bell" acts=${dirty && html`<button class="btn sm primary" onClick=${() => ui.act("rules", "alert-rules", Object.fromEntries(rows.map(([k]) => [k, +v[k]]))).then(reload)}>Save</button>`}>
     <p class="pnote">When to warn on the dashboard and on your phone.</p>
-    <div class="rows">${rows.map(([k, t, u, lo, hi]) => html`<div key=${k}><div class="nm"><b>${t}</b></div>
-      <div class="end"><${NumberInput} look="slider" label=${t} min=${lo} max=${hi} step=${1} value=${v[k] === "" ? null : +v[k]} onChange=${x => setV({ ...v, [k]: x ?? "" })} /><span class="muted sm w30">${u}</span></div></div>`)}</div>
+    <${Rows}>${rows.map(([k, t, u, lo, hi]) => html`<div key=${k}><div class="nm"><b>${t}</b></div>
+      <div class="end"><${NumberInput} look="slider" label=${t} min=${lo} max=${hi} step=${1} value=${v[k] === "" ? null : +v[k]} onChange=${x => setV({ ...v, [k]: x ?? "" })} /><span class="muted sm w30">${u}</span></div></div>`)}<//>
   <//>`;
 }

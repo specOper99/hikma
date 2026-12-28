@@ -166,7 +166,7 @@ API_HELP = {
         "preset": {"id": "newmodel", "ctx": 65536},
     },
     "POST /api/task-cancel": {"id": "<task id>"},
-    "POST /api/task-clear": {},
+    "POST /api/task-clear": {"ids": ["<task id; leave ids out for every finished task>"]},
     "POST /api/preset-add": {"id": "newmodel", "model": "/var/lib/llama/models/x/x.gguf", "mmproj": None, "draft": None, "ctx": 65536},
     "POST /api/preset-remove": {"id": "<model id>", "delete_files": False},
     "POST /api/preset-set": {
@@ -186,6 +186,12 @@ API_HELP = {
     "GET /api/planner": "memory each chat model needs at each context length, and whether it fits",
     "GET /api/doctor": "setup check: what is installed, what is missing and how to fix it",
     "GET /api/release": "this version and the newest one on GitHub (checked at most once a day)",
+    "GET /api/help": "this reference, as JSON",
+    "GET /api/events?n=100": "the activity log: who changed what, jobs, alerts and problems",
+    "GET /api/mute": "which phone alerts are muted, and until when",
+    "GET /api/speedtests": "the speed tests that were kept, newest first",
+    "GET /api/media-info?f=<path>": "size, length and settings of one picture or video",
+    "GET /metrics": "the main readings in the Prometheus text format",
     "GET /api/webhooks": "webhooks for alerts (addresses masked)",
     "POST /api/webhook-save": {
         "id": "<omit for new>",
@@ -237,6 +243,7 @@ API_HELP = {
     "GET /api/uptime?range=24h|7d": "per-service availability, status strips and outages",
     "GET /api/checks": "run health checks (services answer, network, memory, disk, safety nets)",
     "GET /api/backup": "download settings, schedule, phone-alert settings and llama.ini as JSON",
+    "POST /api/page-error": {"where": "<part of the page>", "error": "<message>", "stack": "<optional>"},
     "POST /api/mute": {"hours": 2, "key": "<alert key, or omit for all phone alerts; hours 0 unmutes>"},
     "POST /api/restore": {"backup": "<contents of a backup file>", "parts": ["settings.json", "schedule.json"]},
     "POST /api/chat-stream": {
@@ -248,7 +255,10 @@ API_HELP = {
         "_": "server-sent events, as the OpenAI API streams",
     },
     "POST /api/speedtest": {"model": "qwen4"},
-    "GET /api/gallery?type=all|image|video|3d&q=<text>&offset=0&limit=60": "output files with prompt, models, seed",
+    "GET /api/gallery?type=image,video&q=<words>&model=<name>&when=week&sort=time&order=down&offset=0&limit=60": (
+        "output files with prompt, models, seed. type: image, video, 3d, audio; when: day, week, month, year; "
+        "sort: time, name, size, length; order: down, up. Nothing set: all, newest first"
+    ),
     "GET /api/thumb?f=<file>": "small JPEG preview (of a 3D model: the picture its viewer kept, or one beside it with the same name)",
     "POST /api/model-picture": {
         "file": "3d/x.glb",
@@ -289,7 +299,7 @@ API_HELP = {
     "POST /api/tool-upload?name=<file name>": "the file itself as the request body; answers with the upload id for a file field",
     "POST /api/tool-cancel": {"id": "<run id; a waiting run leaves the queue, with the steps that follow it>"},
     "POST /api/tool-resume": {"id": "<run id>", "_": "carry on a run that was cut off, failed or was stopped"},
-    "POST /api/tool-forget": {"id": "<run id, or omit for every finished run>"},
+    "POST /api/tool-forget": {"id": "<run id, or omit for every finished run>", "ids": ["<several run ids>"]},
     "POST /api/tool-answer": {
         "id": "<run id>",
         "ask": "<id of the question the run shows under 'ask'>",

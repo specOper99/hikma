@@ -37,3 +37,13 @@ def test_links_between_documents_work():
     for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md")]:
         for target in re.findall(r"\]\((?!https?://|#)([^)#]+)", doc.read_text()):
             assert (doc.parent / target).exists(), f"{doc.name} links to {target}, which does not exist"
+
+
+def test_workflows_run_only_code_that_was_looked_at():
+    """A tag such as v7 can be moved to other code; a commit cannot. Dependabot proposes the newer ones."""
+    for f in (ROOT / ".github/workflows").glob("*.yml"):
+        text = f.read_text()
+        for used in re.findall(r"uses:\s*(\S+)", text):
+            assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", used), f"{f.name}: {used} is not pinned to a commit"
+        assert re.search(r"^permissions:\n  contents: read\n(?!  )", text, re.M), f"{f.name}: the token can do more than read by default"
+        assert "pull_request_target" not in text, f"{f.name}: a stranger's change would run with this repository's rights"

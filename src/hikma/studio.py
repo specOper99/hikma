@@ -3,6 +3,7 @@ chat playground (streaming proxy + speed tests), gallery (metadata, thumbnails, 
 new ComfyUI jobs from them (with image upload), and usage statistics (tokens, jobs, energy per day)."""
 
 import base64
+import collections
 import hashlib
 import json
 import random
@@ -17,7 +18,7 @@ from datetime import datetime
 from http.client import HTTPConnection  # not `import http.client`: util.http below would hide it
 from pathlib import Path
 
-from . import booking, comfy, events, jobmem, ledger, llm, preview, settings, status
+from . import booking, comfy, events, jobmem, ledger, llm, preview, settings, status, store
 from .config import CHAT_UNIT, COMFY, DATA, LIVE_MODEL, LLAMA, OUTPUT_TYPES, OUTPUTS
 from .util import HikmaError, http, run
 
@@ -27,18 +28,11 @@ def start():
 
 
 def _jload(p, default):
-    try:
-        return json.loads(Path(p).read_text())
-    except Exception:
-        return default
+    return store.read_json(p, default)
 
 
 def _jsave(p, v):
-    p = Path(p)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(v, separators=(",", ":")))
-    tmp.replace(p)
+    store.write_json(p, v, indent=None)
 
 
 def _model_ready(model):
@@ -116,7 +110,6 @@ def stream_chat(h, body):
             return h.send(502, {"ok": False, "error": f"chat server answered {r.status}: {txt[:300]}"})
         h.send_response(200)
         h.send_header("Content-Type", "text/event-stream")
-        h.send_header("Cache-Control", "no-store")
         h.send_header("X-Accel-Buffering", "no")
         h.send_header("Connection", "close")  # no length is known, so the end of the stream is the end of the connection
         h.headers_common()
@@ -216,16 +209,31 @@ def _probe(path):
     )
 
 
-def media_info(rel, want_graph=False):
+_media: dict = {"file": None, "v": {}, "dirty": False}
+
+
+def _meta() -> dict:
+    """What is known of the output files: read from the disk once, then kept in memory."""
+    f = DATA / "media-meta.json"
+    if _media["file"] != f:
+        _media.update(file=f, v=_jload(f, {}), dirty=False)
+    return _media["v"]
+
+
+def _meta_save() -> None:
+    if _media["dirty"]:
+        _jsave(_media["file"], _media["v"])
+        _media["dirty"] = False
+
+
+def media_info(rel, want_graph=False, save=True):
     """Prompt, models, seed and size of an output file (cached by path + mtime)."""
     p = (OUTPUTS / rel).resolve()
     if not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file():
         raise HikmaError("no such file")
     st = p.stat()
-    cache_p = DATA / "media-meta.json"
     with _meta_lock:
-        cache = _jload(cache_p, {})
-        c = cache.get(rel)
+        c = _meta().get(rel)
         if c and c.get("mtime") == int(st.st_mtime) and not want_graph:
             return c
     kind = OUTPUT_TYPES.get(p.suffix.lower(), "file")
@@ -263,38 +271,66 @@ def media_info(rel, want_graph=False):
         "wf_kind": d.get("kind"),
     }
     with _meta_lock:
-        cache = _jload(cache_p, {})
-        cache[rel] = info
-        _jsave(cache_p, cache)
+        _meta()[rel] = info
+        _media["dirty"] = True
+        if save:
+            _meta_save()
     if want_graph:
         return {**info, "graph": graph}
     return info
 
 
+SPANS = {"day": 1, "week": 7, "month": 30, "year": 365}  # days
+SORTS = {
+    "time": lambda i: i["mtime"],
+    "name": lambda i: i["rel"].lower(),
+    "size": lambda i: i["size"],
+    "length": lambda i: i.get("duration"),
+}
+
+
+def _named(p: dict, key: str) -> set[str]:
+    return {x for x in str(p.get(key) or "").split(",") if x and x != "all"}
+
+
 def gallery(p):
-    kind, q = p.get("type", "all"), (p.get("q") or "").lower().strip()
-    items = []
+    """Output files, with what is known of each."""
+    everything = []
     if OUTPUTS.is_dir():
         for f in OUTPUTS.rglob("*"):
             if f.is_file() and f.suffix.lower() in OUTPUT_TYPES and not any(x.startswith(".") for x in f.relative_to(OUTPUTS).parts):
-                items.append(f)
-    items.sort(key=lambda f: -f.stat().st_mtime)
-    out = []
-    for f in items:
-        rel = str(f.relative_to(OUTPUTS))
-        info = media_info(rel)
-        if kind != "all" and info["type"] != kind:
-            continue
-        if q and q not in (rel + " " + (info.get("prompt") or "") + " " + " ".join(info.get("models") or [])).lower():
-            continue
-        out.append(info)
-    total = sum(i["size"] for i in out)
-    off, lim = int(p.get("offset", 0)), min(int(p.get("limit", 60)), 200)
+                everything.append(media_info(str(f.relative_to(OUTPUTS)), save=False))
+        with _meta_lock:
+            _meta_save()
+    return arrange(everything, p, time.time())
+
+
+def arrange(everything: list, p: dict, now: float) -> dict:
+    """Filtered, sorted and cut to a page here and not in the browser, because there can be thousands."""
+    types, spans, q = _named(p, "type"), _named(p, "when") & set(SPANS), (p.get("q") or "").lower().split()
+    models = {urllib.parse.unquote(x) for x in _named(p, "model")}
+    since = now - max((SPANS[s] for s in spans), default=0) * 86400 if spans else 0
+
+    def fits(i):
+        hay = " ".join([i["rel"], i.get("prompt") or "", *(i.get("models") or [])]).lower()
+        return i["mtime"] >= since and (not models or models & set(i.get("models") or [])) and all(w in hay for w in q)
+
+    found = [i for i in everything if fits(i)]
+    out = [i for i in found if not types or i["type"] in types]
+    key, down = SORTS.get(str(p.get("sort", "time")), SORTS["time"]), p.get("order", "down") != "up"
+    out.sort(key=lambda i: i["rel"])
+    out.sort(key=lambda i: key(i) or 0, reverse=down) if key is not SORTS["name"] else out.sort(key=key, reverse=down)
+    out.sort(key=lambda i: key(i) is None)  # what has no length comes after what has one, either way round
+    off, lim = max(0, int(p.get("offset", 0))), max(1, min(int(p.get("limit", 60)), 200))
+    made = collections.Counter(m for i in everything for m in i.get("models") or [])
     return {
         "items": out[off : off + lim],
         "count": len(out),
-        "bytes": total,
-        "counts": {t: sum(1 for i in out if i["type"] == t) for t in ("image", "video", "3d", "audio")},
+        "bytes": sum(i["size"] for i in out),
+        "all": len(everything),
+        "counts": {t: sum(1 for i in found if i["type"] == t) for t in ("image", "video", "3d", "audio")},
+        "models": made.most_common(40),
+        "ages": {k: sum(1 for i in everything if now - i["mtime"] <= d * 86400) for k, d in SPANS.items()},
     }
 
 
@@ -333,12 +369,18 @@ def thumb(h, rel):
         if rc != 0 or not t.exists():
             return h.send(404, {"error": "no preview"})
         _thumbs_trim()
-    data = t.read_bytes()
-    h.send_response(200)
-    h.send_header("Content-Type", "image/jpeg")
-    h.send_header("Content-Length", str(len(data)))
-    h.send_header("Cache-Control", "private, max-age=86400")
-    h.headers_common()
+    # asked about each time, because a 3D model's picture can be taken again under the same name; the answer is
+    # usually "you have it", so a gallery that was open before appears at once
+    st = t.stat()
+    etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+    same = h.has_copy(etag)
+    data = b"" if same else t.read_bytes()
+    h.send_response(304 if same else 200)
+    if not same:
+        h.send_header("Content-Type", "image/jpeg")
+        h.send_header("Content-Length", str(len(data)))
+    h.send_header("ETag", etag)
+    h.send_header("Cache-Control", "private, no-cache")
     h.end_headers()
     h.wfile.write(data)
 
@@ -1036,7 +1078,7 @@ def energy_price(body, source="hikma"):
         if not 0 <= v <= 10:
             raise HikmaError("price per kWh must be 0–10")
         s["energy_price"] = v
-    settings.SETTINGS_FILE.write_text(json.dumps(s, indent=1))
+    store.write_json(settings.SETTINGS_FILE, s)
     return "Saved"
 
 
