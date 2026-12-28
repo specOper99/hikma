@@ -148,7 +148,8 @@ HELPER: str = _adm["helper"]
 STAGING: Path = _p(_adm["staging_dir"])
 APT_LOG: Path = Path(_adm["apt_log"])
 
-ENV = dict(os.environ)
+# what the programs that Hikma runs get; systemd's own words to this service are not for them
+ENV = {k: v for k, v in os.environ.items() if k not in ("NOTIFY_SOCKET", "WATCHDOG_USEC", "WATCHDOG_PID")}
 ENV["DOCKER_HOST"] = ENV.get("DOCKER_HOST") or f"unix:///run/user/{UID}/docker.sock"  # rootless Docker
 ENV.setdefault("XDG_RUNTIME_DIR", f"/run/user/{UID}")
 ENV["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:" + ENV.get("PATH", "")

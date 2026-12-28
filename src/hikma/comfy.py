@@ -7,21 +7,21 @@ import urllib.parse
 
 from . import booking, events, ledger, preview
 from .config import COMFY, COMFY_LOG, COMFY_UNIT, OUTPUT_TYPES, OUTPUTS
-from .util import HikmaError, http, run, tail_text
+from .util import BAD_DATA, HikmaError, http, run, tail_text
 
 
-def comfy_pid():
+def comfy_pid() -> int | None:
     rc, out = run(["systemctl", "--user", "show", "-p", "MainPID", "--value", COMFY_UNIT])
     return int(out) if rc == 0 and out.isdigit() and out != "0" else None
 
 
-_job = {"id": None, "start": None, "model": None}
+_job: dict = {"id": None, "start": None, "model": None}
 
 
 TQDM = re.compile(r"(\d+)/(\d+) \[(\d+(?::\d+){1,2})<(\d+(?::\d+){1,2})")
 
 
-def to_seconds(t):
+def to_seconds(t) -> float | None:
     s = 0
     for part in t.split(":"):
         s = s * 60 + int(part)
@@ -33,7 +33,7 @@ QUIET_WHILE_BUSY = 900  # seconds ComfyUI may answer nobody while the job it was
 _seen = {"at": 0.0, "state": None}  # its last answer, and when it came
 
 
-def working_quietly(now=None):
+def working_quietly(now=None) -> bool:
     """Some video models keep ComfyUI's web server from answering while a step runs, for minutes at a time. If it
     was seen working on a job a moment ago and its process is still there, it is busy, not down."""
     last = _seen["state"]
@@ -41,7 +41,7 @@ def working_quietly(now=None):
     return bool(last and last.get("running") and quiet < QUIET_WHILE_BUSY and comfy_pid())
 
 
-def comfy():
+def comfy() -> dict:
     q = http(COMFY + "/queue", timeout=2)
     if isinstance(q, dict):
         running = q.get("queue_running", [])
@@ -70,7 +70,7 @@ def comfy():
     return c
 
 
-def comfy_free(source="hikma"):
+def comfy_free(source="hikma") -> str:
     q = comfy()
     if q.get("up") and (q.get("running") or q.get("pending")):
         raise HikmaError("ComfyUI is generating right now; free its memory after the job finishes")
@@ -85,7 +85,39 @@ def comfy_free(source="hikma"):
 SEED_KEYS = ("seed", "noise_seed")
 
 
-def describe_graph(graph):
+def _node_texts(node: dict) -> list[str]:
+    """What a person wrote into a node: prompts, not the notes a workflow gives a model about how to behave."""
+    ins, cls = node.get("inputs", {}), node.get("class_type", "")
+    if "system" in ((node.get("_meta") or {}).get("title") or "").lower():
+        return []
+    keys = ("text", "prompt", "positive", *(("value",) if "String" in cls or "Text" in cls else ()))
+    return [ins[k].strip() for k in keys if isinstance(ins.get(k), str) and len(ins[k].strip()) > 3]
+
+
+def _node_facts(node: dict, d: dict) -> None:
+    """Add what one node says about the job: its models, seed, size, and what comes out."""
+    ins, cls = node.get("inputs", {}), node.get("class_type", "")
+    is_text, is_int = lambda k: isinstance(ins.get(k), str), lambda k: isinstance(ins.get(k), int)
+    d["models"] += [re.sub(r"\.(safetensors|gguf|ckpt|pt)$", "", ins[k]) for k in ("unet_name", "ckpt_name", "model_name") if is_text(k)]
+    if is_text("lora_name"):
+        d["loras"].append(re.sub(r"\.(safetensors)$", "", ins["lora_name"]))
+    for k in SEED_KEYS:
+        if isinstance(ins.get(k), (int, float)):
+            d["seed"] = int(ins[k])
+    if is_int("steps"):
+        d["steps"] = ins["steps"]
+    if is_int("width") and is_int("height"):
+        d["size"] = f"{ins['width']}×{ins['height']}"
+    d["frames"] = next((ins[k] for k in ("frames", "num_frames", "length") if is_int(k)), d["frames"])
+    if is_text("filename_prefix"):
+        d["output"] = ins["filename_prefix"]
+    if video_node(cls):
+        d["kind"] = "video"
+    elif "3D" in cls or "Mesh" in cls or "GLB" in cls.upper():
+        d["kind"] = "3d"
+
+
+def describe_graph(graph) -> dict:
     """Pull the useful facts out of a ComfyUI workflow: models, LoRAs, prompt, seed, steps, size, output."""
     d = {
         "models": [],
@@ -98,44 +130,15 @@ def describe_graph(graph):
         "output": None,
         "kind": "image",
     }
-    texts = []
+    texts: list[str] = []
     try:
         negs = _negative_nodes(graph or {})
-    except Exception:
+    except BAD_DATA:
         negs = set()
     for nid, node in (graph or {}).items():
-        ins, cls = node.get("inputs", {}), node.get("class_type", "")
-        for k in ("unet_name", "ckpt_name", "model_name"):
-            if isinstance(ins.get(k), str):
-                d["models"].append(re.sub(r"\.(safetensors|gguf|ckpt|pt)$", "", ins[k]))
-        if isinstance(ins.get("lora_name"), str):
-            d["loras"].append(re.sub(r"\.(safetensors)$", "", ins["lora_name"]))
-        for k in ("text", "prompt", "positive", "value"):
-            if k == "value" and "String" not in cls and "Text" not in cls:
-                continue
-            if (
-                isinstance(ins.get(k), str)
-                and len(ins[k].strip()) > 3
-                and str(nid) not in negs
-                and "system" not in ((node.get("_meta") or {}).get("title") or "").lower()
-            ):
-                texts.append(ins[k].strip())
-        for k in SEED_KEYS:
-            if isinstance(ins.get(k), (int, float)):
-                d["seed"] = int(ins[k])
-        if isinstance(ins.get("steps"), int):
-            d["steps"] = ins["steps"]
-        if isinstance(ins.get("width"), int) and isinstance(ins.get("height"), int):
-            d["size"] = f"{ins['width']}×{ins['height']}"
-        for k in ("length", "num_frames", "frames"):
-            if isinstance(ins.get(k), int):
-                d["frames"] = ins[k]
-        if isinstance(ins.get("filename_prefix"), str):
-            d["output"] = ins["filename_prefix"]
-        if video_node(cls):
-            d["kind"] = "video"
-        elif "3D" in cls or "Mesh" in cls or "GLB" in cls.upper():
-            d["kind"] = "3d"
+        _node_facts(node, d)
+        if str(nid) not in negs:
+            texts += _node_texts(node)
     if d["output"] and d["output"].startswith("video/"):
         d["kind"] = "video"
     d["prompt"] = max(texts, key=len)[:400] if texts else None
@@ -152,13 +155,13 @@ def video_signature(sig: str) -> bool:
     return output.startswith("video/") or any(video_node(c) for c in nodes)
 
 
-def signature(graph):
+def signature(graph) -> str:
     """What makes two jobs "the same workflow": the same kinds of nodes, the same models and the same output name."""
     d = describe_graph(graph)
     return "|".join(sorted({n.get("class_type", "") for n in graph.values()})) + "|" + ",".join(d["models"]) + "|" + (d["output"] or "")
 
 
-def comfy_jobs():
+def comfy_jobs() -> dict | None:
     """Running and queued ComfyUI jobs with their details, plus the last finished ones."""
     q = http(COMFY + "/queue", timeout=2)
     if not isinstance(q, dict):
@@ -208,7 +211,7 @@ def comfy_jobs():
     return {"jobs": jobs, "done": done[:8]}
 
 
-def comfy_cancel(job_id, source="hikma"):
+def comfy_cancel(job_id, source="hikma") -> str:
     q = http(COMFY + "/queue", timeout=2)
     if not isinstance(q, dict):
         raise HikmaError("ComfyUI is not running")
@@ -226,7 +229,7 @@ def comfy_cancel(job_id, source="hikma"):
     raise HikmaError("that job is no longer running or queued")
 
 
-def comfy_clear(source="hikma"):
+def comfy_clear(source="hikma") -> str:
     q = http(COMFY + "/queue", timeout=2)
     if not isinstance(q, dict):
         raise HikmaError("ComfyUI is not running")
@@ -238,7 +241,7 @@ def comfy_clear(source="hikma"):
     return f"Removed {n} queued job{'s' if n != 1 else ''}; the running job continues"
 
 
-def comfy_rerun(job_id, new_seed=True, source="hikma"):
+def comfy_rerun(job_id, new_seed=True, source="hikma") -> str:
     h = http(f"{COMFY}/history/{urllib.parse.quote(job_id)}", timeout=5)
     item = (h or {}).get(job_id) if isinstance(h, dict) else None
     if not item or not item.get("prompt"):
@@ -258,7 +261,7 @@ def comfy_rerun(job_id, new_seed=True, source="hikma"):
     return f"Queued again{' with a new seed' if new_seed else ''} (position {r.get('number', '?')})"
 
 
-def outputs(n=12):
+def outputs(n=12) -> list[dict]:
     files = []
     if OUTPUTS.is_dir():
         for p in OUTPUTS.rglob("*"):
@@ -271,7 +274,7 @@ def outputs(n=12):
     return sorted(files, key=lambda f: -f["mtime"])[:n]
 
 
-def _negative_nodes(graph):
+def _negative_nodes(graph) -> set[str]:
     """Nodes whose output feeds a 'negative' input, directly or through one pass-through node."""
     neg = {str(v[0]) for n in graph.values() for k, v in n.get("inputs", {}).items() if "negative" in k.lower() and isinstance(v, list)}
     for nid in list(neg):

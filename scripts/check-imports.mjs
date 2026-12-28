@@ -29,10 +29,10 @@ for (const f of files) {
 const owner = new Map();
 for (const f of files) for (const n of exportsOf(f)) owner.set(n, f);
 for (const f of files) {
-  const src = readFileSync(f, "utf8"), short = f.replace(root + "/", ""), code = src.replace(/^import .*$/gm, "").replace(/(^|[\s;])\/\*[\s\S]*?\*\//gm, "$1").replace(/(^|\s)\/\/.*$/gm, "$1");
+  const src = readFileSync(f, "utf8"), short = f.replace(root + "/", ""), code = src.replace(/^import .*$/gm, "").replace(/(^|[\s;])\/\*[\s\S]*?\*\//gm, "$1").replace(/(^|\s)\/\/.*$/gm, "$1").replaceAll("...", "+");  // "{ ...DEFAULTS }" uses DEFAULTS
   const imported = new Set([...src.matchAll(/^import \{([^}]+)\} from/gm)].flatMap(m => m[1].split(",").map(x => x.trim().split(" as ").pop())));
   for (const n of imported) if (n && !new RegExp(`(?<![\\w$.])${n.replaceAll("$", "\\$")}(?![\\w$])`).test(code)) { console.error(`${short}: ${n} is imported and never used`); bad++; }
-  const used = new Set([...code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\(/g), ...code.matchAll(/<\$\{([A-Z]\w*)\}/g)].map(m => m[1]));
+  const used = new Set([...code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\(/g), ...code.matchAll(/<\$\{([A-Z]\w*)\}/g), ...code.matchAll(/(?<![\w$."'`#-])([A-Z][A-Z_]{2,})(?![\w$"'`:-])/g)].map(m => m[1]));
   for (const n of used) {
     if (!owner.has(n) || owner.get(n) === f || imported.has(n)) continue;
     if (new RegExp(`(?:function|const|let|class)\\s+${n}\\b|[,(\\[{]\\s*(?:\\w+: )?${n}\\s*[,)\\]}=]|,\\s*${n}\\s*=`).test(code)) continue;

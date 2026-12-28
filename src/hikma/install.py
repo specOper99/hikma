@@ -37,7 +37,13 @@ After=network-online.target tailscaled.service
 Wants=network-online.target
 
 [Service]
-Type=simple
+# The service says when it is up, and gives a sign of life every 20 seconds; if it answers nobody for two minutes it
+# is started again (life.py).
+Type=notify
+NotifyAccess=main
+WatchdogSec=120
+TimeoutStartSec=120
+TimeoutStopSec=10
 ExecStart={command}
 Restart=on-failure
 RestartSec=3

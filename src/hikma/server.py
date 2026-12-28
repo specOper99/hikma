@@ -5,7 +5,7 @@ import gzip
 import hashlib
 import json
 import re
-import sys
+import secrets
 import threading
 import time
 import traceback
@@ -13,6 +13,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (
+    __version__,
     access,
     actions,
     admin,
@@ -21,9 +22,13 @@ from . import (
     chatkeys,
     events,
     health,
+    layout,
+    life,
     llm,
+    log,
     metrics,
     ops,
+    prefs,
     preview,
     recovery,
     services,
@@ -35,7 +40,7 @@ from . import (
     ups,
 )
 from .config import DASH_PORT, DATA, HERE, OUTPUTS, TAILSCALE
-from .util import HikmaError
+from .util import HikmaError, file_in
 
 MANIFEST = {
     "name": "Hikma",
@@ -97,34 +102,39 @@ def _static(path: str, mtime: int, size: int) -> tuple[bytes, bytes | None, str]
 
 class Handler(BaseHTTPRequestHandler):
     answered = False  # whether the first line of the answer has left: after that an error can only be logged
+    ident: dict  # who asks and their role (identity()), set before anything is answered
     server_version = "hikma"
     protocol_version = "HTTP/1.1"
 
-    def parse_request(self):
+    def parse_request(self) -> bool:
         """One request per connection. A request whose body is not read (a refused POST, a GET with a body, an
         unknown method) would otherwise leave that body on the connection, where it is parsed as the next request:
         one without the proxy's identity headers, so it would count as a local, trusted request."""
+        self.number = secrets.token_hex(4)  # of this request: in the log, and in the header X-Request-Id
+        log.request.set(self.number)
         ok = super().parse_request()
         self.close_connection = True
         return ok
 
-    def end_headers(self):
+    def end_headers(self) -> None:
+        self.send_header("X-Request-Id", self.number)
         self.send_header("Connection", "close")  # tells the client, and sets close_connection for this response
         for k, v in SECURITY_HEADERS.items():
             self.send_header(k, v)
         self.answered = True
         super().end_headers()
 
-    def log_message(self, fmt, *args):
+    def log_message(self, format, *args) -> None:
         if self.command == "POST":
             who = getattr(self, "chat_key", None)  # a request through the /v1 door: the key's name, never the key
-            sys.stderr.write("{} {}\n".format(f"key '{who}'" if who else self.headers.get("Tailscale-User-Login", "local"), fmt % args))
+            by = f"key '{who}'" if who else self.headers.get("Tailscale-User-Login", "local")
+            log.info("http", f"POST {urllib.parse.urlsplit(self.path).path}", by=by, status=args[1] if len(args) > 1 else format % args)
 
-    def send_error(self, code, message=None, explain=None):
+    def send_error(self, code, message=None, explain=None) -> None:
         """What the standard library refuses by itself (a method that is not offered, a request it cannot read)."""
         self.send(code, {"error": message or self.responses.get(code, ("error",))[0]})
 
-    def headers_common(self):
+    def headers_common(self) -> None:
         """For an answer that is a person's own data: kept nowhere, and inert if a browser opens it by itself."""
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", CSP_DATA)
@@ -132,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
     def wants_gzip(self) -> bool:
         return bool(re.search(r"\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))", self.headers.get("Accept-Encoding") or ""))
 
-    def send(self, code, body, ctype="application/json"):
+    def send(self, code, body, ctype="application/json") -> None:
         data = body if isinstance(body, bytes) else (json.dumps(body) if ctype.endswith("json") else body).encode()
         # An answer to a POST is never compressed: it can hold a new key, and the size of a compressed secret says
         # something about it to whoever can choose what stands beside it.
@@ -158,13 +168,13 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(e, (BrokenPipeError, ConnectionResetError)):
             return  # the other side went away: a closed tab, a video that was scrubbed
         where = traceback.extract_tb(e.__traceback__)[-1]
-        sys.stderr.write(f"error in {self.command} {self.path.split('?')[0]}: {''.join(traceback.format_exception(e))}\n")
+        log.error("server", f"{self.command} {self.path.split('?')[0]} failed", e, trace=True)
         if not self.answered:
-            self.send(
-                500, {"ok": False, "error": f"Hikma hit an error of its own ({type(e).__name__} in {where.name}). The log has the details."}
-            )
+            what = f"{type(e).__name__} in {where.name}"
+            said = f"Hikma hit an error of its own ({what}). The log has the details under {self.number}."
+            self.send(500, {"ok": False, "error": said, "request": self.number})
 
-    def source(self):
+    def source(self) -> str:
         ident = getattr(self, "ident", None) or {}
         if ident.get("token"):
             return f"api ({ident['who']})"
@@ -195,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             chatkeys.door(self, method)
         return True
 
-    def identity(self):
+    def identity(self) -> dict | None:
         """Who is asking and their role, or None to refuse. Blocks DNS rebinding first (Host allowlist).
         See access.py for the roles and how they are assigned."""
         if not self.known_host():
@@ -215,11 +225,11 @@ class Handler(BaseHTTPRequestHandler):
             return {"role": access.ACCESS_LOCAL, "who": "this machine"}
         return None
 
-    def allowed(self):
-        self.ident = self.identity()
-        return self.ident is not None
+    def allowed(self) -> bool:
+        self.ident = self.identity() or {}
+        return bool(self.ident)
 
-    def same_origin(self):
+    def same_origin(self) -> bool:
         """Browsers send Origin and Sec-Fetch-Site on POST; refuse anything that comes from another site.
         (Command-line clients send neither and are already limited by allowed().)"""
         site = self.headers.get("Sec-Fetch-Site")
@@ -230,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.own_name(urllib.parse.urlsplit(origin).hostname)
         return True
 
-    def send_file(self, path):
+    def send_file(self, path) -> None:
         """Serve an output file with Range support so videos can be played and scrubbed."""
         size = path.stat().st_size
         ctype = {
@@ -293,19 +303,19 @@ class Handler(BaseHTTPRequestHandler):
         known = {t.strip().removeprefix("W/") for t in (self.headers.get("If-None-Match") or "").split(",")}
         return etag in known or "*" in known
 
-    def send_static(self, name):
-        f = (STATIC / name).resolve()
-        if not f.is_relative_to(STATIC.resolve()) or not f.is_file() or f.suffix not in STATIC_TYPES:
+    def send_static(self, name) -> None:
+        f = file_in(STATIC, name)
+        if not f or f.suffix not in STATIC_TYPES:
             return self.send(404, {"error": "not found"})
         st = f.stat()
         data, small, mark = _static(f.relative_to(STATIC.resolve()).as_posix(), st.st_mtime_ns, st.st_size)
-        squeeze = small is not None and self.wants_gzip()
+        body, squeeze = (small, True) if small is not None and self.wants_gzip() else (data, False)
         etag = f'"{mark}{"-gz" if squeeze else ""}"'
         same = self.has_copy(etag)
         self.send_response(304 if same else 200)
         if not same:
             self.send_header("Content-Type", STATIC_TYPES[f.suffix] + ("; charset=utf-8" if f.suffix in (".js", ".css") else ""))
-            self.send_header("Content-Length", str(len(small if squeeze else data)))
+            self.send_header("Content-Length", str(len(body)))
             if squeeze:
                 self.send_header("Content-Encoding", "gzip")
         self.send_header("ETag", etag)
@@ -318,21 +328,34 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", CSP_DATA)
         self.end_headers()
         if not same:
-            self.wfile.write(small if squeeze else data)
+            self.wfile.write(body)
 
-    def do_GET(self):
+    def start_page(self, name, look) -> None:
+        self.send(200, prefs.into_page((STATIC / name).read_bytes(), look), "text/html")
+
+    def guide(self, path) -> None:
+        """A guide of the repository's docs/ folder as plain text (source installs); guide.html draws it."""
+        f = file_in(DOCS, path.removeprefix("/docs/"))
+        if f:
+            return self.send(200, f.read_text(), "text/plain")
+        return self.send(404, {"error": "not found"})
+
+    def do_GET(self) -> None:
         try:
             self.get()
-        except Exception as e:  # the last line of defence: without it the browser gets an empty answer and no reason
+        except Exception as e:  # noqa: BLE001 - the last line of defence: without it the browser gets an empty answer and no reason
             self.failed(e)
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         try:
             self.post()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - as above
             self.failed(e)
 
-    def get(self):
+    def get(self) -> None:
+        if self.path in ("/livez", "/readyz"):  # for monitors: no login, and nothing but this word
+            well = self.path == "/livez" or life.is_ready()
+            return self.send(200 if well else 503, "ok" if well else "starting", "text/plain")
         if self.chat_door("GET"):
             return
         if not self.allowed():
@@ -346,65 +369,14 @@ class Handler(BaseHTTPRequestHandler):
         if not access.allows(self.ident["role"], need):
             return self.send(403, {"error": f"this needs the {need} role; you have {self.ident['role']}"})
         try:
-            if path in ("/", "/index.html"):
-                return self.send(200, (STATIC / "index.html").read_bytes(), "text/html")
-            if path == "/manifest.webmanifest":
-                return self.send(200, json.dumps(MANIFEST).encode(), "application/manifest+json")
-            if path == "/icon.svg":
-                return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
-            if path == "/api/status":
-                me = {"role": self.ident["role"], "who": self.ident["who"]}
-                return self.send(200, {**access.redact(status.cached_status(), self.ident["role"]), "me": me})
-            if path == "/api/history":
-                return self.send(
-                    200,
-                    {
-                        "fields": ["t", "gpu_mem_gib", "gpu_busy", "gpu_temp", "gpu_power", "ram_gib", "cpu_temp"],
-                        "data": status.history(params.get("range", 3600)),
-                    },
-                )
-            if path.startswith("/static/"):
-                return self.send_static(path.removeprefix("/static/"))
-            if path == "/api/logs":
-                return self.send(200, {"name": params.get("name"), "text": services.logs(params.get("name", ""), params.get("n", 150))})
-            if path == "/api/events":
-                return self.send(200, events.events(int(params.get("n", 100))))
-            if path == "/api/output":
-                f = (OUTPUTS / params.get("f", "")).resolve()
-                if not f.is_relative_to(OUTPUTS.resolve()) or not f.is_file():
-                    return self.send(404, {"error": "not found"})
-                return self.send_file(f)
-            if path == "/api/tool-sound":  # the sound of one choice of a tool's list, such as a saved voice
-                return self.send_file(tools.list_sound(params.get("list", ""), params.get("value", "")))
-            if path == "/api/fit":
-                return self.send(200, llm.fit_report())
-            if path.startswith("/docs/") and path.endswith(".md"):
-                # the guides in the repository's docs/ folder, as plain text (source installs)
-                f = (DOCS / path.removeprefix("/docs/")).resolve()
-                if f.is_relative_to(DOCS.resolve()) and f.is_file():
-                    return self.send(200, f.read_text(), "text/plain")
-                return self.send(404, {"error": "not found"})
-            if path == "/metrics":
-                return self.send(200, metrics.render(status.cached_status()), "text/plain; version=0.0.4")
-            if path == "/api/help":
-                return self.send(200, actions.API_HELP)
+            if path in OWN_ROUTES:
+                return OWN_ROUTES[path](self, params)
             if path in actions.GET_ROUTES:
                 return self.send(200, actions.GET_ROUTES[path](params))
-            if path == "/api/thumb":
-                return studio.thumb(self, params.get("f", ""))
-            if path == "/api/backup":
-                saved = health.backup_file(params["name"]) if params.get("name") else None
-                if params.get("name") and not saved:
-                    return self.send(404, {"error": "no such backup"})
-                data = saved.read_bytes() if saved else json.dumps(health.backup(), indent=1).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Disposition", f'attachment; filename="ai-server-backup-{time.strftime("%Y%m%d-%H%M")}.json"')
-                self.send_header("Content-Length", str(len(data)))
-                self.headers_common()
-                self.end_headers()
-                self.wfile.write(data)
-                return
+            if path.startswith("/static/"):
+                return self.send_static(path.removeprefix("/static/"))
+            if path.startswith("/docs/") and path.endswith(".md"):
+                return self.guide(path)
             return self.send(404, {"error": "not found"})
         except HikmaError as e:
             return self.send(400, {"error": str(e)})
@@ -413,70 +385,156 @@ class Handler(BaseHTTPRequestHandler):
                 raise
             return self.send(400, {"error": f"bad request: {e}"})
 
-    def post(self):
+    def body(self, most: int) -> dict:
+        """The JSON object of a request; ValueError when it is not one, or longer than `most` bytes."""
+        n = int(self.headers.get("Content-Length") or 0)
+        if n < 0:  # would be read without an end
+            raise ValueError("the Content-Length is not a size")
+        body = json.loads(self.rfile.read(min(n, most)) or b"{}")
+        if not isinstance(body, dict):
+            raise ValueError("the request is not a JSON object")
+        return body
+
+    def own_request(self) -> bool:
+        """Browsers send cookies and Tailscale identity on their own, so a browser request must prove it comes from
+        this dashboard: a custom header (forces a CORS preflight, never approved) and a same-origin request.
+        A bearer token is never sent automatically, so token requests skip both checks."""
+        if self.ident.get("token"):
+            return True
+        if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")):
+            self.send(403, {"error": "missing header X-Hikma: 1"})
+            return False
+        if not self.same_origin():
+            self.send(403, {"error": "cross-site request refused"})
+            return False
+        return True
+
+    def post_chat(self) -> None:
+        try:
+            body = self.body(16_000_000)  # a chat may carry a few pictures
+        except ValueError:
+            return self.send(400, {"ok": False, "error": "bad request"})
+        return studio.stream_chat(self, body)
+
+    def post_upload(self) -> None:
+        """The file itself is the body: it is far too large to pass as JSON."""
+        try:
+            params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+            n = int(self.headers.get("Content-Length") or 0)
+            return self.send(200, {"ok": True, **tools.upload(self.rfile, n, params.get("name", ""), self.source())})
+        except HikmaError as e:
+            return self.send(400, {"ok": False, "error": str(e)})
+        except (ValueError, OSError) as e:
+            return self.send(400, {"ok": False, "error": f"bad request: {e}"})
+
+    def act(self, name: str) -> None:
+        """Carry out one action and say what came of it."""
+        body = self.body(LONG_BODIES.get(name, 10_000))
+        if body.get("force") and not access.allows(self.ident["role"], "admin"):
+            # "force" skips a memory check that keeps the computer from freezing
+            return self.send(403, {"ok": False, "error": "only an admin can do this past the memory check"})
+        if name == "prefs":  # about the person who asks, whom an action does not know
+            return self.send(200, {"ok": True, **prefs.save(self.ident, body)})
+        with booking.allowing(body):
+            msg = actions.ACTIONS[name](body, self.source())
+        status._status_cache["t"] = 0
+        return self.send(200, {"ok": True, **msg} if isinstance(msg, dict) else {"ok": True, "message": msg})
+
+    def post(self) -> None:
         if self.chat_door("POST"):
             return
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
-        # Browsers send cookies and Tailscale identity on their own, so a browser request must prove it comes from
-        # this dashboard: a custom header (forces a CORS preflight, never approved) and a same-origin request.
-        # A bearer token is never sent automatically, so token requests skip both checks.
-        if not self.ident.get("token"):
-            if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")):
-                return self.send(403, {"error": "missing header X-Hikma: 1"})
-            if not self.same_origin():
-                return self.send(403, {"error": "cross-site request refused"})
+        if not self.own_request():
+            return
         name = self.path.split("?")[0].removeprefix("/api/")
         need = "operator" if name == "chat-stream" else access.action_role(name)
         if not access.allows(self.ident["role"], need):
             return self.send(403, {"ok": False, "error": f"your role ({self.ident['role']}) can't do this; it needs {need}"})
         if name == "chat-stream":
-            n = int(self.headers.get("Content-Length") or 0)
-            try:
-                body = json.loads(self.rfile.read(min(n, 16_000_000)) or b"{}")  # a chat may carry a few pictures
-            except ValueError:
-                return self.send(400, {"ok": False, "error": "bad request"})
-            return studio.stream_chat(self, body)
-        if name == "tool-upload":  # the file itself is the body: it is far too large to pass as JSON
-            try:
-                params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
-                n = int(self.headers.get("Content-Length") or 0)
-                return self.send(200, {"ok": True, **tools.upload(self.rfile, n, params.get("name", ""), self.source())})
-            except HikmaError as e:
-                return self.send(400, {"ok": False, "error": str(e)})
-            except (ValueError, OSError) as e:
-                return self.send(400, {"ok": False, "error": f"bad request: {e}"})
-        if name not in actions.ACTIONS:
+            return self.post_chat()
+        if name == "tool-upload":
+            return self.post_upload()
+        if name != "prefs" and name not in actions.ACTIONS:
             return self.send(404, {"error": "unknown action"})
         try:
-            n = int(self.headers.get("Content-Length") or 0)
-            cap = {
-                "restore": 2_000_000,
-                "comfy-upload": 36_000_000,
-                "create": 400_000,
-                "create-later": 400_000,
-                "model-picture": 400_000,
-            }.get(name, 10000)
-            body = json.loads(self.rfile.read(min(n, cap)) or b"{}")
-            if isinstance(body, dict) and body.get("force") and not access.allows(self.ident["role"], "admin"):
-                # "force" skips a memory check that keeps the computer from freezing
-                return self.send(403, {"ok": False, "error": "only an admin can do this past the memory check"})
-            with booking.allowing(body):
-                msg = actions.ACTIONS[name](body, self.source())
-            status._status_cache["t"] = 0
-            return self.send(200, {"ok": True, **msg} if isinstance(msg, dict) else {"ok": True, "message": msg})
+            return self.act(name)
         except (booking.Booked, booking.InUse) as e:  # not an error: a question the page puts to the person
             return self.send(400, {"ok": False, "error": str(e), "booked" if isinstance(e, booking.Booked) else "in_use": True})
         except HikmaError as e:
             events.log_event("error", str(e), self.source())
             return self.send(400, {"ok": False, "error": str(e)})
-        except (KeyError, ValueError, TypeError) as e:
+        except (KeyError, ValueError, TypeError, OverflowError) as e:  # Overflow: "Infinity" where a whole number belongs
             return self.send(400, {"ok": False, "error": f"bad request: {e}"})
 
 
-def serve(port=DASH_PORT):
+# ---------- answers that need the request itself: who asks, or a file to stream ----------
+
+
+def _get_status(h: Handler, p: dict) -> None:
+    # theme_at: when this person's theme was last saved, so that their other devices follow a change
+    me = {"role": h.ident["role"], "who": h.ident["who"], "theme_at": prefs.read(h.ident)["at"]}
+    return h.send(200, {**access.redact(status.cached_status(), h.ident["role"]), "me": me})
+
+
+def _get_history(h: Handler, p: dict) -> None:
+    names = ["t", "gpu_mem_gib", "gpu_busy", "gpu_temp", "gpu_power", "ram_gib", "cpu_temp"]
+    return h.send(200, {"fields": names, "data": status.history(p.get("range", 3600))})
+
+
+def _get_logs(h: Handler, p: dict) -> None:
+    return h.send(200, {"name": p.get("name"), "text": services.logs(p.get("name", ""), int(p.get("n", 150)))})
+
+
+def _get_output(h: Handler, p: dict) -> None:
+    f = file_in(OUTPUTS, p.get("f", ""))
+    if not f:
+        return h.send(404, {"error": "not found"})
+    return h.send_file(f)
+
+
+def _get_backup(h: Handler, p: dict) -> None:
+    saved = health.backup_file(p["name"]) if p.get("name") else None
+    if p.get("name") and not saved:
+        return h.send(404, {"error": "no such backup"})
+    data = saved.read_bytes() if saved else json.dumps(health.backup(), indent=1).encode()
+    h.send_response(200)
+    h.send_header("Content-Type", "application/json")
+    h.send_header("Content-Disposition", f'attachment; filename="ai-server-backup-{time.strftime("%Y%m%d-%H%M")}.json"')
+    h.send_header("Content-Length", str(len(data)))
+    h.headers_common()
+    h.end_headers()
+    h.wfile.write(data)
+
+
+OWN_ROUTES: dict = {
+    "/": lambda h, p: h.start_page("index.html", prefs.read(h.ident)),
+    "/index.html": lambda h, p: h.start_page("index.html", prefs.read(h.ident)),
+    "/guide.html": lambda h, p: h.start_page("guide.html", prefs.read(h.ident)),
+    "/manifest.webmanifest": lambda h, p: h.send(200, json.dumps(MANIFEST).encode(), "application/manifest+json"),
+    "/icon.svg": lambda h, p: h.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml"),
+    "/metrics": lambda h, p: h.send(200, metrics.render(status.cached_status()), "text/plain; version=0.0.4"),
+    "/api/status": _get_status,
+    "/api/prefs": lambda h, p: h.send(200, prefs.read(h.ident)),
+    "/api/history": _get_history,
+    "/api/logs": _get_logs,
+    "/api/events": lambda h, p: h.send(200, events.events(int(p.get("n", 100)))),
+    "/api/output": _get_output,
+    "/api/tool-sound": lambda h, p: h.send_file(tools.list_sound(p.get("list", ""), p.get("value", ""))),  # a saved voice, say
+    "/api/fit": lambda h, p: h.send(200, llm.fit_report()),
+    "/api/help": lambda h, p: h.send(200, actions.API_HELP),
+    "/api/thumb": lambda h, p: studio.thumb(h, p.get("f", "")),
+    "/api/backup": _get_backup,
+}
+# how long a request may be, in bytes; 10,000 for the actions that are not named here
+LONG_BODIES = {"restore": 2_000_000, "comfy-upload": 36_000_000, "create": 400_000, "create-later": 400_000, "model-picture": 400_000}
+
+
+def serve(port: int = DASH_PORT) -> None:
     # background work runs only inside the dashboard service, never in a CLI call
-    recovery.start()  # first: it sets aside what the previous run left, before anything overwrites it
+    store.private_folder(DATA)
+    layout.upgrade(DATA)  # before anything reads a file of the version before
+    recovery.start()  # it sets aside what the previous run left, before anything overwrites it
     booking.start()
     ops.start_scheduler()
     studio.start()
@@ -485,12 +543,11 @@ def serve(port=DASH_PORT):
     ups.start()
     tools.start()
     preview.start()
-    tailscale.tailscale_info()
-    store.private_folder(DATA)
     store.sweep(DATA)
     events.trim_events()
+    threading.Thread(target=tailscale.tailscale_info, daemon=True).start()  # it can take seconds while the network comes up
     threading.Thread(target=status.sampler, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
-    print(f"Hikma dashboard on http://127.0.0.1:{port}", flush=True)
-    srv.serve_forever()
+    log.info("server", f"Hikma dashboard on http://127.0.0.1:{port}", version=__version__)
+    life.run(srv, lambda: status.LATEST is not None, [status.save_history, health.save, studio.save_usage])

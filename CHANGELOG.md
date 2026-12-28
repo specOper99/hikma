@@ -5,6 +5,51 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
+### Added
+- **A theme you control.** Customize has a look for the day and one for the night, any accent colour of your own (made a
+  little lighter or darker when text in it could not be read, and it says so), normal or high contrast in every look,
+  four text sizes, spacing, corners, less motion, and the colours for kinds on or off. The command palette has the
+  main ones too.
+- **The same theme on every device.** It is saved with your login (`GET` and `POST /api/prefs`), so a change on the
+  phone reaches the desktop in a few seconds; *Only on this device* keeps one apart. It is there before the page is
+  drawn, so no other theme shows first.
+- **The guides as pages** in your theme, with their headings, tables and a contents list, instead of plain text.
+- Windows high contrast is supported: what is chosen or pressed has an edge, not only a colour.
+- **A start and a stop you can rely on.** `/livez` and `/readyz` say, without a login, whether Hikma answers and whether
+  it has looked at the machine; systemd is told when it is up, and starts it again when it answers nobody for two
+  minutes; asked to stop, it saves first. Run `hikma install` once after updating: this is in the service file.
+- **One way to write to the log**: lines of `key=value` with a level, the part that speaks and the request's number,
+  which the browser gets as `X-Request-Id`. A fault that comes back every few seconds is written once in ten minutes.
+- **The data folder knows its layout** (`version.json`): a later Hikma can change a file's form with a copy kept first,
+  and an older one says so instead of misreading a newer folder. Going back to 0.7 stays possible.
+- `docs/design.md`: the rules for colour, text, space and words that the interface follows.
+
+### Changed
+- Text comes in seven sizes and space in nine steps, instead of seventeen and twenty-five, and no colour is written
+  outside the theme. Three checks hold that: `check-css`, `check-contrast` and two new parts of the browser test.
+- The edges of buttons and fields are easier to see: at least 2 to 1 against what is behind them.
+- The Models page shows what each model needs at once: the memory is measured once for the whole list (29 models took
+  1.5 seconds, and take 0.06).
+- **For developers**: no type errors, no function with more than fifteen branches, and errors are caught by name except
+  where one must not stop the rest, with the reason beside it. The tests reach 92% of the lines (75% before) and every
+  line of what decides who may do what, writes files or runs as root. The front end has unit tests in Node's own
+  runner, no line of code over 160 characters and no file over 600 lines (the Studio pages are four files now), and both
+  sides are tried on random input made from a seed. Nothing new has to be installed for any of it.
+
+### Fixed
+- **A request that gives a negative length** was read without an end, holding a thread of the server and its memory. It
+  took someone who may already use the dashboard, or a chat key, to send one; it is refused now, and so is a request
+  that is not a JSON object.
+- One wrong kind of value in one tool of the settings file kept every tool from loading.
+- A model file with an unusual Unicode line break in its name could split a line of the chat server's presets. The root
+  helper refuses such names (`sudo bash root/install.sh` brings the new helper; nothing else in it changed).
+- A file name longer than a disk allows, in an address or a tool's form, was a server error on Python before 3.14.
+- **Reset** in Customize did nothing.
+- White text on red buttons was hard to read in the dark looks.
+- The disk warning counted space that Linux keeps for itself as free: a disk that was 97% full was shown as 92%.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added

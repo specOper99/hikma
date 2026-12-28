@@ -13,7 +13,7 @@ def _esc(v: str) -> str:
 def render(s: dict) -> str:
     lines: list[str] = []
 
-    def metric(name, help_, typ, samples):
+    def metric(name, help_, typ, samples) -> None:
         lines.append(f"# HELP hikma_{name} {help_}")
         lines.append(f"# TYPE hikma_{name} {typ}")
         for labels, value in samples:

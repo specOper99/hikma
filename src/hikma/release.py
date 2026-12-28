@@ -49,7 +49,7 @@ def check() -> dict:
             _cache.update(t=time.time(), v=compare(__version__, newest(tags)))
         except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
             return {**compare(__version__, None), "error": "could not reach GitHub"}
-    return _cache["v"]
+    return _cache["v"] or {}
 
 
 GET = {"/api/release": lambda p: check()}

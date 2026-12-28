@@ -25,10 +25,11 @@ import urllib.parse
 import urllib.request
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from . import admin, booking, events, llm, status, store
 from .config import DATA, EVENTS, LLAMA
-from .util import HikmaError, http, tail_text
+from .util import NET_ERRORS, HikmaError, http, tail_text
 
 HF = admin.HF
 ORIGINS = DATA / "model-origins.json"  # {"files": {path: {repo, file, sha256, size, how, t}}, "unknown": {path: t}}
@@ -158,12 +159,12 @@ class Run:
     """One check's conversation with Hugging Face: every answer is kept for the rest of the check, requests are
     spaced out, and when Hugging Face says how many requests are left the check slows down before the limit."""
 
-    def __init__(self, get=None, task=None, pause: float = 0.12, sleep=time.sleep):
+    def __init__(self, get=None, task=None, pause: float = 0.12, sleep=time.sleep) -> None:
         self.fetch, self.task, self.pause, self.sleep = get or self._http, task, pause, sleep
-        self.cache: dict[str, object] = {}
+        self.cache: dict = {}
         self.requests = 0
 
-    def _http(self, url: str, timeout: int = 20):
+    def _http(self, url: str, timeout: int = 20) -> Any:
         req = urllib.request.Request(url, headers=admin.hf_headers())
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -175,10 +176,10 @@ class Run:
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             raise HikmaError(f"Hugging Face answered {e.code}") from None
-        except Exception as e:
+        except NET_ERRORS as e:
             raise HikmaError(f"could not reach Hugging Face: {e}") from None
 
-    def get(self, url: str):
+    def get(self, url: str) -> Any:
         if url in self.cache:
             return self.cache[url]
         if self.task is not None and self.task.cancelled:
@@ -226,7 +227,7 @@ def is_build(info: dict) -> bool:
     return (info.get("cardData") or {}).get("base_model_relation") == "quantized" or "gguf" in (info.get("tags") or [])
 
 
-def chain(repo: str, run: Run, hops: int = 3) -> list[dict]:
+def chain(repo: str | None, run: Run, hops: int = 3) -> list[dict]:
     """The repository and what it was built from, nearest first, as far as Hugging Face records it."""
     out, seen = [], set()
     while repo and repo.lower() not in seen and len(out) <= hops:
@@ -277,7 +278,7 @@ def hints() -> dict[str, list[str]]:
     still remembers and from the activity log."""
     out: dict[str, list[str]] = {}
 
-    def add(name, repo):
+    def add(name, repo) -> None:
         if repo and repo not in out.setdefault(name, []):
             out[name].append(repo)
 
@@ -616,14 +617,8 @@ def best_fit(groups: list[dict]) -> dict | None:
 MIN_LIKES = 25
 
 
-def worth_a_look(
-    lines: list[dict], run: Run, own: dict, hidden: dict, days: int, words: tuple | list = (), now: float | None = None
-) -> tuple[list[dict], list[dict]]:
-    """Recent, popular models by other names for the purposes this machine already serves. Returns
-    (the shortlist, what was left out and why). Of several builds of one new model the most popular is kept,
-    and beside it the most popular one whose name has one of the "also look for" words."""
-    now = now or time.time()
-    since = time.strftime("%Y-%m-%d", time.gmtime(now - days * 86400))
+def _purposes(lines: list[dict]) -> list[tuple[str, dict]]:
+    """What the installed models are for, the most common purpose first, with the size of the largest of each."""
     purposes: dict[str, dict] = {}
     for ln in lines:
         tag = next((info.get("pipeline_tag") for info in ln["chain"] if info.get("pipeline_tag")), None)
@@ -632,8 +627,30 @@ def worth_a_look(
             u["n"] += 1
             u["chat"] += 1 if ln["thing"]["chat"] else 0
             u["params"] = max(u["params"], parse(ln["self"]["id"])["params"] or 0)
+    return sorted(purposes.items(), key=lambda kv: -kv[1]["n"])[:PURPOSES]
+
+
+def _left_out(rid: str, based: list[str], params: float | None, largest: float, own: dict, hidden: dict) -> str:
+    """Why a model is not worth a look on this machine, or nothing."""
+    if "look:" + rid in hidden:
+        return "hidden"
+    if any(b.lower() in own["ids"] for b in based):
+        return "build"
+    if have_it(rid, own) or any(have_it(b, own) for b in based):
+        return "older"
+    return "smaller" if params and largest and params < largest / 2 else ""
+
+
+def worth_a_look(
+    lines: list[dict], run: Run, own: dict, hidden: dict, days: int, words: tuple | list = (), now: float | None = None
+) -> tuple[list[dict], list[dict]]:
+    """Recent, popular models by other names for the purposes this machine already serves. Returns
+    (the shortlist, what was left out and why). Of several builds of one new model the most popular is kept,
+    and beside it the most popular one whose name has one of the "also look for" words."""
+    now = now or time.time()
+    since = time.strftime("%Y-%m-%d", time.gmtime(now - days * 86400))
     look, left, seen = [], [], set()
-    for tag, u in sorted(purposes.items(), key=lambda kv: -kv[1]["n"])[:PURPOSES]:
+    for tag, u in _purposes(lines):
         chat = u["chat"] * 2 >= u["n"]
         params = {"pipeline_tag": tag, "sort": "trendingScore", "limit": "50", "full": "true"}
         if chat:
@@ -648,14 +665,8 @@ def worth_a_look(
             based = [t.rsplit(":", 1)[1] for t in tags if t.startswith("base_model:")]
             p = parse(rid)
             same = (based[0].lower() if based else f"{p['family']} {p['version']}", bool(has_word(rid, list(words))))
-            if "look:" + rid in hidden:
-                left.append({**row, "why": "hidden"})
-            elif any(b.lower() in own["ids"] for b in based):
-                left.append({**row, "why": "build"})
-            elif have_it(rid, own) or any(have_it(b, own) for b in based):
-                left.append({**row, "why": "older"})
-            elif p["params"] and u["params"] and p["params"] < u["params"] / 2:
-                left.append({**row, "why": "smaller"})
+            if why := _left_out(rid, based, p["params"], u["params"], own, hidden):
+                left.append({**row, "why": why})
             elif same in seen:
                 left.append({**row, "why": "build"})
             elif kept < PER_PURPOSE and examined < PER_PURPOSE * 3:
@@ -708,7 +719,7 @@ def card_text(repo: str, limit: int = 6000) -> str:
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             text = r.read(200_000).decode(errors="replace")
-    except Exception:
+    except NET_ERRORS:
         return ""
     text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)  # the settings block at the top of a card
     text = re.sub(r"<[^>]{0,300}>|!\[[^\]]*\]\([^)]*\)", " ", text)  # markup and pictures
@@ -737,7 +748,7 @@ def read_cards(findings: list[dict], lines: list[dict], ask=None, text=card_text
     if wait:
         return f"The model pages were not read: {wait}."
 
-    def default_ask(messages):
+    def default_ask(messages) -> str:
         req = {"model": model["id"], "messages": messages, "max_tokens": 500, "temperature": 0.2}
         r = http(LLAMA + "/v1/chat/completions", {**req, "chat_template_kwargs": {"enable_thinking": False}}, timeout=240)
         return (((r or {}).get("choices") or [{}])[0].get("message") or {}).get("content", "") if isinstance(r, dict) else ""
@@ -745,7 +756,7 @@ def read_cards(findings: list[dict], lines: list[dict], ask=None, text=card_text
     ask = ask or default_ask
     mine: dict[str, list[str]] = {}
     for ln in lines:
-        tag = next((i.get("pipeline_tag") for i in ln["chain"] if i.get("pipeline_tag")), None)
+        tag = next((i.get("pipeline_tag") for i in ln["chain"] if i.get("pipeline_tag")), "")
         mine.setdefault(tag, []).append(ln["self"]["id"].split("/")[-1])
     done = 0
     for f in findings:
@@ -755,7 +766,7 @@ def read_cards(findings: list[dict], lines: list[dict], ask=None, text=card_text
         if not page:
             continue
         done += 1
-        have = [f["have"].split("/")[-1]] if f["kind"] == "newer" else list(dict.fromkeys(mine.get(f.get("purpose"), [])))[:12]
+        have = [f["have"].split("/")[-1]] if f["kind"] == "newer" else list(dict.fromkeys(mine.get(f.get("purpose") or "", [])))[:12]
         user = f"Installed models for this purpose: {', '.join(have) or 'none'}.\nCandidate: {f['repo']}\n<card>\n{page}\n</card>"
         got = card_answer(ask([{"role": "system", "content": CARD_PROMPT}, {"role": "user", "content": user}]))
         if got:
@@ -772,7 +783,7 @@ def check(t, opts: dict, run: Run | None = None, source: str = "hikma") -> str:
     st = state()
     files = model_files(admin.inventory(fresh=True))
 
-    def step(pct: int, text: str):
+    def step(pct: int, text: str) -> None:
         t.update(progress=pct, detail=text)
 
     step(3, "Finding where each file came from…")
@@ -782,7 +793,7 @@ def check(t, opts: dict, run: Run | None = None, source: str = "hikma") -> str:
     left: list[dict] = []
     lines: list[dict] = []
 
-    def look():
+    def look() -> None:
         found, out = worth_a_look(lines, run, owned(lines, files), st["hidden"], st["days"], st["words"])
         findings.extend(found)
         left.extend(out)

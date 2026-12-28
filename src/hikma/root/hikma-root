@@ -180,11 +180,16 @@ def remove_files(paths):
             rp.parent.rmdir()
 
 
+def broken(v):
+    """Whether a text has control characters or any kind of line break (Unicode has more than the usual two)."""
+    return any(ord(c) < 32 or ord(c) == 127 for c in v) or len((v + "x").splitlines()) > 1
+
+
 def checked(k, v):
     """One setting, validated; the value as it goes into the presets file."""
     if k not in KEYS:
         die(f"key {k} is not allowed")
-    if any(ord(c) < 32 or ord(c) == 127 for c in v):
+    if broken(v):
         die(f"{k} has a character that is not allowed")  # a line break would start a new line in the presets file
     if k == "ctx-size":
         if not number(v, 1024, 1048576):
@@ -211,7 +216,7 @@ def checked(k, v):
         if not rp.is_file() or not rp.name.endswith(".gguf"):
             die(f"{v} is not a model file")
         v = str(rp)
-    if any(ord(c) < 32 or ord(c) == 127 for c in v):
+    if broken(v):
         die(f"{k} has a character that is not allowed")  # the real path, after links were followed
     return v
 

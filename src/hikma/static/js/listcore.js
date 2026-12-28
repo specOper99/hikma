@@ -1,5 +1,5 @@
 /* Hikma dashboard · listcore.js: sorting, filtering, paging and remembering for every list, without any drawing.
-   Tested by scripts/check-list.mjs.
+   Tested by tests/js/list.test.mjs.
 
    What a person set for a list is its view: { sort: [[column, down]], q, f: { filter: [values] }, cols: [hidden], size, dense }.
    A view is kept in the browser and written into the address, so a copied link opens the same list. */

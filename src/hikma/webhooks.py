@@ -15,10 +15,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from . import events, store
 from .config import DATA
-from .util import HikmaError
+from .util import NET_ERRORS, HikmaError
 
 FORMATS = ("json", "discord", "slack")
 KINDS = ("job_done", "job_failed", "alert", "newer", "ask")
@@ -26,7 +27,7 @@ _lock = threading.Lock()
 _last: dict[str, dict] = {}  # id -> last delivery result, for the dashboard
 
 
-def _file():
+def _file() -> Path:
     return DATA / "webhooks.json"
 
 
@@ -72,7 +73,7 @@ def payload(fmt: str, kind: str, text: str, now: float | None = None) -> dict:
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):  # an address that moved must be updated by hand, not followed blindly
+    def redirect_request(self, *a, **k) -> None:  # an address that moved must be updated by hand, not followed blindly
         return None
 
 
@@ -81,7 +82,7 @@ def reachable(url: str) -> bool:
     metadata service, or multicast). The saved address was checked, but a name can point anywhere later."""
     host = urllib.parse.urlsplit(url).hostname or ""
     try:
-        found = {info[4][0].split("%")[0] for info in socket.getaddrinfo(host, None)}
+        found = {str(info[4][0]).split("%")[0] for info in socket.getaddrinfo(host, None)}
     except OSError:
         return True  # let the request itself report that the name does not resolve
     for a in found:
@@ -106,7 +107,7 @@ def deliver(hook: dict, kind: str, text: str, timeout: float = 8) -> dict:
             res = {"ok": 200 <= r.status < 300, "detail": f"HTTP {r.status}"}
     except urllib.error.HTTPError as e:
         res = {"ok": False, "detail": f"HTTP {e.code}"}
-    except Exception as e:  # network errors: report the type, not the address
+    except NET_ERRORS as e:  # network errors: report the type, not the address
         res = {"ok": False, "detail": type(e).__name__}
     _last[hook["id"]] = {**res, "t": time.time()}
     return res
@@ -135,7 +136,8 @@ def save(body: dict, source: str = "hikma") -> str:
     with _lock:
         items = load()
         old = next((h for h in items if h["id"] == body.get("id")), None)
-        if not old and not body.get("url"):
+        url = check_url(str(body["url"])) if body.get("url") else old["url"] if old else ""
+        if not url:
             raise HikmaError("paste the webhook address")
         new = {
             "id": old["id"] if old else secrets.token_hex(4),
@@ -143,7 +145,7 @@ def save(body: dict, source: str = "hikma") -> str:
             "format": fmt,
             "kinds": kinds,
             "enabled": bool(body.get("enabled", True)),
-            "url": check_url(str(body["url"])) if body.get("url") else old["url"],
+            "url": url,
         }
         _save([new if h["id"] == new["id"] else h for h in items] if old else [*items, new])
     events.log_event("action", f"{'Changed' if old else 'Added'} webhook '{name}'", source)

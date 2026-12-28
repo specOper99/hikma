@@ -57,7 +57,17 @@ def test_owner_over_tailscale_is_allowed(port):
 
 
 @pytest.mark.parametrize(
-    "path", ["/static/../server.py", "/static/%2e%2e/server.py", "/api/output?f=../../etc/passwd", "/docs/../src/hikma/server.py"]
+    "path",
+    [
+        "/static/../server.py",
+        "/static/%2e%2e/server.py",
+        "/api/output?f=../../etc/passwd",
+        "/docs/../src/hikma/server.py",
+        "/static/" + "a" * 300,
+        "/api/output?f=" + "a" * 300,
+        "/api/output?f=%00",
+        "/api/thumb?f=" + "a" * 300,
+    ],
 )
 def test_no_path_traversal(port, path):
     assert req(port, "GET", path)[0] == 404
@@ -167,15 +177,31 @@ def test_a_changed_file_gets_a_new_mark(tmp_path, monkeypatch, port):
     assert code == 200 and body == b"22" and headers["ETag"] != first
 
 
-def test_an_error_in_hikma_itself_is_answered_and_logged(port, monkeypatch, capsys):
-    def broken(_params):
-        raise RuntimeError("the secret part")
+def test_an_error_in_hikma_itself_is_answered_and_can_be_found_in_the_log(port, monkeypatch, capsys):
+    def broken(params):
+        raise RuntimeError("a fault")
 
-    monkeypatch.setitem(server.actions.GET_ROUTES, "/api/now", broken)
-    code, _, body = req(port, "GET", "/api/now")
-    assert code == 500 and b"RuntimeError" in body and b"secret part" not in body
-    assert "the secret part" in capsys.readouterr().err
+    monkeypatch.setitem(server.actions.GET_ROUTES, "/api/planner", broken)
+    monkeypatch.setattr(server.log, "_seen", {})
+    code, headers, body = req(port, "GET", "/api/planner")
+    number, d = headers["X-Request-Id"], json.loads(body)
+    assert code == 500 and "RuntimeError in broken" in d["error"] and "a fault" not in d["error"]
+    assert d["request"] == number and number in d["error"], "the person can say which line of the log is theirs"
+    logged = capsys.readouterr().err
+    line = next(x for x in logged.splitlines() if f"request={number}" in x)
+    assert 'msg="GET /api/planner failed"' in line and "RuntimeError: a fault" in line and "Traceback" in logged
+    assert req(port, "GET", "/api/help")[1]["X-Request-Id"] != number
 
 
 def test_a_parameter_that_makes_no_sense_is_a_bad_request(port):
     assert req(port, "GET", "/api/events?n=many")[0] == 400
+
+
+@pytest.mark.parametrize("length,body", [("-1", b"{}"), ("x", b"{}"), ("2", b"[]"), ("3", b"{{{")])
+def test_a_request_that_is_not_what_it_says_is_refused_at_once(port, length, body):
+    import socket
+
+    head = f"POST /api/prefs HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Hikma: 1\r\nContent-Length: {length}\r\n\r\n"
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as s:
+        s.sendall(head.encode() + body)  # and the connection stays open: reading to its end would never return
+        assert s.recv(65536).split()[1] == b"400"

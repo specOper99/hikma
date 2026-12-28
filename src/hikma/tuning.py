@@ -23,7 +23,7 @@ ROCM_OK = re.compile(r"^(7\.2\.[1-4]|7\.14\.\d+|10\.0\.0|10\.1\.0)\b")
 HANG = re.compile(r"ring \S+ timeout|MES failed to respond|GPU reset begin|GPU reset succeeded|MODE2 reset|amdgpu.*device lost", re.I)
 
 
-def item(name, ok, detail, fix=None):
+def item(name, ok, detail, fix=None) -> dict:
     return {"group": "Strix Halo tuning", "name": name, "ok": ok, "detail": detail, "fix": fix, "doc": DOC}
 
 
@@ -42,7 +42,7 @@ def cmdline_params(cmdline: str) -> dict[str, str]:
     return out
 
 
-def check_vram(vram_bytes: int | None):
+def check_vram(vram_bytes: int | None) -> dict:
     if vram_bytes is None:
         return item("Firmware VRAM reservation", None, "no AMD GPU memory reading")
     gb = vram_bytes / GIB
@@ -56,7 +56,7 @@ def check_vram(vram_bytes: int | None):
     )
 
 
-def check_ttm(pages_limit: int | None, ram_bytes: int):
+def check_ttm(pages_limit: int | None, ram_bytes: int) -> dict:
     if not pages_limit:
         return item(
             "GPU memory limit (TTM)",
@@ -74,7 +74,7 @@ def check_ttm(pages_limit: int | None, ram_bytes: int):
     return item("GPU memory limit (TTM)", True, detail)
 
 
-def check_gttsize(params: dict):
+def check_gttsize(params: dict) -> dict:
     if "amdgpu.gttsize" in params:
         return item(
             "No deprecated amdgpu.gttsize",
@@ -85,7 +85,7 @@ def check_gttsize(params: dict):
     return item("No deprecated amdgpu.gttsize", True, "not set")
 
 
-def check_iommu(params: dict, npu_present: bool):
+def check_iommu(params: dict, npu_present: bool) -> dict:
     if params.get("amd_iommu") == "off":
         return item(
             "NPU available",
@@ -104,7 +104,7 @@ def parse_kernel(release: str) -> tuple[int, int, int, int]:
     return tuple(int(x or 0) for x in m.groups())  # type: ignore[return-value]
 
 
-def check_kernel(release: str):
+def check_kernel(release: str) -> dict:
     v = parse_kernel(release)
     oem = "oem" in release
     ok = v[:2] >= (6, 19) or (v[:3] >= (6, 18, 4)) or (oem and v[:2] == (6, 14) and v[3] >= 1018) or (v[:2] == (6, 17) and v[3] >= 19)
@@ -116,7 +116,7 @@ def check_kernel(release: str):
     )
 
 
-def check_rocm(version: str | None, backend: str):
+def check_rocm(version: str | None, backend: str) -> dict:
     if not version:
         return item(
             "ROCm version",
@@ -130,7 +130,7 @@ def check_rocm(version: str | None, backend: str):
     )
 
 
-def check_mes(kernel_log: str):
+def check_mes(kernel_log: str) -> dict:
     if re.search(r"MES FW version must be >=", kernel_log):
         return item(
             "GPU firmware (MES) new enough",
@@ -145,7 +145,7 @@ def hang_lines(kernel_log: str) -> list[str]:
     return [line.strip() for line in kernel_log.splitlines() if HANG.search(line)]
 
 
-def check_hangs(this_boot: str, prev_boot: str):
+def check_hangs(this_boot: str, prev_boot: str) -> dict:
     now, before = hang_lines(this_boot), hang_lines(prev_boot)
     if not now and not before:
         return item("No GPU hangs or resets", True, "none in this run or the previous one")
@@ -173,7 +173,7 @@ def preset_flags(ini_text: str) -> dict[str, str]:
     return flags
 
 
-def check_presets(flags: dict, backend: str):
+def check_presets(flags: dict, backend: str) -> list:
     out = []
     fa = flags.get("flash-attn", "auto")
     out.append(
@@ -216,7 +216,7 @@ def check_presets(flags: dict, backend: str):
     return out
 
 
-def check_pressure(psi: str):
+def check_pressure(psi: str) -> dict:
     m = re.search(r"some avg10=([\d.]+) avg60=([\d.]+)", psi or "")
     if not m:
         return item("No memory pressure", None, "no pressure readings (/proc/pressure/memory)")
@@ -254,7 +254,7 @@ def checks() -> list[dict]:
     if not is_strix_halo(cpu):
         return [item("Strix Halo machine", None, "this is not a Ryzen AI Max (Strix Halo) machine, so these checks are skipped")]
     params = cmdline_params(read("/proc/cmdline", "") or "")
-    ram = int(re.search(r"MemTotal:\s+(\d+)", read("/proc/meminfo", "") or "MemTotal: 0").group(1)) * 1024
+    ram = int((re.findall(r"MemTotal:\s+(\d+)", read("/proc/meminfo", "") or "") or [0])[0]) * 1024
     pages = read("/sys/module/ttm/parameters/pages_limit")
     vram = read(g / "mem_info_vram_total") if g else None
     rc, klog = run(["journalctl", "-k", "-b", "--no-pager", "-q", "-o", "cat"], timeout=20)

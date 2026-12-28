@@ -36,7 +36,7 @@ def test_a_damaged_file_is_set_aside_and_the_version_before_is_used(tmp_path, ca
     store.write_json(p, {"v": 2})
     p.write_bytes(rubbish)
     assert store.read_json(p, {}) == {"v": 1}
-    assert "x.json was damaged" in capsys.readouterr().out
+    assert "x.json was damaged" in capsys.readouterr().err
     assert p.with_name("x.json.damaged").read_bytes() == rubbish
     assert json.loads(p.read_text()) == {"v": 1}  # put back, so the next read has nothing to repair
     assert [f.name for f in store.damaged(tmp_path)] == ["x.json.damaged"]
@@ -134,7 +134,7 @@ def test_a_thousand_kills_leave_no_damaged_file(tmp_path):
 ELSEWHERE = {
     "admin.py": {
         'open(job / ".lock", "w")',
-        'open(part, "ab" if have else "wb")',
+        'open(part.path, "ab" if start else "wb")',
         "staged.write_text(template)",
         "os.replace(job / name, dest)",
     },
@@ -164,3 +164,33 @@ def test_the_data_folder_is_closed_to_other_accounts(tmp_path):
         store.private_folder(folder)
         assert folder.stat().st_mode & 0o777 == 0o700
     assert (old / "events.jsonl").read_text() == "{}\n"
+
+
+def test_files_set_aside_are_listed_and_old_leftovers_swept(tmp_path):
+    import os
+
+    assert store.damaged(tmp_path / "none") == [] and store.sweep(tmp_path / "none") == 0
+    for name, t in (("a.json.damaged", 10), ("b.json.damaged", 20), (".x.json.1.2.tmp", 10), (".y.json.1.2.tmp", 9000), ("keep.tmp", 1)):
+        (tmp_path / name).write_text("x")
+        os.utime(tmp_path / name, (t, t))
+    assert [p.name for p in store.damaged(tmp_path)] == ["b.json.damaged", "a.json.damaged"]
+    assert store.sweep(tmp_path, now=10_000) == 1, "a write that may still be going on is left alone"
+    assert sorted(p.name for p in tmp_path.glob("*.tmp")) == [".y.json.1.2.tmp", "keep.tmp"]
+    assert store.sweep(tmp_path) == 1
+
+
+def test_what_cannot_be_read_or_linked_is_not_kept_as_the_version_before(tmp_path, monkeypatch):
+    f = tmp_path / "a.json"
+    store.write_json(f, 1)
+    store.write_json(f, 2)
+    assert (tmp_path / "a.json.bak").read_text() == "1"
+
+    def no_links(*a, **k):
+        raise OSError("not on this file system")
+
+    monkeypatch.setattr(store.os, "link", no_links)
+    store.write_json(f, 3)
+    assert store.read_json(f) == 3 and (tmp_path / "a.json.bak").read_text() == "1"
+    monkeypatch.setattr(store.os, "fsync", lambda fd: None)
+    store._sync_folder(tmp_path / "missing")
+    assert store._looks_whole(tmp_path) is False

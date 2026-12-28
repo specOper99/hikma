@@ -3,7 +3,7 @@
    The model is drawn by the browser of whoever looks at it, with WebGL: the server only sends the file, so a preview
    costs the AI jobs nothing. Nothing is drawn while nobody moves the model. */
 import { html, useEffect, useRef, useState } from "./preact.js";
-import { GB, I, lsGet, lsSet } from "./lib.js";
+import { GB, I, lsGet, lsSet, rgb } from "./lib.js";
 import { ModelError, dimensions, kindOf, mat4, nice, pick, readModel, solidity, splatOrder, turnOver } from "./model3d.js";
 
 const VS = `
@@ -72,7 +72,7 @@ void main() {
   float alpha = min(0.99, exp(d) * vColor.a);
   o = vec4(vColor.rgb * alpha, alpha);
 }`;
-const BACKDROPS = { dark: [0.105, 0.108, 0.118], light: [0.9, 0.895, 0.88] };
+const stage = (backdrop) => rgb("--m3d-" + (backdrop === "light" ? "light" : "dark")).map(c => c / 255);  // app.css has the colours
 const FOV = 35 * Math.PI / 180;
 
 function link(gl, vs, fs) {
@@ -91,14 +91,19 @@ function program(gl) {
 
 /* a mesh without its index list, for the rare browser that cannot take long ones */
 function unrolled(m) {
-  const pick = (src, n) => { if (!src) return null; const o = new Float32Array(m.indices.length * n); for (let i = 0; i < m.indices.length; i++) for (let k = 0; k < n; k++) o[i * n + k] = src[m.indices[i] * n + k]; return o; };
+  const pick = (src, n) => {
+    if (!src) return null; const o = new Float32Array(m.indices.length * n);
+    for (let i = 0; i < m.indices.length; i++) for (let k = 0; k < n; k++) o[i * n + k] = src[m.indices[i] * n + k];
+    return o;
+  };
   return { ...m, positions: pick(m.positions, 3), normals: pick(m.normals, 3), uvs: pick(m.uvs, 2), colors: pick(m.colors, 3), indices: null };
 }
 
 /* the splats of a file, ready to draw: { draw(proj, cam, w, h), load (again, after the model was turned over), free } */
 function splatDrawer(gl, splats) {
   const n = splats.count, rows = Math.ceil(n * 3 / SPLAT_W);
-  if (rows > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new ModelError("This splat file has more points than this browser draws. Download it to open it in another program.");
+  if (rows > gl.getParameter(gl.MAX_TEXTURE_SIZE))
+    throw new ModelError("This splat file has more points than this browser draws. Download it to open it in another program.");
   const p = link(gl, SVS, SFS), un = (name) => gl.getUniformLocation(p, name);
   const u = { proj: un("uProj"), view: un("uView"), viewport: un("uViewport"), focal: un("uFocal"), data: un("uData") };
   const data = new Float32Array(SPLAT_W * rows * 4), tex = gl.createTexture();
@@ -167,7 +172,8 @@ export function scene(canvas, model) {
   const pending = [];
   const parts = model.meshes.map(m0 => {
     const m = m0.indices && !long && m0.positions.length / 3 > 65535 ? unrolled(m0) : m0;
-    const part = { pos: buffer(gl.ARRAY_BUFFER, m.positions), nor: buffer(gl.ARRAY_BUFFER, m.normals), uv: m.uvs && buffer(gl.ARRAY_BUFFER, m.uvs), col: m.colors && buffer(gl.ARRAY_BUFFER, m.colors),
+    const part = { pos: buffer(gl.ARRAY_BUFFER, m.positions), nor: buffer(gl.ARRAY_BUFFER, m.normals), uv: m.uvs && buffer(gl.ARRAY_BUFFER, m.uvs),
+      col: m.colors && buffer(gl.ARRAY_BUFFER, m.colors),
       idx: m.indices && buffer(gl.ELEMENT_ARRAY_BUFFER, long ? m.indices : Uint16Array.from(m.indices)), idxType: long ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
       count: m.indices ? m.indices.length : m.positions.length / 3, color: m.color, unlit: m.unlit, tex: null };
     if (m.image && part.uv) pending.push((async () => {
@@ -176,7 +182,8 @@ export function scene(canvas, model) {
       let bmp = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
       if (Math.max(bmp.width, bmp.height) > most) {
         const k = most / Math.max(bmp.width, bmp.height), big = bmp;
-        bmp = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none", resizeWidth: Math.round(big.width * k), resizeHeight: Math.round(big.height * k), resizeQuality: "high" });
+        bmp = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none", resizeWidth: Math.round(big.width * k),
+          resizeHeight: Math.round(big.height * k), resizeQuality: "high" });
         big.close();
       }
       if (gl.isContextLost()) return;
@@ -203,10 +210,11 @@ export function scene(canvas, model) {
     if (buf) { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); }
     else { gl.disableVertexAttribArray(loc); gl.vertexAttrib3f(loc, ...fill); }
   };
+  const stages = {};
   let seen = null;  // the camera and the projection of the last draw
   function draw(backdrop = "dark") {
     if (gl.isContextLost()) return;
-    const w = canvas.width, h = canvas.height, bg = BACKDROPS[backdrop] || BACKDROPS.dark;
+    const w = canvas.width, h = canvas.height, bg = stages[backdrop] ||= stage(backdrop);
     view.pitch = Math.max(-1.55, Math.min(1.55, view.pitch));
     view.distance = Math.max(radius * 0.05, Math.min(radius * 30, view.distance));
     const cam = mat4.orbit(view.target, view.distance, view.yaw, view.pitch);
@@ -244,7 +252,8 @@ export function scene(canvas, model) {
     },
     /* the line into the scene under a point of the canvas (in its own CSS pixels) */
     ray(px, py) {
-      const cam = mat4.orbit(view.target, view.distance, view.yaw, view.pitch), t = Math.tan(FOV / 2), cw = Math.max(canvas.clientWidth, 1), ch = Math.max(canvas.clientHeight, 1);
+      const cam = mat4.orbit(view.target, view.distance, view.yaw, view.pitch), t = Math.tan(FOV / 2), cw = Math.max(canvas.clientWidth, 1),
+        ch = Math.max(canvas.clientHeight, 1);
       const x = (2 * px / cw - 1) * t * cw / ch, y = (1 - 2 * py / ch) * t;
       const d = [0, 1, 2].map(k => cam.forward[k] + cam.right[k] * x + cam.up[k] * y), l = Math.hypot(...d);
       return { origin: cam.eye, dir: d.map(v => v / l) };
@@ -253,7 +262,8 @@ export function scene(canvas, model) {
     project(pt) {
       if (!seen) return null;
       const v = seen.cam.view, p = seen.proj;
-      const x = v[0] * pt[0] + v[4] * pt[1] + v[8] * pt[2] + v[12], y = v[1] * pt[0] + v[5] * pt[1] + v[9] * pt[2] + v[13], z = v[2] * pt[0] + v[6] * pt[1] + v[10] * pt[2] + v[14];
+      const x = v[0] * pt[0] + v[4] * pt[1] + v[8] * pt[2] + v[12], y = v[1] * pt[0] + v[5] * pt[1] + v[9] * pt[2] + v[13], z = v[2] * pt[0] + v[6] * pt[1]
+        + v[10] * pt[2] + v[14];
       if (z > -1e-9) return null;
       return [(p[0] * x / -z * 0.5 + 0.5) * canvas.clientWidth, (0.5 - p[5] * y / -z * 0.5) * canvas.clientHeight];
     },
@@ -293,7 +303,8 @@ function snapshot(canvas) {
 }
 
 export function Model3D({ src, name, size, onPicture }) {
-  const canvas = useRef(), over = useRef(), sc = useRef(null), state = useRef({ backdrop: "dark", turning: false, raf: 0, measuring: false, points: [], model: null });
+  const canvas = useRef(), over = useRef(), sc = useRef(null),
+    state = useRef({ backdrop: "dark", turning: false, raf: 0, measuring: false, points: [], model: null });
   const [load, setLoad] = useState({ part: 0 }), [info, setInfo] = useState(null), [error, setError] = useState(null);
   const [backdrop, setBackdrop] = useState("dark"), [turning, setTurning] = useState(false);
   const [measuring, setMeasuring] = useState(false), [length, setLength] = useState(null), [over2, setOver2] = useState(false);
@@ -306,7 +317,10 @@ export function Model3D({ src, name, size, onPicture }) {
     const at = pts.map(p => s.project(p)), [line, ...dots] = svg.children;
     dots.forEach((d, i) => { d.style.display = at[i] ? "" : "none"; if (at[i]) { d.setAttribute("cx", at[i][0]); d.setAttribute("cy", at[i][1]); } });
     line.style.display = at[0] && at[1] ? "" : "none";
-    if (at[0] && at[1]) { line.setAttribute("x1", at[0][0]); line.setAttribute("y1", at[0][1]); line.setAttribute("x2", at[1][0]); line.setAttribute("y2", at[1][1]); }
+    if (at[0] && at[1]) {
+      line.setAttribute("x1", at[0][0]); line.setAttribute("y1", at[0][1]); line.setAttribute("x2", at[1][0]);
+      line.setAttribute("y2", at[1][1]);
+    }
   };
 
   const paint = () => {  // at most one draw for each screen frame, and none when nothing changed
@@ -415,7 +429,10 @@ export function Model3D({ src, name, size, onPicture }) {
       if (f && e.type === "pointerup" && st.measuring && fingers.size === 1 && !f.move && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) < 5) mark(e);
       fingers.delete(e.pointerId); last = null;
     };
-    const wheel = (e) => { if (!sc.current) return; e.preventDefault(); sc.current.view.distance *= Math.exp((e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY) * 0.0012); paint(); };
+    const wheel = (e) => {
+      if (!sc.current) return; e.preventDefault();
+      sc.current.view.distance *= Math.exp((e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY) * 0.0012); paint();
+    };
     const key = (e) => {
       const s = sc.current, turn = { ArrowLeft: [0.12, 0], ArrowRight: [-0.12, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
       if (!s) return;
@@ -429,7 +446,8 @@ export function Model3D({ src, name, size, onPicture }) {
     const again = () => { if (st.measuring) return; sc.current?.reset(); paint(); };
     const menu = (e) => e.preventDefault();
     const lost = (e) => { e.preventDefault(); setError("The browser stopped drawing this model. Close it and open it again."); };
-    const on = [["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["keydown", key], ["dblclick", again], ["contextmenu", menu], ["webglcontextlost", lost]];
+    const on = [["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["keydown", key], ["dblclick", again],
+      ["contextmenu", menu], ["webglcontextlost", lost]];
     for (const [n, f] of on) cv.addEventListener(n, f);
     cv.addEventListener("wheel", wheel, { passive: false });
     return () => {
@@ -457,27 +475,41 @@ export function Model3D({ src, name, size, onPicture }) {
   /* the canvas is new for each file: a canvas keeps one drawing context for life, and the last model's was given back */
   return html`<div class=${"m3d " + backdrop + (measuring ? " measuring" : "")}>
     <canvas key=${src} ref=${canvas} tabindex="0" aria-label=${"3D model: " + (name || "")} hidden=${!!error}></canvas>
-    <svg class="m3d-over" ref=${over} aria-hidden="true"><line style="display:none" /><circle r="5" style="display:none" /><circle r="5" style="display:none" /></svg>
+    <svg class="m3d-over" ref=${over} aria-hidden="true"><line style="display:none" /><circle r="5" style="display:none" />
+      <circle r="5" style="display:none" /></svg>
     ${load && !error && html`<div class="m3d-wait" role="status"><${I} n="box" s=${34} />
       <p>${load.reading ? "Reading the model…" : "Loading the model…"}</p>
-      ${!load.reading && html`<div class="m3d-bar"><i style=${`width:${pct}%`}></i></div><small class="mono" translate="no">${size ? `${pct}% · ${GB(size)}` : `${pct}%`}</small>`}</div>`}
+      ${!load.reading && html`<div class="m3d-bar"><i style=${`width:${pct}%`}></i></div>
+        <small class="mono" translate="no">${size ? `${pct}% · ${GB(size)}` : `${pct}%`}</small>`}</div>`}
     ${error && html`<div class="m3d-wait" role="alert"><${I} n="box" s=${34} /><p>${error}</p></div>`}
     ${info && !error && html`<div class="m3d-bar2">
-      <span class="m3d-info">${info.points ? html`<span class="mono">${info.points.toLocaleString("en")}</span> points` : html`<span class="mono">${info.tris.toLocaleString("en")}</span> triangles`}${info.dims && html` · <span class="mono" title="Width × depth × height, in the units of the file (usually millimetres)">${info.dims.join(" × ")}</span>`}
-        ${solid && html`<span class=${"tag " + (sound ? "ok" : "warn")}>${sound ? "Closed solid" : solid.closed ? "Faces point inwards" : "Not a closed solid"}</span>`}
-        ${sound && solid.volume >= 10 && html`<span title="The volume, if the file is in millimetres"><span class="mono">${nice(solid.volume / 1000)}</span> cm³</span>`}</span>
-      <span class="m3d-hint">${!measuring ? "Drag to turn, scroll or pinch to zoom, right-drag to move" : length != null ? html`<span>Distance:</span> <b class="mono">${nice(length)}</b> <span>in the units of the file</span>` : "Click two points on the model"}</span>
+      <span class="m3d-info">${info.points ? html`<span class="mono">${info.points.toLocaleString("en")}</span> points` : html`<span class="mono">
+        ${info.tris.toLocaleString("en")}</span> triangles`}
+        ${info.dims && html` · <span class="mono" title="Width × depth × height, in the units of the file (usually millimetres)">
+        ${info.dims.join(" × ")}</span>`}
+        ${solid && html`<span class=${"tag " + (sound ? "ok" : "warn")}>
+          ${sound ? "Closed solid" : solid.closed ? "Faces point inwards" : "Not a closed solid"}</span>`}
+        ${sound && solid.volume >= 10 && html`<span title="The volume, if the file is in millimetres">
+          <span class="mono">${nice(solid.volume / 1000)}</span> cm³</span>`}</span>
+      <span class="m3d-hint">${!measuring ? "Drag to turn, scroll or pinch to zoom, right-drag to move" : length != null
+        ? html`<span>Distance:</span> <b class="mono">${nice(length)}</b> <span>in the units of the file</span>` : "Click two points on the model"}</span>
       <span class="m3d-acts">
         ${!info.points && html`<button class="btn sm" aria-pressed=${measuring} onClick=${measure}><${I} n="ruler" />Measure</button>`}
-${info.points && html`<button class="btn sm" aria-pressed=${over2} title="For a file that stands on its head. This browser remembers it for every splat file." onClick=${turnIt}><${I} n="arrow-up" />Turn over</button>`}
+${info.points && html`<button class="btn sm" aria-pressed=${over2} title="For a file that stands on its head. This browser remembers it for every splat file."
+  onClick=${turnIt}><${I} n="arrow-up" />Turn over</button>`}
         <button class="btn sm" aria-pressed=${turning} onClick=${() => setTurning(t => !t)}><${I} n="refresh-cw" />Turn</button>
-        <button class="btn sm" onClick=${() => setBackdrop(b => b === "dark" ? "light" : "dark")}><${I} n=${backdrop === "dark" ? "sun" : "moon"} />${backdrop === "dark" ? "Light background" : "Dark background"}</button>
+        <button class="btn sm" onClick=${() => setBackdrop(b => b === "dark" ? "light" : "dark")}><${I} n=${backdrop === "dark" ? "sun" : "moon"} />
+          ${backdrop === "dark" ? "Light background" : "Dark background"}</button>
         <button class="btn sm" onClick=${reset}><${I} n="maximize-2" />Reset view</button></span></div>`}
     ${info?.note && !error && html`<p class="m3d-note">${info.note}</p>`}
-    ${solid && !sound && !error && html`<p class="m3d-note">${solid.closed ? html`<span>This part is closed, but some of its faces point inwards.</span>` : html`<span>This part is not a closed solid.</span>`}
-      ${solid.open > 0 && html` <span>${solid.open === 1 ? "1 edge is open." : `${solid.open.toLocaleString("en")} edges are open.`}</span>`}${solid.many > 0 && html` <span>${solid.many === 1 ? "1 edge belongs to more than two faces." : `${solid.many.toLocaleString("en")} edges belong to more than two faces.`}</span>`}
+    ${solid && !sound && !error && html`<p class="m3d-note">
+      ${solid.closed ? html`<span>This part is closed, but some of its faces point inwards.</span>` : html`<span>This part is not a closed solid.</span>`}
+      ${solid.open > 0 && html` <span>${solid.open === 1 ? "1 edge is open." : `${solid.open.toLocaleString("en")} edges are open.`}</span>`}
+        ${solid.many > 0 && html` <span>
+        ${solid.many === 1 ? "1 edge belongs to more than two faces." : `${solid.many.toLocaleString("en")} edges belong to more than two faces.`}</span>`}
       <span> A slicer may repair it, or print it wrongly.</span></p>`}
-    ${kind === "stl" && info?.dims && Math.max(...info.dims) < 1 && !error && html`<p class="m3d-note">No side of this part is as long as one unit. Slicers read the units as millimetres: check its size before printing.</p>`}
+    ${kind === "stl" && info?.dims && Math.max(...info.dims) < 1 && !error
+      && html`<p class="m3d-note">No side of this part is as long as one unit. Slicers read the units as millimetres: check its size before printing.</p>`}
     ${sound && solid.pieces > 1 && !error && html`<p class="m3d-note">${`It is made of ${solid.pieces} separate pieces.`}</p>`}
   </div>`;
 }

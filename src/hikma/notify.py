@@ -5,9 +5,9 @@ import threading
 import time
 import urllib.request
 
-from . import events, settings, store, tailscale, webhooks
+from . import events, log, settings, store, tailscale, webhooks
 from .config import DATA, NTFY_URL, SHARES
-from .util import HikmaError, http
+from .util import NET_ERRORS, HikmaError, http
 
 NOTIFY_FILE = DATA / "notify.json"
 
@@ -34,7 +34,7 @@ PUSH_STYLE = {
 }
 
 
-def notify_config():
+def notify_config() -> dict:
     c = store.read_json(NOTIFY_FILE, {})
     changed = False
     if not c.get("topic"):  # a long random topic name: only someone who knows it can subscribe
@@ -49,26 +49,26 @@ def notify_config():
     return c
 
 
-def save_notify(c):
+def save_notify(c) -> None:
     store.write_json(NOTIFY_FILE, c)
 
 
-def push(text, kind="test", title="Hikma"):
+def push(text, kind="test", title="Hikma") -> bool:
     """Send one notification to the phone through the local ntfy server. Returns True if it was accepted."""
     c = notify_config()
     prio, tag = PUSH_STYLE.get(kind, ("3", "bell"))
     headers = {"Title": title, "Priority": prio, "Tags": tag}
-    if tailscale.share_url("dashboard"):
-        headers["Click"] = tailscale.share_url("dashboard")
+    if address := tailscale.share_url("dashboard"):
+        headers["Click"] = address
     req = urllib.request.Request(f"{NTFY_LOCAL}/{c['topic']}", data=text.encode(), headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status == 200
-    except Exception:
+    except NET_ERRORS:
         return False
 
 
-def maybe_push(kind, text, meta):
+def maybe_push(kind, text, meta) -> None:
     """Send an event to the phone and to webhooks, unless it is muted or a job too short to matter."""
     try:
         if kind not in NOTIFY_KINDS or is_muted(meta.get("key")):
@@ -81,11 +81,11 @@ def maybe_push(kind, text, meta):
         webhooks.send_all(kind, text)
         if c.get("enabled") and c.get("kinds", {}).get(kind, True):  # a kind added after the choices were saved is on
             threading.Thread(target=push, args=(text, kind), daemon=True).start()
-    except Exception as e:  # alerts are best effort: never break the action that caused them
-        print(f"alerts: {e}", flush=True)
+    except Exception as e:  # noqa: BLE001 - alerts never break the action that caused them
+        log.error("alerts", "an alert could not be sent", e)
 
 
-def notify_status():
+def notify_status() -> dict:
     c = notify_config()
     host = tailscale.tailscale_info().get("dns") or "localhost"
     port = SHARES.get("alerts", (2586,))[0]
@@ -102,7 +102,7 @@ def notify_status():
     }
 
 
-def notify_set(body, source="hikma"):
+def notify_set(body, source="hikma") -> str:
     c = notify_config()
     if "enabled" in body:
         c["enabled"] = bool(body["enabled"])
@@ -120,7 +120,7 @@ def notify_set(body, source="hikma"):
     return "Phone alert settings saved"
 
 
-def notify_test(source="hikma"):
+def notify_test(source="hikma") -> str:
     if http(NTFY_LOCAL + "/v1/health", timeout=2) is None:
         raise HikmaError("the phone alert server (ntfy) is not running. Start it: hikma start alerts")
     if not push("Test alert from your AI server. If you see this, phone alerts work.", "test"):
@@ -128,19 +128,19 @@ def notify_test(source="hikma"):
     return "Test alert sent. It should appear on your phone within a few seconds."
 
 
-def mute_state():
+def mute_state() -> dict:
     st = settings.settings().get("mute") or {}
     until = st.get("until") or 0
     keys = {k: v for k, v in (st.get("keys") or {}).items() if v > time.time()}
     return {"until": until if until > time.time() else None, "keys": keys}
 
 
-def is_muted(key=None):
+def is_muted(key=None) -> bool:
     m = mute_state()
     return bool(m["until"]) or (key in m["keys"])
 
 
-def mute_set(body, source="hikma"):
+def mute_set(body, source="hikma") -> str:
     hours = float(body.get("hours", 0))
     if not 0 <= hours <= 168:
         raise HikmaError("hours must be 0–168")

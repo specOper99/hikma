@@ -4,7 +4,7 @@
    It also presses the main buttons: chat, model settings, Create, and a mode switch.
 
      node scripts/browser-test.mjs                 run the checks
-     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, lists or access (each on ports of its own, so they can run together)
+     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, lists, access, theme or large (each on ports of its own, so they can run together)
      node scripts/browser-test.mjs --only access   can everyone use every page? With AXE=<path of axe.min.js> also axe's checks (CI has them)
      node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
      node scripts/browser-test.mjs --site <url>    check a built browser demo (scripts/build-demo-site.py) at that address
@@ -16,12 +16,13 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { quoted, themeTests } from "./browser-theme.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
-const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists", "access"], part = (p) => !only || only === p;
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists", "access", "theme", "large"], part = (p) => !only || only === p;
 if (only && !PARTS.includes(only)) { console.error(`--only takes one of: ${PARTS.join(", ")}`); process.exit(2); }
 const step = only ? PARTS.indexOf(only) * 100 + 100 : 0;
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097 + step), CDP = +(process.env.HIKMA_CDP_PORT || 9334 + step);
@@ -56,11 +57,11 @@ const until = async (expression, what, ms = 8000) => {
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 /* click the first visible button (or tab) whose text or label contains the words */
 const click = async (words, scope = "document") => {
-  /* a dialog or a list opened by the step before may not be on the page yet */
-  if (scope !== "document" && !await until(`!!(${scope})`, `the place of the "${words}" button`, 5000)) return false;
-  return evaluate(`(() => { const all = [...(${scope}).querySelectorAll("button, [role=tab]")];
-  const b = all.find(b => b.offsetParent !== null && !b.disabled && ((b.innerText || "") + " " + (b.getAttribute("aria-label") || "")).includes(${JSON.stringify(words)}));
-  if (b) b.click(); return !!b; })()`);
+  const found = `(() => { const all = [...((${scope})?.querySelectorAll("button, [role=tab]") || [])];
+  return all.find(b => b.offsetParent !== null && !b.disabled && ((b.innerText || "") + " " + (b.getAttribute("aria-label") || "")).includes(${quoted(words)})); })()`;
+  /* a dialog or a list opened by the step before may not be on the page yet, and a dialog is there a moment before it opens */
+  if (scope !== "document" && !await until(`!!${found}`, `the "${words}" button`, 5000)) return false;
+  return evaluate(`(() => { const b = ${found}; if (b) b.click(); return !!b; })()`);
 };
 const type = (selector, text) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false;
   Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, ${JSON.stringify(text)});
@@ -535,7 +536,8 @@ async function sortEveryList() {
   if (await evaluate(`${P}.querySelectorAll("th[aria-sort]").length`) !== 1) fail(where, "a second sort column is marked aria-sort too");
   await evaluate(`[...${P}.querySelectorAll(".lvc:not(:disabled)")][0].click()`);
   await until(`!!${P}.querySelector('button[aria-label*="(1 hidden)"], button[aria-label*="hidden)"]')`, "the View button saying that a column is hidden");
-  await click("Reset view", P); await evaluate(`[...${P}.querySelectorAll("button")].find(b => b.innerText.includes("Reset view")).click()`);
+  if (!await evaluate(`[...${P}.querySelectorAll("button")].some(b => b.innerText.includes("Reset view") && b.offsetParent)`)) await click("View", P);
+  await click("Reset view", P);
   await until(`${P}.querySelectorAll("thead sub").length === 0`, "the list as it was after Reset view");
   await evaluate(`localStorage.removeItem("hikma.lists"); location.hash = "#processes?proc.sort=mem"`); await send("Page.reload"); await sleep(400);
   await until(`${P}?.querySelector("th[aria-sort=ascending]")?.innerText.includes("Memory")`, "a sort order taken from the address");
@@ -675,7 +677,8 @@ try {
     else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push("console error: " + m.params.args.map(a => a.value ?? a.description ?? "").join(" ").slice(0, 200));
     else if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push(`${m.params.entry.text.slice(0, 160)} ${m.params.entry.url || ""}`);
   });
-  await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
+  if (process.env.HIKMA_SLOW) await send("Emulation.setCPUThrottlingRate", { rate: +process.env.HIKMA_SLOW });  // a slow machine, such as CI
+await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
 
   let visits = 0;
   const runs = [...(part("pages") ? ["en", "ar"].flatMap(lang => SIZES.map(size => [lang, size])) : []), ...(part("languages") ? OTHER.map(lang => [lang, SIZES[1]]) : [])];
@@ -692,6 +695,9 @@ try {
   if (!site && part("tools")) await useTheTools();
   if (!site && part("lists")) await sortEveryList();
   if (!site && part("access")) await everyoneCanUseIt();
+  const themes = themeTests({ send, evaluate, until, fail, click, open, visit, sleep, base, errors, SIZES, PAGES });
+  if (!site && part("theme")) await themes.theme();
+  if (!site && part("large")) await themes.large();
   if (site) {
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
     errors.length = 0;

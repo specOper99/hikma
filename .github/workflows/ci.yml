@@ -59,8 +59,10 @@ jobs:
         run: find src/hikma/static/js -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Check that every import resolves to an export
         run: node scripts/check-imports.mjs
-      - name: Every list sorts, filters and remembers; none is built by hand
-        run: node scripts/check-list.mjs
+      - name: Short lines, files of a sensible size, no list built by hand, no text that becomes markup
+        run: node scripts/check-js.mjs
+      - name: Test the front end's logic without a browser
+        run: node --test tests/js/*.test.mjs
       - name: What a browser fetches stays within its budget
         run: node scripts/check-size.mjs
       - name: Text can be read in every theme

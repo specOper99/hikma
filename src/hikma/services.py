@@ -8,7 +8,7 @@ from .config import ALL, COMFY_LOG, DASH_UNIT, SERVICES, SHARES
 from .util import HikmaError, http, run, tail_text
 
 
-def systemctl(kind, *args):
+def systemctl(kind, *args) -> tuple[int, str]:
     base = ["systemctl", "--no-ask-password"] + (["--user"] if kind == "user" else [])
     return run(base + list(args), timeout=120)
 
@@ -16,7 +16,7 @@ def systemctl(kind, *args):
 _detail_cache = {}
 
 
-def service_detail(name):
+def service_detail(name) -> dict:
     """Fixed description, with full model names for the llama.cpp servers (looked up once)."""
     base = SERVICES[name]["detail"]
     if name not in ("chat", "speech"):
@@ -38,7 +38,7 @@ def service_detail(name):
     return _detail_cache[name]
 
 
-def unit_info(kind, unit):
+def unit_info(kind, unit) -> dict:
     _rc, out = systemctl(
         kind,
         "show",
@@ -69,7 +69,7 @@ def unit_info(kind, unit):
     }
 
 
-def docker_info(container):
+def docker_info(container) -> dict:
     rc, out = run(
         [
             "docker",
@@ -89,7 +89,7 @@ def docker_info(container):
         try:  # 2026-12-21T16:55:01.123456789Z -> trim to microseconds for fromisoformat
             base, _, frac = started.rstrip("Z").partition(".")
             since = int(datetime.fromisoformat(base + "." + (frac + "000000")[:6] + "+00:00").timestamp())
-        except Exception:
+        except (ValueError, AttributeError):
             pass
     return {
         "active": active,
@@ -100,7 +100,7 @@ def docker_info(container):
     }
 
 
-def service_status(name):
+def service_status(name) -> dict:
     s = SERVICES[name]
     info = docker_info(s["container"]) if s["kind"] == "docker" else unit_info(s["kind"], s["unit"])
     info.update(
@@ -117,7 +117,7 @@ def service_status(name):
     return info
 
 
-def _service_action(name, action):
+def _service_action(name, action) -> str:
     s = SERVICES[name]
     if s["kind"] == "docker":
         rc, out = run(["docker", action, s["container"]], timeout=120)
@@ -133,7 +133,7 @@ def _service_action(name, action):
     return f"{s['label']}: {action} done"
 
 
-def service_action(name, action, source="hikma"):
+def service_action(name, action, source="hikma") -> str:
     if action not in ("start", "stop", "restart"):
         raise HikmaError("action must be start, stop or restart")
     if action != "start" and name in ("all", "chat", "comfyui"):
@@ -155,7 +155,7 @@ def service_action(name, action, source="hikma"):
     return msg
 
 
-def boot_action(name, on, source="hikma"):
+def boot_action(name, on, source="hikma") -> str:
     if name not in SERVICES:
         raise HikmaError(f"unknown service '{name}'")
     s = SERVICES[name]
@@ -171,7 +171,7 @@ def boot_action(name, on, source="hikma"):
     return f"{s['label']}: {'starts' if on else 'does not start'} at boot"
 
 
-def logs(name, n=100):
+def logs(name, n=100) -> str:
     n = max(1, min(int(n), 1000))
     if name == "dashboard":
         _, out = run(["journalctl", "--user", "-u", DASH_UNIT, "-n", str(n), "--no-pager", "-o", "short-iso"])

@@ -18,10 +18,11 @@ import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
+from typing import IO, Any
 
-from . import comfy, events, llm, services, store, system
+from . import comfy, events, llm, log, services, store, system
 from .config import APT_LOG, CHAT_MODELS, COMFY_DIR, COMFY_MODELS, DATA, HELPER, LLAMA_DIR, SPEECH_UNIT, STAGING
-from .util import HikmaError, run
+from .util import BAD_DATA, NET_ERRORS, HikmaError, run
 
 HF = "https://huggingface.co"
 
@@ -32,21 +33,21 @@ MODEL_EXT = (".gguf", ".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".onnx", "
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,150}$")
 
 
-def gb(n):
+def gb(n) -> str:
     return f"{(n or 0) / 1e9:.1f} GB"
 
 
 _helper = {"t": 0, "ok": False}
 
 
-def helper_ok():
+def helper_ok() -> bool:
     if time.time() - _helper["t"] > 60:
         ok = os.path.exists(HELPER) and run(["sudo", "-n", HELPER, "status"], timeout=10)[0] == 0
         _helper.update(t=time.time(), ok=ok)
     return _helper["ok"]
 
 
-def root(*args, timeout=120):
+def root(*args, timeout=120) -> str:
     if not os.path.exists(HELPER):
         raise HikmaError("the root helper is not installed yet: run  sudo bash root/install.sh  once from the Hikma folder")
     rc, out = run(["sudo", "-n", HELPER, *args], timeout=timeout)
@@ -64,7 +65,7 @@ TASKS = {}
 _tlock = threading.Lock()
 
 
-def task(kind, title, fn, *args):
+def task(kind, title, fn, *args) -> dict:
     """Run fn(t, *args) in a thread; t.update(...) / t.log(...) report progress."""
     tid = uuid.uuid4().hex[:10]
     t = {
@@ -80,11 +81,11 @@ def task(kind, title, fn, *args):
     }
 
     class T:
-        def update(self, **kw):
+        def update(self, **kw) -> None:
             with _tlock:
                 t.update(kw)
 
-        def log(self, line):
+        def log(self, line) -> None:
             with _tlock:
                 t["log"] = (t["log"] + [line])[-200:]
 
@@ -95,7 +96,7 @@ def task(kind, title, fn, *args):
     with _tlock:
         TASKS[tid] = t
 
-    def runner():
+    def runner() -> None:
         try:
             msg = fn(handle, *args)
             t.update(status="done", detail=msg or t["detail"], progress=100 if t["progress"] is not None else None)
@@ -106,7 +107,7 @@ def task(kind, title, fn, *args):
                 t.get("source", "dashboard"),
                 {"took": int(time.time() - t["started"])},
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a task ends as failed, whatever its reason
             t.update(status="cancelled" if handle.cancelled else "failed", detail=str(e))
             if not handle.cancelled:
                 events.log_event(
@@ -120,7 +121,7 @@ def task(kind, title, fn, *args):
     return t
 
 
-def tasks_public():
+def tasks_public() -> list[dict]:
     with _tlock:
         items = [{k: v for k, v in t.items() if k != "_h"} for t in TASKS.values()]
     # newest first; finished tasks older than a day drop off. Every unfinished task is listed, however many
@@ -129,7 +130,7 @@ def tasks_public():
     return [t for t in items if not t["ended"]] + [t for t in items if t["ended"]][:30]
 
 
-def task_cancel(tid, source="hikma"):
+def task_cancel(tid, source="hikma") -> str:
     t = TASKS.get(tid)
     if not t or t["status"] != "running":
         raise HikmaError("that task is not running")
@@ -137,7 +138,7 @@ def task_cancel(tid, source="hikma"):
     return "Cancelling…"
 
 
-def task_clear(source="hikma", ids=None):
+def task_clear(source="hikma", ids=None) -> str:
     """Take finished tasks off the list: the named ones, or all of them."""
     with _tlock:
         gone = [k for k, t in TASKS.items() if t["status"] != "running" and (ids is None or k in ids)]
@@ -150,26 +151,24 @@ def task_clear(source="hikma", ids=None):
 _inv = {"t": 0, "v": None}
 
 
-def inventory(fresh=False):
-    if not fresh and time.time() - _inv["t"] < 20 and _inv["v"]:
-        return _inv["v"]
-    meta = llm.model_meta()
-    listed = {m["id"]: m for m in (llm.models() or [])}
-    used = {}
-    presets = []
-    for pid, kv in meta.items():
+def _gguf_parts(path: str) -> list[str]:
+    """Every file of a model that is split into parts, from the name of its first."""
+    m = re.match(r"(.*)-\d{5}-of-(\d{5})\.gguf$", path)
+    return [f"{m.group(1)}-{i:05d}-of-{m.group(2)}.gguf" for i in range(1, int(m.group(2)) + 1)] if m else [path]
+
+
+def _preset_rows(listed: dict, used: dict[str, list]) -> list[dict]:
+    """The chat models that are set up; `used` learns which files each of them needs."""
+    rows = []
+    for pid, kv in llm.model_meta().items():
         files = []
         for key, role in (("model", "model"), ("mmproj", "vision"), ("spec-draft-model", "draft"), ("lora", "lora")):
-            if not kv.get(key):
-                continue
-            m = re.match(r"(.*)-\d{5}-of-(\d{5})\.gguf$", kv[key])
-            parts = [f"{m.group(1)}-{i:05d}-of-{m.group(2)}.gguf" for i in range(1, int(m.group(2)) + 1)] if m else [kv[key]]
-            for p in parts:
+            for p in _gguf_parts(kv[key]) if kv.get(key) else []:
                 rp = os.path.realpath(p)
                 used.setdefault(rp, []).append(pid)
                 files.append({"path": rp, "role": role})
         st = listed.get(pid)
-        presets.append(
+        rows.append(
             {
                 "id": pid,
                 "name": kv.get("name") or pid,
@@ -182,58 +181,54 @@ def inventory(fresh=False):
                 "status": st["status"] if st else ("pending restart" if listed else "unknown"),
             }
         )
+    return rows
+
+
+def _file_row(p: Path, root: Path) -> dict | None:
+    """A model file's place, size and age; None when it is gone, or a link to nothing."""
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    return {"path": str(p), "rel": str(p.relative_to(root)), "size": st.st_size, "mtime": int(st.st_mtime)}
+
+
+def _chat_files(used: dict[str, list]) -> list[dict]:
+    files = []
+    for p in sorted(CHAT_MODELS.rglob("*.gguf")) if CHAT_MODELS.is_dir() else []:
+        if row := _file_row(p, CHAT_MODELS):
+            rp = os.path.realpath(p)
+            files.append({**row, "path": rp, "used_by": used.get(rp, [])})
+    return files
+
+
+def _comfy_folders() -> list[dict]:
+    """The model folders of ComfyUI that hold something, their largest files first."""
+    out = []
+    for folder in sorted(x for x in COMFY_MODELS.iterdir() if x.is_dir()) if COMFY_MODELS.is_dir() else []:
+        found = (p for p in folder.rglob("*") if p.suffix.lower() in MODEL_EXT and (p.is_file() or p.is_symlink()))
+        items = [{**row, "link": p.is_symlink()} for p in found if (row := _file_row(p, COMFY_MODELS)) and row["size"] >= 1_000_000]
+        if items:
+            out.append({"folder": folder.name, "size": sum(i["size"] for i in items), "files": sorted(items, key=lambda i: -i["size"])})
+    return out
+
+
+def inventory(fresh=False) -> dict:
+    if not fresh and time.time() - _inv["t"] < 20 and _inv["v"]:
+        return _inv["v"]
+    listed = {m["id"]: m for m in (llm.models() or [])}
+    used: dict[str, list] = {}
+    presets = _preset_rows(listed, used)
     _rc, unit = run(["systemctl", "cat", SPEECH_UNIT])
     for p in re.findall(r"(/\S+\.gguf)", unit or ""):
         used.setdefault(os.path.realpath(p), []).append("speech")
-    files = []
-    if CHAT_MODELS.is_dir():
-        for p in sorted(CHAT_MODELS.rglob("*.gguf")):
-            try:
-                st = p.stat()
-            except OSError:
-                continue
-            rp = os.path.realpath(p)
-            files.append(
-                {
-                    "path": rp,
-                    "rel": str(p.relative_to(CHAT_MODELS)),
-                    "size": st.st_size,
-                    "mtime": int(st.st_mtime),
-                    "used_by": used.get(rp, []),
-                }
-            )
-    comfy_dirs = []
-    if COMFY_MODELS.is_dir():
-        for folder in sorted(x for x in COMFY_MODELS.iterdir() if x.is_dir()):
-            items = []
-            for p in folder.rglob("*"):
-                if p.suffix.lower() in MODEL_EXT and (p.is_file() or p.is_symlink()):
-                    try:
-                        st = p.stat()
-                    except OSError:
-                        continue
-                    if st.st_size < 1_000_000:
-                        continue
-                    items.append(
-                        {
-                            "path": str(p),
-                            "rel": str(p.relative_to(COMFY_MODELS)),
-                            "size": st.st_size,
-                            "mtime": int(st.st_mtime),
-                            "link": p.is_symlink(),
-                        }
-                    )
-            if items:
-                comfy_dirs.append(
-                    {"folder": folder.name, "size": sum(i["size"] for i in items), "files": sorted(items, key=lambda i: -i["size"])}
-                )
-    du = shutil.disk_usage("/")
+    du = system.disk()
     v = {
         "presets": presets,
-        "chat_files": files,
-        "comfy": comfy_dirs,
+        "chat_files": _chat_files(used),
+        "comfy": _comfy_folders(),
         "comfy_folders": sorted(x.name for x in COMFY_MODELS.iterdir() if x.is_dir()) if COMFY_MODELS.is_dir() else [],
-        "disk": {"total": du.total, "free": du.free},
+        "disk": {"total": du["total"], "free": du["free"]},
         "helper": helper_ok(),
         "router_presets": sorted(listed),
     }
@@ -241,7 +236,7 @@ def inventory(fresh=False):
     return v
 
 
-def chat_files_delete(paths, source="hikma"):
+def chat_files_delete(paths, source="hikma") -> str:
     paths = [str(p) for p in paths]
     root("remove-files", *paths)
     _inv["t"] = 0
@@ -249,7 +244,7 @@ def chat_files_delete(paths, source="hikma"):
     return f"Deleted {len(paths)} file{'s' if len(paths) > 1 else ''}"
 
 
-def preset_remove(pid, delete_files=False, source="hikma"):
+def preset_remove(pid, delete_files=False, source="hikma") -> str:
     ms = {m["id"]: m for m in (llm.models() or [])}
     if pid in ms and ms[pid]["status"] in ("loaded", "loading"):
         raise HikmaError(f"{llm.model_label(pid)} is loaded; unload it first")
@@ -278,7 +273,7 @@ SETTINGS_HELPER = 4  # the root helper version that can change a preset and inst
 TEMPLATE_MAX = 256 * 1024
 
 
-def preset_add(pid, model, mmproj=None, draft=None, ctx=None, source="hikma", extra=None):
+def preset_add(pid, model, mmproj=None, draft=None, ctx=None, source="hikma", extra=None) -> str:
     args = [pid, f"model={model}"]
     for k, v in (extra or {}).items():  # checked again by the root helper
         if k not in PRESET_EXTRA:
@@ -350,7 +345,7 @@ def preset_changes(body: dict) -> tuple[list[str], str | None, list[str]]:
     return args, template, said
 
 
-def preset_set(pid, body, source="hikma"):
+def preset_set(pid, body, source="hikma") -> str:
     """Change a chat model's context length, thinking limit, LoRA or chat template."""
     if not any(p["id"] == pid for p in inventory(fresh=True)["presets"]):
         raise HikmaError(f"no chat model named {pid}")
@@ -374,7 +369,7 @@ def preset_set(pid, body, source="hikma"):
     return f"Changed {pid}: {', '.join(said)}. Restart the chat server to apply."
 
 
-def preset_template(pid):
+def preset_template(pid) -> dict:
     """The chat template a preset uses in place of the model's built-in one, for the settings form."""
     path = llm.model_meta().get(pid or "", {}).get("chat-template-file")
     if not path:
@@ -385,7 +380,7 @@ def preset_template(pid):
         raise HikmaError(f"could not read the chat template: {e}") from e
 
 
-def comfy_delete(paths, source="hikma"):
+def comfy_delete(paths, source="hikma") -> str:
     done = []
     for p in paths:
         p = Path(p)
@@ -402,7 +397,7 @@ def comfy_delete(paths, source="hikma"):
     return f"Deleted {len(done)} file{'s' if len(done) > 1 else ''}"
 
 
-def hf_headers():
+def hf_headers() -> dict:
     h = {"User-Agent": "hikma"}
     tok = Path.home() / ".cache/huggingface/token"
     if tok.exists():
@@ -410,7 +405,7 @@ def hf_headers():
     return h
 
 
-def hf_get(url, timeout=20):
+def hf_get(url, timeout=20) -> Any:
     req = urllib.request.Request(url, headers=hf_headers())
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -419,11 +414,11 @@ def hf_get(url, timeout=20):
         raise HikmaError(
             f"Hugging Face answered {e.code}" + (" (this model needs a login or accepted terms)" if e.code in (401, 403) else "")
         ) from None
-    except Exception as e:
+    except NET_ERRORS as e:
         raise HikmaError(f"could not reach Hugging Face: {e}") from None
 
 
-def hf_search(q, kind="gguf", limit=24):
+def hf_search(q, kind="gguf", limit=24) -> list:
     q = (q or "").strip()[:100]
     if not q:
         return []
@@ -448,7 +443,7 @@ def hf_search(q, kind="gguf", limit=24):
     ]
 
 
-def hf_files(repo, get=None):
+def hf_files(repo, get=None) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]*/[\w.-]+", repo or "", re.ASCII):
         raise HikmaError("repository must look like owner/name")
     url = f"{HF}/api/models/{repo}/tree/main?recursive=true"
@@ -516,7 +511,7 @@ def preset_files(installed: list[str]) -> tuple[str | None, str | None, str | No
 DL_FILE = None  # set in load_downloads
 
 
-def load_downloads():
+def load_downloads() -> None:
     global DL_FILE
     DL_FILE = DATA / "downloads.json"
     try:
@@ -526,8 +521,8 @@ def load_downloads():
                 t["status"], t["detail"], t["interrupted"] = "failed", "stopped by a restart", True
             t["_h"] = None
             TASKS[t["id"]] = t
-    except Exception:
-        pass
+    except BAD_DATA as e:
+        log.warning("downloads", "the list of earlier downloads could not be read", e)
 
 
 def resume_body(t: dict) -> dict | None:
@@ -549,7 +544,7 @@ def resume_interrupted(delay: float = 15, waits: tuple = RESUME_WAITS) -> None:
     After a power cut the router is starting too, so the internet may be away for minutes: a download that
     cannot reach Hugging Face stays marked and is tried again, also by the next start of the dashboard."""
 
-    def work():
+    def work() -> None:
         time.sleep(delay)  # let the network and Tailscale come up after a reboot
         for wait in (*waits, None):
             offline = False
@@ -568,7 +563,7 @@ def resume_interrupted(delay: float = 15, waits: tuple = RESUME_WAITS) -> None:
                     else:
                         t["detail"] = f"stopped by a restart; could not resume: {e}"
             save_downloads()
-            if not offline:
+            if not offline or wait is None:
                 break
             time.sleep(wait)
 
@@ -581,7 +576,7 @@ def start() -> None:
     resume_interrupted()
 
 
-def save_downloads():
+def save_downloads() -> None:
     if DL_FILE is None:
         return
     with _tlock:
@@ -590,11 +585,11 @@ def save_downloads():
         # every download that is not finished is kept, so it resumes after a restart; of the finished, the newest 30
         open_ = [t for t in items if t["status"] == "running" or t.get("interrupted")]
         store.write_json(DL_FILE, open_ + [t for t in items if t not in open_][-30:])
-    except Exception:
-        pass
+    except OSError as e:
+        log.warning("downloads", "the list of downloads could not be saved", e)
 
 
-def download_start(body, source="hikma"):
+def download_start(body, source="hikma") -> str:
     repo, files = body.get("repo"), body.get("files") or []
     target = body.get("target")  # "chat" or "comfy:<folder>"
     if not files or not isinstance(files, list):
@@ -647,7 +642,7 @@ def download_start(body, source="hikma"):
     return f"Download started ({gb(need)})"
 
 
-def _download(t, repo, files, target, subdir, preset):
+def _download(t, repo, files, target, subdir, preset) -> str:
     job = STAGING / ("dl-" + hashlib.sha1((repo + "|" + "|".join(f["path"] for f in files)).encode()).hexdigest()[:12])
     job.mkdir(parents=True, exist_ok=True)
     lock = lock_job(job)  # held until this function returns
@@ -660,7 +655,7 @@ def _download(t, repo, files, target, subdir, preset):
             job.rmdir()  # only succeeds when nothing partial is left
 
 
-def lock_job(job: Path):
+def lock_job(job: Path) -> IO[str]:
     """An exclusive lock on one download's staging folder, so two processes never write the same partial file."""
     f = open(job / ".lock", "w")  # noqa: SIM115 - the open file is the lock
     try:
@@ -671,94 +666,123 @@ def lock_job(job: Path):
     return f
 
 
-def _download_locked(t, repo, files, target, subdir, preset, job):
-    total = sum(f["size"] for f in files)
-    done_before = 0
-    for _i, f in enumerate(files):
-        name = Path(f["path"]).name
-        part, final = job / (name + ".part"), job / name
-        h = hashlib.sha256()
-        have = 0
-        if final.exists() and final.stat().st_size == f["size"]:
-            have = f["size"]
-        else:
-            if part.exists():
-                with open(part, "rb") as fh:  # resume: hash what is already there
-                    while chunk := fh.read(8 << 20):
-                        h.update(chunk)
-                have = part.stat().st_size
-            url = f"{HF}/{repo}/resolve/main/{urllib.parse.quote(f['path'])}"
-            tries = 0
-            while have < f["size"]:  # resume after dropped connections instead of failing
-                tries += 1
-                try:
-                    req = urllib.request.Request(url, headers={**hf_headers(), **({"Range": f"bytes={have}-"} if have else {})})
-                    with urllib.request.urlopen(req, timeout=60) as r, open(part, "ab" if have else "wb") as out:
-                        if have and r.status != 206:  # server ignored the range: start over
-                            out.truncate(0)
-                            have = 0
-                            h = hashlib.sha256()
-                        t0, b0 = time.time(), have
-                        while True:
-                            if t.cancelled:
-                                raise HikmaError("cancelled; the partial file is kept, so starting again resumes")
-                            chunk = r.read(4 << 20)
-                            if not chunk:
-                                break
-                            out.write(chunk)
-                            h.update(chunk)
-                            have += len(chunk)
-                            tries = 0
-                            el = time.time() - t0
-                            speed = (have - b0) / el if el > 1 else None
-                            left = (total - done_before - have) / speed if speed else None
-                            t.update(
-                                progress=round((done_before + have) / total * 100, 1),
-                                detail=f"{name}: {gb(have)} of {gb(f['size'])}"
-                                + (f" · {gb(speed)}/s" if speed else "")
-                                + (f" · about {int(left // 60)} min left" if left else ""),
-                                speed=speed,
-                                done_bytes=done_before + have,
-                            )
-                except HikmaError:
-                    raise
-                except (OSError, http.client.HTTPException) as e:
-                    if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404):
-                        raise HikmaError(f"{name}: the server refused the download ({e.code})") from None
-                    if tries >= 30:
-                        raise HikmaError(
-                            f"{name}: the connection kept failing ({e}); the partial file is kept, so starting again resumes"
-                        ) from None
-                    t.update(detail=f"{name}: connection dropped at {gb(have)}, retrying ({tries})…")
-                    time.sleep(min(60, 5 * tries))
-                    continue
-                if have < f["size"] and tries >= 30:
-                    raise HikmaError(
-                        f"{name} stopped early ({have} of {f['size']} bytes); the partial file is kept, so starting again resumes"
-                    )
-            if f.get("sha256"):
-                t.update(detail=f"Checking {name}…")
-                if h.hexdigest() != f["sha256"]:
-                    part.unlink(missing_ok=True)
-                    raise HikmaError(f"{name} failed its checksum and was deleted; start again")
-            elif have != f["size"]:
-                raise HikmaError(f"{name} is incomplete ({have} of {f['size']} bytes)")
-            part.rename(final)
-        done_before += f["size"]
-        t.log(f"{name}: downloaded and verified")
-    # install
+KEPT = "the partial file is kept, so starting again resumes"
+DOWNLOAD_TRIES = 30  # in a row, without a single byte in between
+
+
+class _Part:
+    """The unfinished file of a download: how much of it is there, and the checksum of that much."""
+
+    def __init__(self, path: Path) -> None:
+        self.path, self.have, self.sha = path, 0, hashlib.sha256()
+        if path.exists():
+            with open(path, "rb") as fh:  # to resume, what is already there is read once
+                while chunk := fh.read(8 << 20):
+                    self.sha.update(chunk)
+            self.have = path.stat().st_size
+
+    def add(self, out, chunk: bytes) -> None:
+        out.write(chunk)
+        self.sha.update(chunk)
+        self.have += len(chunk)
+
+    def start_over(self, out) -> None:
+        out.truncate(0)
+        self.have, self.sha = 0, hashlib.sha256()
+
+
+def _stream(t, r, out, part: _Part, f: dict, before: int, total: int) -> int:
+    """Copy one answer of the server into the partial file, saying how far it is. Returns the bytes copied."""
+    name, t0, b0 = Path(f["path"]).name, time.time(), part.have
+    while True:
+        if t.cancelled:
+            raise HikmaError(f"cancelled; {KEPT}")
+        chunk = r.read(4 << 20)
+        if not chunk:
+            return part.have - b0
+        part.add(out, chunk)
+        el = time.time() - t0
+        speed = (part.have - b0) / el if el > 1 else None
+        left = (total - before - part.have) / speed if speed else None
+        t.update(
+            progress=round((before + part.have) / total * 100, 1),
+            detail=f"{name}: {gb(part.have)} of {gb(f['size'])}"
+            + (f" · {gb(speed)}/s" if speed else "")
+            + (f" · about {int(left // 60)} min left" if left else ""),
+            speed=speed,
+            done_bytes=before + part.have,
+        )
+
+
+def _fetch(t, repo: str, f: dict, part: _Part, before: int, total: int) -> None:
+    """Fill the partial file, going on after dropped connections."""
+    name, tries = Path(f["path"]).name, 0
+    url = f"{HF}/{repo}/resolve/main/{urllib.parse.quote(f['path'])}"
+    while part.have < f["size"]:
+        tries += 1
+        start = part.have
+        try:
+            req = urllib.request.Request(url, headers={**hf_headers(), **({"Range": f"bytes={start}-"} if start else {})})
+            with urllib.request.urlopen(req, timeout=60) as r, open(part.path, "ab" if start else "wb") as out:
+                if start and r.status != 206:  # the server sends the whole file again
+                    part.start_over(out)
+                    start = 0
+                _stream(t, r, out, part, f, before, total)
+        except (OSError, http.client.HTTPException) as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404):
+                raise HikmaError(f"{name}: the server refused the download ({e.code})") from None
+            tries = 1 if part.have > start else tries
+            if tries >= DOWNLOAD_TRIES:
+                raise HikmaError(f"{name}: the connection kept failing ({e}); {KEPT}") from None
+            t.update(detail=f"{name}: connection dropped at {gb(part.have)}, retrying ({tries})…")
+            time.sleep(min(60, 5 * tries))
+            continue
+        tries = 1 if part.have > start else tries
+        if part.have < f["size"] and tries >= DOWNLOAD_TRIES:
+            raise HikmaError(f"{name} stopped early ({part.have} of {f['size']} bytes); {KEPT}")
+
+
+def _get_file(t, repo: str, f: dict, job: Path, before: int, total: int) -> None:
+    """One file of a download, whole and checked, under its own name in the job's folder."""
+    name = Path(f["path"]).name
+    final = job / name
+    if final.exists() and final.stat().st_size == f["size"]:
+        return  # it was checked before it got this name
+    part = _Part(job / (name + ".part"))
+    _fetch(t, repo, f, part, before, total)
+    if f.get("sha256"):
+        t.update(detail=f"Checking {name}…")
+        if part.sha.hexdigest() != f["sha256"]:
+            part.path.unlink(missing_ok=True)
+            raise HikmaError(f"{name} failed its checksum and was deleted; start again")
+    elif part.have != f["size"]:
+        raise HikmaError(f"{name} is incomplete ({part.have} of {f['size']} bytes)")
+    part.path.rename(final)
+
+
+def _install_files(t, files: list[dict], target: str, subdir: str, job: Path) -> list[str]:
     installed = []
     for f in files:
         name = Path(f["path"]).name
         if target == "chat":
             t.update(detail=f"Installing {name}…")
             installed.append(root("install-model", str(job / name), subdir, timeout=600).splitlines()[-1])
-        else:
-            dest = COMFY_MODELS / subdir / name
-            if dest.exists():
-                raise HikmaError(f"{dest} already exists")
-            os.replace(job / name, dest)
-            installed.append(str(dest))
+            continue
+        dest = COMFY_MODELS / subdir / name
+        if dest.exists():
+            raise HikmaError(f"{dest} already exists")
+        os.replace(job / name, dest)
+        installed.append(str(dest))
+    return installed
+
+
+def _download_locked(t, repo, files, target, subdir, preset, job) -> str:
+    total, before = sum(f["size"] for f in files), 0
+    for f in files:
+        _get_file(t, repo, f, job, before, total)
+        before += f["size"]
+        t.log(f"{Path(f['path']).name}: downloaded and verified")
+    installed = _install_files(t, files, target, subdir, job)
     try:
         job.rmdir()
     except OSError:
@@ -766,7 +790,7 @@ def _download_locked(t, repo, files, target, subdir, preset, job):
     _inv["t"] = 0
     from . import newer  # imported here: that module imports this one
 
-    with contextlib.suppress(Exception):  # where each file came from, for the check for newer models
+    with contextlib.suppress(OSError, *BAD_DATA):  # where each file came from, for the check for newer models
         newer.record_download(repo, files, [os.path.realpath(p) if target == "chat" else p for p in installed])
     msg = f"installed {len(installed)} file{'s' if len(installed) > 1 else ''}"
     if target == "chat" and preset:
@@ -780,8 +804,8 @@ def _download_locked(t, repo, files, target, subdir, preset, job):
 _updates = {"checked": None, "items": [], "reboot": False}
 
 
-def system_info():
-    def ver(cmd):
+def system_info() -> dict:
+    def ver(cmd) -> str | None:
         rc, out = run(cmd, timeout=10)
         return out.strip().splitlines()[0] if rc == 0 and out.strip() else None
 
@@ -802,8 +826,8 @@ def system_info():
     }
 
 
-def updates_check(source="hikma"):
-    def work(t):
+def updates_check(source="hikma") -> str:
+    def work(t) -> str:
         t.update(detail="Refreshing package lists…")
         out = root("apt-update", timeout=600)
         items = []
@@ -819,11 +843,11 @@ def updates_check(source="hikma"):
     return "Checking for updates…"
 
 
-def updates_install(source="hikma"):
+def updates_install(source="hikma") -> str:
     if any(x["kind"] == "updates" and x["status"] == "running" for x in TASKS.values()):
         raise HikmaError("an update task is already running")
 
-    def work(t):
+    def work(t) -> str:
         log = APT_LOG
         start = log.stat().st_size if log.exists() else 0
         th = threading.Thread(target=lambda: t.update(result=root("apt-upgrade", timeout=7200)), daemon=True)
@@ -849,7 +873,7 @@ def updates_install(source="hikma"):
     return "Installing updates…"
 
 
-def reboot(body, source="hikma"):
+def reboot(body, source="hikma") -> str:
     if (body or {}).get("confirm") != "restart":
         raise HikmaError('type "restart" to confirm')
     from . import booking, status  # here: both need this module's tasks
@@ -868,7 +892,7 @@ def reboot(body, source="hikma"):
     return "Restarting now. The dashboard will be back in about a minute."
 
 
-def cleanup(kind, source="hikma"):
+def cleanup(kind, source="hikma") -> str:
     if kind == "docker":
         _rc, out = run(["docker", "image", "prune", "-f"], timeout=300)
         _rc2, out2 = run(["docker", "builder", "prune", "-f"], timeout=300)
@@ -908,8 +932,8 @@ def staging_size() -> int:
         return 0
 
 
-def cleanup_sizes():
-    def size(p):
+def cleanup_sizes() -> dict:
+    def size(p) -> int:
         return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file()) if Path(p).exists() else 0
 
     _rc, out = run(["journalctl", "--disk-usage"], timeout=10)

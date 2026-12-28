@@ -7,6 +7,8 @@ Start with `hikma doctor` (is it set up?) and the Health page (does it work?). B
 | "forbidden" when opening the dashboard | You are not signed in to Tailscale as the machine's owner, or your login has no role. See *Giving someone else access* in [setup.md](setup.md). |
 | "Tailscale is still starting" | Normal for a few seconds after a restart. If it stays, run `tailscale status`. |
 | The page stays on "Connecting…" | The service is down: `systemctl --user status hikma`, then `journalctl --user -u hikma -n 50`. |
+| Something went wrong and you want to know why | `journalctl --user -u hikma -p warning` shows only what went wrong. For one failed request, look up its `X-Request-Id` (browser tools, Network): `journalctl --user -u hikma \| grep request=<number>`. |
+| You watch your servers with another program | Let it ask `http://127.0.0.1:8090/readyz`: 200 when Hikma is up and has looked at the machine, 503 until then. No login is needed, and it says nothing else. |
 | "the root helper is not installed yet" | Run `sudo bash root/install.sh` once, from the Hikma folder. |
 | "the file must be in the staging folder" when a model or a chat template is installed | Hikma and the root helper name different staging folders. `hikma doctor` shows both and the line to change. The helper uses `~/.local/share/hikma/staging` unless root set `staging_dir` in `/etc/hikma/root.toml`. |
 | The setup check still reports an old root helper after installing | The installer writes `/usr/local/sbin/hikma-root`. If `helper` under `[admin]` in your settings names another file, point it there and restart Hikma. `hikma doctor` shows the line to use. |

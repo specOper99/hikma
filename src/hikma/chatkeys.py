@@ -27,6 +27,7 @@ import threading
 import time
 import urllib.parse
 from http.client import HTTPConnection
+from pathlib import Path
 
 from . import events, llm, store, tailscale
 from .config import DASH_PORT, DATA, LLAMA
@@ -42,17 +43,21 @@ KEYS_MOST = 100
 _lock = threading.Lock()
 
 
-def _file():
+def _file() -> Path:
     return DATA / "chat-keys.json"
 
 
-def _usage_file():
+def _usage_file() -> Path:
     return DATA / "chat-key-usage.json"
 
 
-def _load(file) -> dict | list:
-    counts = file == _usage_file()
-    return store.read_json(file, {} if counts else [], backup=counts)
+def _keys() -> list[dict]:
+    return store.read_json(_file(), [], backup=False)
+
+
+def _usage() -> dict[str, dict]:
+    """{day: {key id: [requests, tokens read, tokens written]}}"""
+    return store.read_json(_usage_file(), {}, backup=True)
 
 
 def _save(file, data) -> None:
@@ -74,7 +79,7 @@ def _limit(value) -> int:
     """Tokens a day; 0 is no limit."""
     try:
         n = int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise HikmaError("the daily limit is a number of tokens (0 for no limit)") from None
     if not 0 <= n <= 10**12:
         raise HikmaError("the daily limit is a number of tokens (0 for no limit)")
@@ -88,7 +93,7 @@ def key_create(body: dict, source: str = "hikma") -> dict:
     daily = _limit(body.get("daily"))
     key = "hkc_" + secrets.token_urlsafe(32)
     with _lock:
-        items = _load(_file())
+        items = _keys()
         if any(k["name"] == name for k in items):
             raise HikmaError("a key with that name already exists")
         if len(items) >= KEYS_MOST:
@@ -109,9 +114,9 @@ def key_create(body: dict, source: str = "hikma") -> dict:
     return {"message": f"Key '{name}' made. Copy it now: it is shown only once.", "key": key}
 
 
-def _change(body: dict, fn):
+def _change(body: dict, fn) -> tuple:
     with _lock:
-        items = _load(_file())
+        items = _keys()
         k = next((x for x in items if x["id"] == body.get("id")), None)
         if not k:
             raise HikmaError("no such key")
@@ -126,7 +131,7 @@ def key_set(body: dict, source: str = "hikma") -> str:
         raise HikmaError("say what to change: on, or daily")
     daily = _limit(body["daily"]) if "daily" in body else None
 
-    def change(_items, k):
+    def change(_items, k) -> list:
         said = []
         if "on" in body and bool(body["on"]) != k.get("on", True):
             k["on"] = bool(body["on"])
@@ -146,7 +151,7 @@ def key_set(body: dict, source: str = "hikma") -> str:
 def key_remove(body: dict, source: str = "hikma") -> str:
     k, _ = _change(body, lambda items, k: items.remove(k))
     with _lock:  # its count goes with it
-        use = _load(_usage_file())
+        use = _usage()
         if any(day.pop(k["id"], None) for day in use.values()):
             _save(_usage_file(), use)
     events.log_event("action", f"Removed the chat API key '{k['name']}'", source)
@@ -159,7 +164,7 @@ def find(header: str | None) -> dict | None:
         return None
     h, found = _hash(header[7:].strip()), None
     with _lock:
-        for k in _load(_file()):
+        for k in _keys():
             if hmac.compare_digest(k["hash"], h):
                 found = k
     return found
@@ -172,7 +177,7 @@ def count(key_id: str, tokens_in: int, tokens_out: int, t: float | None = None) 
     """One more request for a key today, with the tokens it read and wrote."""
     now = t or time.time()
     with _lock:
-        use = _load(_usage_file())
+        use = _usage()
         row = use.setdefault(_day(now), {}).setdefault(key_id, [0, 0, 0])
         row[0] += 1
         row[1] += max(0, int(tokens_in))
@@ -180,7 +185,7 @@ def count(key_id: str, tokens_in: int, tokens_out: int, t: float | None = None) 
         for day in sorted(use)[:-KEEP_DAYS]:
             del use[day]
         _save(_usage_file(), use)
-        items = _load(_file())
+        items = _keys()
         k = next((x for x in items if x["id"] == key_id), None)
         if k and (not k.get("last_used") or now - k["last_used"] > 60):
             k["last_used"] = now
@@ -189,7 +194,7 @@ def count(key_id: str, tokens_in: int, tokens_out: int, t: float | None = None) 
 
 def used_today(key_id: str, t: float | None = None) -> int:
     with _lock:
-        row = _load(_usage_file()).get(_day(t), {}).get(key_id)
+        row = _usage().get(_day(t), {}).get(key_id)
     return (row[1] + row[2]) if row else 0
 
 
@@ -202,7 +207,7 @@ def view(p: dict | None = None) -> dict:
     now = time.time()
     wanted = {_day(now - 86400 * i) for i in range(days)}
     with _lock:
-        items, use = _load(_file()), _load(_usage_file())
+        items, use = _keys(), _usage()
     keys = []
     for k in items:
         rows = [use[d][k["id"]] for d in use if d in wanted and k["id"] in use[d]]
@@ -248,7 +253,7 @@ def report() -> list[str]:
 # ---------- the door ----------
 
 
-def _refuse(h, code: int, kind: str, message: str):
+def _refuse(h, code: int, kind: str, message: str) -> None:
     """An answer in the shape OpenAI clients show to their user."""
     return h.send(code, {"error": {"message": message, "type": kind, "code": kind}})
 
@@ -274,70 +279,124 @@ def _tokens(d, seen: list) -> None:
                 seen[i] = max(seen[i], t[n])
 
 
-def door(h, method: str):
+class _Refused(Exception):
+    """An answer of the door itself: status, code, and words for the person who reads the log of their app."""
+
+
+def _body(h) -> dict:
+    """The request's JSON object."""
+    try:
+        n = int(h.headers.get("Content-Length") or "")
+    except ValueError:
+        raise _Refused(411, "length_required", "Send the request with a Content-Length.") from None
+    if n < 0:  # would be read without an end
+        raise _Refused(400, "invalid_request_error", "The Content-Length is not a size.")
+    if n > BODY_MOST:
+        raise _Refused(413, "request_too_large", f"The request is larger than {BODY_MOST // 1_000_000} MB.")
+    try:
+        body = json.loads(h.rfile.read(n) or b"{}")
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise _Refused(400, "invalid_request_error", "The request is not a JSON object.")
+    return body
+
+
+def _choose_model(body: dict) -> None:
+    """Only a model that is loaded answers: a request must not make the server load another."""
+    ms = llm.models()
+    if not ms:
+        raise _Refused(503, "server_not_running", "The chat server is not running.")
+    loaded = [m["id"] for m in ms if m["status"] in ("loaded", "sleeping")]
+    want = body.get("model")
+    if not loaded:
+        raise _Refused(503, "no_model_loaded", "No chat model is loaded on this server now.")
+    if want in (None, ""):
+        body["model"] = loaded[0]
+    elif want not in loaded:
+        said = f"The model '{str(want)[:80]}' is not loaded on this server. Loaded now: {', '.join(loaded)}."
+        raise _Refused(404, "model_not_found", said)
+
+
+def _ask_for_counts(body: dict, path: str) -> bool:
+    """The counts come in a last piece of a stream, which has to be asked for. Returns whether to keep that piece
+    from the client, because it did not ask for it."""
+    if body.get("stream") is not True or path not in ("/v1/chat/completions", "/v1/completions"):
+        return False
+    asked = body.get("stream_options")
+    opts = asked if isinstance(asked, dict) else {}
+    body["stream_options"] = {**opts, "include_usage": True}
+    return not opts.get("include_usage")
+
+
+def _pass_stream(h, r, hide_usage: bool, seen: list[int]) -> None:
+    """Hand a stream on, event by event, and count its tokens."""
+    h.send_response(r.status)
+    h.send_header("Content-Type", "text/event-stream")
+    h.send_header("X-Accel-Buffering", "no")
+    h.headers_common()
+    h.end_headers()  # no length is known, so the end of the stream is the end of the connection
+    event: list[bytes] = []
+    while True:
+        line = r.readline()
+        if line.strip():
+            event.append(line)
+            continue
+        usage_only = False  # an event is complete at a blank line, or where the stream ends
+        for part in event:
+            if part.startswith(b"data:") and part[5:].strip() != b"[DONE]":
+                try:
+                    d = json.loads(part[5:])
+                except ValueError:
+                    continue
+                _tokens(d, seen)
+                usage_only = isinstance(d, dict) and d.get("choices") == [] and isinstance(d.get("usage"), dict)
+        if event and not (hide_usage and usage_only):
+            h.wfile.write(b"".join(event) + b"\n")
+            h.wfile.flush()
+        event = []
+        if not line:
+            break
+
+
+def _enter(h, path: str | None) -> dict:
+    """The key a request comes with, when it may be used now for this path."""
+    key = find(h.headers.get("Authorization"))
+    if not key:
+        said = "This server's chat API needs a key: send it as Authorization: Bearer <key>. The owner makes keys on the dashboard."
+        raise _Refused(401, "invalid_api_key", said)
+    h.chat_key = key["name"]  # for the service's log line
+    if not key.get("on", True):
+        raise _Refused(403, "key_switched_off", f"The key '{key['name']}' is switched off. Ask the owner to switch it on.")
+    if path is None:
+        raise _Refused(404, "not_found", "This address passes on only: " + ", ".join(f"{m} {p}" for m, ps in ROUTES.items() for p in ps))
+    limit = key.get("daily", 0)
+    if limit and used_today(key["id"]) >= limit:
+        said = f"The key '{key['name']}' has used its {limit:,} tokens for today. It counts again from midnight."
+        raise _Refused(429, "rate_limit_exceeded", said)
+    return key
+
+
+def door(h, method: str) -> None:
     """Answer a request for /v1/… on the dashboard's port. h is the request handler."""
     asked = urllib.parse.urlsplit(h.path).path
     path = next((p for p in ROUTES.get(method, ()) if p == asked), None)  # our own text goes on to the chat server, never the caller's
-    key = find(h.headers.get("Authorization"))
-    if not key:
-        return _refuse(
-            h,
-            401,
-            "invalid_api_key",
-            "This server's chat API needs a key: send it as Authorization: Bearer <key>. The owner makes keys on the dashboard.",
-        )
-    h.chat_key = key["name"]  # for the service's log line
-    if not key.get("on", True):
-        return _refuse(h, 403, "key_switched_off", f"The key '{key['name']}' is switched off. Ask the owner to switch it on.")
-    if path is None:
-        return _refuse(h, 404, "not_found", "This address passes on only: " + ", ".join(f"{m} {p}" for m, ps in ROUTES.items() for p in ps))
-    limit = key.get("daily", 0)
-    if limit and used_today(key["id"]) >= limit:
-        return _refuse(
-            h,
-            429,
-            "rate_limit_exceeded",
-            f"The key '{key['name']}' has used its {limit:,} tokens for today. It counts again from midnight.",
-        )
     data, hide_usage = None, False
-    if method == "POST":
-        try:
-            n = int(h.headers.get("Content-Length") or "")
-        except ValueError:
-            return _refuse(h, 411, "length_required", "Send the request with a Content-Length.")
-        if n > BODY_MOST:
-            return _refuse(h, 413, "request_too_large", f"The request is larger than {BODY_MOST // 1_000_000} MB.")
-        try:
-            body = json.loads(h.rfile.read(n) or b"{}")
-            if not isinstance(body, dict):
-                raise ValueError
-        except ValueError:
-            return _refuse(h, 400, "invalid_request_error", "The request is not a JSON object.")
-        ms = llm.models()
-        if not ms:
-            return _refuse(h, 503, "server_not_running", "The chat server is not running.")
-        loaded = [m["id"] for m in ms if m["status"] in ("loaded", "sleeping")]
-        want = body.get("model")
-        if not loaded:
-            return _refuse(h, 503, "no_model_loaded", "No chat model is loaded on this server now.")
-        if want in (None, ""):
-            body["model"] = loaded[0]
-        elif want not in loaded:
-            return _refuse(
-                h, 404, "model_not_found", f"The model '{str(want)[:80]}' is not loaded on this server. Loaded now: {', '.join(loaded)}."
-            )
-        if body.get("stream") is True and path in ("/v1/chat/completions", "/v1/completions"):
-            # the counts come in a last piece of the stream, which has to be asked for; a client that did not ask never sees it
-            opts = body.get("stream_options") if isinstance(body.get("stream_options"), dict) else {}
-            hide_usage = not opts.get("include_usage")
-            body["stream_options"] = {**opts, "include_usage": True}
-        data = json.dumps(body).encode()
+    try:
+        key = _enter(h, path)
+        if method == "POST":
+            body = _body(h)
+            _choose_model(body)
+            hide_usage = _ask_for_counts(body, path or "")
+            data = json.dumps(body).encode()
+    except _Refused as e:
+        return _refuse(h, *e.args)
     u = urllib.parse.urlsplit(LLAMA)
-    conn = HTTPConnection(u.hostname, u.port or 80, timeout=600)
+    conn = HTTPConnection(u.hostname or "127.0.0.1", u.port or 80, timeout=600)
     seen, passed = [0, 0], False
     try:
         try:
-            conn.request(method, path, data, {"Content-Type": "application/json"} if data is not None else {})
+            conn.request(method, path or "", data, {"Content-Type": "application/json"} if data is not None else {})
             r = conn.getresponse()
         except OSError:
             return _refuse(h, 502, "server_not_running", "The chat server does not answer.")
@@ -350,32 +409,7 @@ def door(h, method: str):
             except ValueError:
                 pass
             return h.send(r.status, raw, kind.split(";")[0].strip())
-        h.send_response(r.status)
-        h.send_header("Content-Type", "text/event-stream")
-        h.send_header("X-Accel-Buffering", "no")
-        h.headers_common()
-        h.end_headers()  # no length is known, so the end of the stream is the end of the connection
-        event: list[bytes] = []
-        while True:
-            line = r.readline()
-            if line.strip():
-                event.append(line)
-                continue
-            usage_only = False  # an event is complete at a blank line, or where the stream ends
-            for part in event:
-                if part.startswith(b"data:") and part[5:].strip() != b"[DONE]":
-                    try:
-                        d = json.loads(part[5:])
-                    except ValueError:
-                        continue
-                    _tokens(d, seen)
-                    usage_only = isinstance(d, dict) and d.get("choices") == [] and isinstance(d.get("usage"), dict)
-            if event and not (hide_usage and usage_only):
-                h.wfile.write(b"".join(event) + b"\n")
-                h.wfile.flush()
-            event = []
-            if not line:
-                break
+        _pass_stream(h, r, hide_usage, seen)
     except (BrokenPipeError, ConnectionResetError):
         pass  # the client left: closing our side makes the chat server stop writing
     finally:

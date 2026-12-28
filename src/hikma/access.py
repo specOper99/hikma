@@ -22,6 +22,7 @@ import re
 import secrets
 import threading
 import time
+from pathlib import Path
 
 from . import events, store
 from .config import ACCESS_LOCAL, ACCESS_USERS, DATA
@@ -101,7 +102,7 @@ def allows(role: str | None, needed: str) -> bool:
 
 
 # what anyone who may look at a page may also do
-VIEWER_ACTIONS = {"page-error"}
+VIEWER_ACTIONS = {"page-error", "prefs"}
 
 
 def action_role(name: str) -> str:
@@ -122,7 +123,7 @@ def user_role(login: str, owner: str | None) -> str | None:
 # ---------- API tokens ----------
 
 
-def _file():
+def _file() -> Path:
     return DATA / "tokens.json"
 
 

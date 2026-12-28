@@ -20,7 +20,8 @@ const cache = new Map(), doneText = new WeakMap(), doneAttr = new WeakMap(), eng
 
 /* "auto" follows the browser; anything unknown falls back to English */
 export const pickLang = (pref, browser = navigator.languages || []) =>
-  LANGS[pref] ? pref : (browser.map(l => l.toLowerCase().split("-")[0]).map(l => l === "ku" ? "ckb" : l).find(l => LANGS[l]) || "en");  // "ku" alone: Sorani is the Kurdish we have
+  // "ku" alone: Sorani is the Kurdish we have
+  LANGS[pref] ? pref : (browser.map(l => l.toLowerCase().split("-")[0]).map(l => l === "ku" ? "ckb" : l).find(l => LANGS[l]) || "en");
 export const lang = () => current;
 /* for dates: the chosen language with Western digits, or the browser's own format in English */
 export const locale = () => where;
@@ -29,12 +30,14 @@ export const locale = () => where;
    more of it a pattern has, the earlier it is tried, so "Stop sharing {a}?" wins over "Stop {a}?". */
 function compile(key, out) {
   const names = [];
-  const src = key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, (_, n) => { names.push(n); return /^\d+$/.test(n) ? NUM_SRC : "(.*?)"; });  // a name may be empty: "Images{a}" also matches "Images"
+  // a name may be empty: "Images{a}" also matches "Images"
+  const src = key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, (_, n) => { names.push(n); return /^\d+$/.test(n) ? NUM_SRC : "(.*?)"; });
   const plain = key.split(/\{\w+\}/);
   return { re: new RegExp("^" + src + "$", "s"), names, out, fixed: plain.reduce((a, b) => b.length > a.length ? b : a, ""), weight: plain.join("").length };
 }
 export function load(dict, keepSeen = false) {
-  strings = dict; cache.clear(); if (!keepSeen) missing.clear();
+  strings = Object.assign(Object.create(null), dict);  // bare: a thing named "constructor" is not a phrase
+  cache.clear(); if (!keepSeen) missing.clear();
   patterns = Object.entries(dict).filter(([k]) => /\{[a-z]\w*\}/.test(k)).map(([k, v]) => compile(k, v)).sort((a, b) => b.weight - a.weight);
 }
 
@@ -92,7 +95,8 @@ function walk(root) {
   if (root.nodeType === 3) return text(root);
   if (root.nodeType !== 1 || root.closest(SKIP)) return;
   attrs(root);
-  const w = document.createTreeWalker(root, 5, { acceptNode: (n) => n.nodeType === 1 && n.matches(SKIP) ? 2 : 1 });  // 5: elements and text; 2: skip the subtree
+  // 5: elements and text; 2: skip the subtree
+  const w = document.createTreeWalker(root, 5, { acceptNode: (n) => n.nodeType === 1 && n.matches(SKIP) ? 2 : 1 });
   for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? text(n) : attrs(n);
 }
 
@@ -123,12 +127,16 @@ export async function initLang(pref) {
   if (current === "en") return current;
   try { base = (await import(`./i18n/${current}.js`)).default; load({ ...base, ...corrections() }); }
   catch (e) { console.error("Hikma: could not load the language file", e); root.lang = current = "en"; root.dir = "ltr"; return current; }
-  where = ((navigator.languages || []).find(l => l.toLowerCase().split("-")[0] === current) || current) + "-u-nu-latn";  // dates in the language, with Western digits
+  // dates in the language, with Western digits
+  where = ((navigator.languages || []).find(l => l.toLowerCase().split("-")[0] === current) || current) + "-u-nu-latn";
   walk(document.body);
   new MutationObserver((list) => {
     for (const m of list) {
       if (m.type === "characterData") text(m.target);
-      else if (m.type === "attributes") { const v = m.target.getAttribute(m.attributeName); if (v && !m.target.closest(SKIP)) attr(m.target, m.attributeName, v); }
+      else if (m.type === "attributes") {
+        const v = m.target.getAttribute(m.attributeName);
+        if (v && !m.target.closest(SKIP)) attr(m.target, m.attributeName, v);
+      }
       else for (const n of m.addedNodes) walk(n);
     }
   }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });

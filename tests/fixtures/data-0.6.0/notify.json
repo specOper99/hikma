@@ -1,0 +1,11 @@
+{
+ "topic": "ai-g10qWNsCcoLLPiLfEYQ432Xc",
+ "enabled": false,
+ "kinds": {
+  "job_done": true,
+  "job_failed": true,
+  "alert": true,
+  "newer": true
+ },
+ "min_job_seconds": 120
+}

@@ -106,14 +106,14 @@ def t_wait(a: dict, sleep=time.sleep) -> dict:
         if g.get("ok") is False:
             return g
         c = g.get("claim")
-        other = c and c.get("id") != _me["claim"]
+        other = c if c and c.get("id") != _me["claim"] else None
         if not other and not g.get("using"):
             return {"free": True, "booked_by_you": bool(c)}
         if time.time() >= end:
             return {
                 "free": False,
-                "booked_by": c.get("by") if other else None,
-                "until": c.get("until") if other else None,
+                "booked_by": other.get("by") if other else None,
+                "until": other.get("until") if other else None,
                 "using": g.get("using"),
             }
         sleep(10)
@@ -336,13 +336,13 @@ def answer(msg: dict) -> dict | None:
     if method == "tools/list":
         return ok({"tools": [{"name": k, **{x: t[x] for x in ("description", "inputSchema", "annotations")}} for k, t in TOOLS.items()]})
     if method == "tools/call":
-        t = TOOLS.get(params.get("name"))
+        t = TOOLS.get(params.get("name", ""))
         if not t:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool: {params.get('name')}"}}
         args = params.get("arguments") or {}
         try:
             d = t["fn"](args if isinstance(args, dict) else {})
-        except Exception as e:  # a tool must answer, whatever went wrong
+        except Exception as e:  # noqa: BLE001 - a tool must answer, whatever went wrong
             d = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         text = json.dumps(d, ensure_ascii=False, indent=1)
         if len(text) > LONGEST:

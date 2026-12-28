@@ -21,7 +21,7 @@ import threading
 import time
 import urllib.parse
 
-from . import events, store
+from . import events, log, store
 from .config import COMFY, DATA
 from .util import HikmaError
 
@@ -107,7 +107,7 @@ def connect(url: str, timeout: float = 5.0) -> tuple[socket.socket, bytes]:
 class Frames:
     """Reads whole messages from a websocket, answering pings. A timeout while waiting loses nothing."""
 
-    def __init__(self, sock: socket.socket, rest: bytes = b""):
+    def __init__(self, sock: socket.socket, rest: bytes = b"") -> None:
         self.sock, self.buf, self.parts, self.kind = sock, bytearray(rest), [], None
 
     def _need(self, n: int) -> None:
@@ -206,15 +206,15 @@ def start() -> None:
         return
     _state["started"] = True
 
-    def loop():
+    def loop() -> None:
         while True:
             time.sleep(3)
             if not (enabled() and _state["job"]):
                 continue
             try:
                 watch_once()
-            except Exception as e:  # ComfyUI restarting, a socket error: try again at the next look
-                print(f"preview: {e}", flush=True)
+            except Exception as e:  # noqa: BLE001 - ComfyUI restarting, say: the next look tries again
+                log.error("preview", "the live preview lost ComfyUI", e)
 
     threading.Thread(target=loop, daemon=True).start()
 

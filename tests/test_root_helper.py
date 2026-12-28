@@ -151,3 +151,219 @@ def test_a_model_is_installed_from_the_open_file_not_from_its_name(helper, tmp_p
     assert (elsewhere / "theirs.gguf").exists() and not (helper.MODELS / "new/theirs.gguf").exists()
     os.link(helper.MODELS / "sub/used.gguf", helper.STAGING / "hard.gguf")  # a second name for a file in use
     assert refused(helper.install_model, str(helper.STAGING / "hard.gguf"), "new")
+
+
+@pytest.mark.parametrize(
+    "key,good,bad",
+    [
+        ("spec-type", "draft-mtp", "draft-evil"),
+        ("spec-draft-n-max", "16", "17"),
+        ("spec-draft-ngl", "all", "some"),
+        ("spec-draft-ngl", "99", "1000"),
+        ("reasoning-budget", "-1", "-2"),
+        ("ctx-size", "1024", "1023"),
+    ],
+)
+def test_the_limits_of_each_setting(helper, key, good, bad):
+    assert helper.checked(key, good) == good
+    assert refused(helper.checked, key, bad)
+
+
+def test_a_preset_needs_a_model_that_is_there_and_a_name_of_its_own(helper):
+    model = f"model={helper.MODELS / 'sub/orphan.gguf'}"
+    assert refused(helper.preset_add, "new", ["ctx-size=4096"])
+    assert refused(helper.preset_add, "used", [model])
+    assert refused(helper.preset_add, "new", [f"model={helper.MODELS / 'sub/none.gguf'}"])
+    assert refused(helper.preset_add, "new", [f"model={helper.MODELS / 'sub'}"])
+    assert refused(helper.preset_set, "Bad Name", [model])
+    assert refused(helper.preset_remove, "../x") and refused(helper.preset_remove, "missing")
+    odd = helper.MODELS / "sub/line\nbreak.gguf"
+    odd.write_text("x")
+    (helper.MODELS / "sub/link.gguf").symlink_to(odd)
+    assert refused(helper.checked, "model", str(helper.MODELS / "sub/link.gguf"))  # the name behind the link counts
+
+
+def test_every_part_of_a_split_model_and_the_speech_model_are_in_use(helper, tmp_path):
+    parts = [helper.MODELS / f"sub/big-0000{i}-of-00002.gguf" for i in (1, 2)]
+    for p in parts:
+        p.write_text("x")
+    helper.preset_add("big", [f"model={parts[0]}"])
+    helper.SPEECH_UNIT = tmp_path / "speech.service"
+    helper.SPEECH_UNIT.write_text(f"ExecStart=/opt/server -m {helper.MODELS}/sub/orphan.gguf\n")
+    for p in (parts[1], helper.MODELS / "sub/orphan.gguf"):
+        assert refused(helper.remove_files, [str(p)])
+    (helper.MODELS / "sub/note.txt").write_text("x")
+    assert refused(helper.remove_files, [str(helper.MODELS / "sub/note.txt")])
+    (helper.MODELS / "alone").mkdir()
+    for f in ("alone/a.gguf", "top.gguf"):
+        (helper.MODELS / f).write_text("x")
+    helper.remove_files([str(helper.MODELS / "alone/a.gguf"), str(helper.MODELS / "top.gguf")])
+    assert not (helper.MODELS / "alone").exists() and helper.MODELS.exists(), "an empty folder goes, the model folder never"
+
+
+def test_ten_versions_before_are_kept(helper):
+    for i in range(12):
+        (helper.INI.parent / f"llama.ini.bak-2020010{i // 10}-00000{i % 10}").write_text("old")
+    helper.write_ini("[*]\n")
+    assert len(list(helper.INI.parent.glob("llama.ini.bak-*"))) == 10
+
+
+def test_a_setting_written_twice_is_written_once(helper):
+    helper.INI.write_text("; a note = here\n[used]\n; ctx-size = 1\nmodel = x\nctx-size = 1\nctx-size = 2\n")
+    helper.preset_set("used", ["ctx-size=2048"])
+    assert helper.INI.read_text() == "; a note = here\n[used]\n; ctx-size = 1\nmodel = x\nctx-size = 2048\n"
+
+
+def test_a_file_that_changes_during_the_install_is_put_back(helper, monkeypatch, tmp_path):
+    monkeypatch.setattr(helper.os, "chown", lambda *a, **k: None)
+    assert refused(helper.install_model, "new.gguf", "../up")
+    staged = helper.STAGING / "new.gguf"
+    staged.write_text("checked")
+    real = os.rename
+
+    def swapped(a, b, **k):  # the name points at something else by the time it is moved
+        if a == "new.gguf":
+            staged.unlink()
+            staged.write_text("something else")
+        return real(a, b, **k)
+
+    monkeypatch.setattr(helper.os, "rename", swapped)
+    assert refused(helper.install_model, "new.gguf", "sub")
+    assert staged.read_text() == "something else" and not (helper.MODELS / "sub/new.gguf").exists()
+    monkeypatch.setattr(helper.os, "rename", real)
+    helper.install_model("new.gguf", "sub")
+    staged.write_text("again")
+    assert refused(helper.install_model, "new.gguf", "sub")  # it is there already
+    assert refused(helper.install_model, "none.gguf", "sub") and refused(helper.install_model, "Bad name", "sub")
+
+
+def test_templates_are_text_from_the_staging_folder(helper):
+    (helper.STAGING / "zero.jinja").write_bytes(b"a\0b")
+    (helper.STAGING / "empty.jinja").write_text("")
+    for name in ("zero.jinja", "empty.jinja", "none.jinja", "a.txt"):
+        assert refused(helper.install_template, name, "used")
+
+
+def test_settings_are_read_only_from_a_file_that_only_root_can_change(helper, monkeypatch, tmp_path):
+    f = tmp_path / "root.toml"
+    f.write_text('staging_dir = "/elsewhere"\nunknown = 1\n')
+    monkeypatch.setattr(helper, "Path", lambda p: f)
+    assert helper._settings()["staging_dir"] == "", "this file is not root's"
+
+    class Stat:
+        st_uid, st_mode = 0, 0o100644
+
+    class File:
+        exists, stat = staticmethod(lambda: True), staticmethod(lambda: Stat)
+        __fspath__ = lambda self: str(f)
+
+    monkeypatch.setattr(helper, "Path", lambda p: File())
+    got = helper._settings()
+    assert got["staging_dir"] == "/elsewhere" and "unknown" not in got
+    Stat.st_mode = 0o100666
+    assert helper._settings()["staging_dir"] == ""
+    monkeypatch.setattr(helper, "Path", lambda p: tmp_path / "none")
+    assert helper._settings()["staging_dir"] == ""
+
+
+@pytest.fixture
+def as_root(helper, monkeypatch, tmp_path):
+    """The helper as sudo starts it, with every program it would run written down instead of run."""
+    ran = []
+
+    def run(cmd, **k):
+        ran.append(cmd)
+        return type("R", (), {"returncode": helper.code, "stdout": "Listing...\nvim/noble 9.2\n"})
+
+    helper.code = 0
+    monkeypatch.setattr(helper.subprocess, "run", run)
+    monkeypatch.setattr(helper.subprocess, "Popen", lambda cmd: ran.append(cmd))
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(helper, "CALLER", type("C", (), {"pw_uid": 1000}))
+    monkeypatch.setattr(helper, "APT_LOG", tmp_path / "apt.log")
+
+    def call(*args):
+        ran.clear()
+        monkeypatch.setattr(helper.sys, "argv", ["hikma-root", *args])
+        try:
+            helper.main()
+        except SystemExit as e:
+            return e.code or 0, ran
+        return 0, ran
+
+    helper.call = call
+    return helper
+
+
+def test_each_command_runs_only_its_own_program(as_root, capsys):
+    assert as_root.call("status") == (0, []) and "hikma-root 4" in capsys.readouterr().out
+    assert as_root.call("reboot") == (0, [["systemctl", "reboot"]])
+    assert as_root.call("poweroff") == (0, [["systemctl", "poweroff"]])
+    assert as_root.call("journal-vacuum") == (0, [["journalctl", "--vacuum-size=1G"]])
+    code, ran = as_root.call("apt-update")
+    assert code == 0 and ran == [["apt-get", "update"], ["apt", "list", "--upgradable"]]
+    assert "vim/noble" in capsys.readouterr().out
+    code, ran = as_root.call("apt-upgrade")
+    assert code == 0 and [c[1] for c in ran] == ["update", "-y"] and "apt-get update" in as_root.APT_LOG.read_text()
+    as_root.code = 100
+    code, ran = as_root.call("apt-upgrade")
+    assert code == 100 and len(ran) == 1, "nothing is installed when the package lists cannot be read"
+    assert "apt-get failed (100)" in capsys.readouterr().out
+
+
+def test_commands_reach_their_function(as_root, monkeypatch):
+    seen = []
+    for name in ("install_model", "remove_files", "preset_add", "preset_set", "preset_remove", "install_template"):
+        monkeypatch.setattr(as_root, name, lambda *a, _n=name: seen.append((_n, *a)))
+    for line in (
+        "install-model a b",
+        "remove-files a b",
+        "preset-add x k=v",
+        "preset-set x k=v",
+        "preset-remove x",
+        "install-template a x",
+    ):
+        assert as_root.call(*line.split())[0] == 0
+    assert seen == [
+        ("install_model", "a", "b"),
+        ("remove_files", ["a", "b"]),
+        ("preset_add", "x", ["k=v"]),
+        ("preset_set", "x", ["k=v"]),
+        ("preset_remove", "x"),
+        ("install_template", "a", "x"),
+    ]
+
+
+WITH_TOO_MUCH = (
+    "reboot",
+    "poweroff",
+    "journal-vacuum",
+    "apt-update",
+    "apt-upgrade",
+    "preset-remove x",
+    "install-model a b",
+    "install-template a b",
+)
+WITH_TOO_LITTLE = ("install-model a", "remove-files", "preset-add x", "preset-set x", "preset-remove", "install-template a")
+
+
+@pytest.mark.parametrize("args", ["", "shell", "status-x", *(f"{c} more" for c in WITH_TOO_MUCH), *WITH_TOO_LITTLE])
+def test_anything_else_is_refused(as_root, args):
+    assert as_root.call(*args.split()) == (2, [])
+
+
+def test_it_runs_only_through_sudo_from_an_ordinary_account(as_root, monkeypatch):
+    monkeypatch.setattr(as_root, "CALLER", type("C", (), {"pw_uid": 0}))
+    assert as_root.call("reboot") == (2, [])
+    monkeypatch.setattr(as_root.os, "geteuid", lambda: 1000)
+    assert as_root.call("reboot") == (2, [])
+
+
+def test_started_by_hand_it_only_says_how_it_is_meant(monkeypatch, capsys):
+    import runpy
+
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.setattr("sys.argv", ["hikma-root", "reboot"])
+    with pytest.raises(SystemExit) as end:
+        runpy.run_path(str(HELPER), run_name="__main__")
+    assert end.value.code == 2 and "run through sudo" in capsys.readouterr().err

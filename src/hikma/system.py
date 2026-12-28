@@ -8,17 +8,18 @@ import time
 from pathlib import Path
 
 from .config import HOME, PROFILES, STORAGE, UID
+from .shapes import Disk
 from .util import HikmaError, read, run
 
 
-def gpu_dir():
+def gpu_dir() -> Path | None:
     for c in sorted(Path("/sys/class/drm").glob("card*/device")):
         if (c / "mem_info_gtt_total").exists():
             return c
     return None
 
 
-def machine():
+def machine() -> dict:
     m = quick()
     m["uptime"] = float((read("/proc/uptime", "0") or "0").split()[0])
     rc, out = run(["powerprofilesctl", "get"])
@@ -26,7 +27,7 @@ def machine():
     return m
 
 
-def quick():
+def quick() -> dict:
     """The readings that need no other program: cheap enough to take every few seconds."""
     m = {}
     g = gpu_dir()
@@ -51,14 +52,21 @@ def quick():
     for line in (read("/proc/meminfo", "") or "").splitlines():
         k, v = line.split(":", 1)
         mem[k] = int(v.split()[0]) * 1024
-    du = shutil.disk_usage("/")
+    du = disk()
     m["cpu"] = {"temp": cpu_temp, "load": os.getloadavg()[0], "cores": os.cpu_count()}
     m["ram"] = {"used": mem.get("MemTotal", 0) - mem.get("MemAvailable", 0), "total": mem.get("MemTotal", 0)}
-    m["disk"] = {"used": du.used, "total": du.total}
+    m["disk"] = du
     return m
 
 
 OWNER_SLOTS = 3  # services of the owner's own that get a line and a colour; more are counted with "Other apps"
+
+
+def disk(path: str | Path = "/") -> Disk:
+    """Room on a disk in bytes. Linux keeps some blocks for root: `total` leaves them out, as `df` does, so
+    that a disk with nothing left for the owner is 100% full and not 95%."""
+    du = shutil.disk_usage(path)
+    return {"used": du.used, "free": du.free, "total": du.used + du.free}
 
 
 def with_children(pid) -> set[str]:
@@ -100,18 +108,18 @@ def gpu_by_process() -> dict[str, int]:
                     seen[cid] = gtt
             if seen:
                 out[proc.name] = sum(seen.values())
-        except Exception:
+        except (OSError, ValueError, KeyError, IndexError):
             continue
     return out
 
 
-def gpu_breakdown(total_used, comfy_pid, owners=None):
+def gpu_breakdown(total_used, comfy_pid, owners=None) -> list:
     """GPU memory per owner. Only this user's processes can be measured; the chat and speech servers
     run as their own user, so their share is the remainder. `owners` are the owner's own services,
     {label: main pid}: the first few get a line of their own."""
     comfy_pids = with_children(comfy_pid) if comfy_pid else set()
     slots = list(owners or {})[:OWNER_SLOTS]  # a service keeps its place, and so its colour, whether or not it runs
-    mine = {label: with_children(owners[label]) for label in slots if owners[label]}
+    mine = {label: with_children((owners or {})[label]) for label in slots if (owners or {})[label]}
     per = collections.Counter()
     names = {}
     for pid, held in gpu_by_process().items():
@@ -131,7 +139,7 @@ def gpu_breakdown(total_used, comfy_pid, owners=None):
     ]
 
 
-def set_power(profile):
+def set_power(profile) -> str:
     if profile not in PROFILES:
         raise HikmaError(f"power profile must be one of: {', '.join(PROFILES)}")
     rc, out = run(["powerprofilesctl", "set", profile])
@@ -140,7 +148,7 @@ def set_power(profile):
     return f"Power profile: {profile}"
 
 
-def meminfo():
+def meminfo() -> dict:
     mem = {}
     for line in (read("/proc/meminfo", "") or "").splitlines():
         k, v = line.split(":", 1)
@@ -151,13 +159,13 @@ def meminfo():
 _storage = {"t": 0, "items": []}
 
 
-def refresh_storage():
+def refresh_storage() -> None:
     items = []
     for label, path in STORAGE:
         _, out = run(["du", "-sb", path], timeout=300)
         try:
             items.append({"name": label, "path": path, "bytes": int(out.split()[0])})
-        except Exception:
+        except (ValueError, IndexError):
             pass
     _rc, out = run(["docker", "system", "df", "--format", "{{.Type}}|{{.Size}}"])
     total = 0

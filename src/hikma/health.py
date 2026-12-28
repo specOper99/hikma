@@ -8,10 +8,11 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
-from . import events, notify, ops, status, store, tailscale, tuning
+from . import events, log, notify, ops, status, store, system, tailscale, tuning
 from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL, TAILSCALE
-from .util import HikmaError, read, run
+from .util import BAD_DATA, NET_ERRORS, HikmaError, read, run
 
 UP_KEEP = 7 * 1440
 
@@ -19,11 +20,11 @@ UP_KEEP = 7 * 1440
 _up = {"v": None, "dirty": False, "lock": threading.Lock()}
 
 
-def _up_file():
+def _up_file() -> Path:
     return DATA / "uptime.json"
 
 
-def _up_load():
+def _up_load() -> dict:
     if _up["v"] is None:
         _up["v"] = store.read_json(_up_file(), {})
     return _up["v"]
@@ -32,7 +33,7 @@ def _up_load():
 START_GRACE = 120  # seconds a service may take to answer after it starts, before that counts as an outage
 
 
-def state_code(v, now=None):
+def state_code(v, now=None) -> int:
     """1 = running, 2 = turned off, 0 = failed or not answering."""
     if v["active"] == "failed":
         return 0
@@ -42,7 +43,7 @@ def state_code(v, now=None):
     return 1 if v["active"] in ("active", "activating", "reloading") else 2
 
 
-def record(snapshot):
+def record(snapshot) -> None:
     """Called by the sampler every few seconds; keeps the worst state seen in each minute."""
     minute = int(time.time() // 60)
     with _up["lock"]:
@@ -57,7 +58,7 @@ def record(snapshot):
         _up["dirty"] = True
 
 
-def save():
+def save() -> None:
     with _up["lock"]:
         if not _up["dirty"]:
             return
@@ -69,7 +70,7 @@ def save():
         _up["dirty"] = False
 
 
-def uptime(rng="24h"):
+def uptime(rng="24h") -> dict:
     mins = {"24h": 1440, "7d": UP_KEEP}.get(rng, 1440)
     buckets = 48 if rng == "24h" else 56  # 30-minute or 3-hour strips
     per = mins // buckets
@@ -93,7 +94,7 @@ def uptime(rng="24h"):
                 if x == 0 and cur is None:
                     cur = [m, m]
                 elif x == 0:
-                    cur[1] = m
+                    cur = [cur[0] if cur else m, m]
                 elif cur is not None:
                     incidents.append(cur)
                     cur = None
@@ -114,22 +115,22 @@ def uptime(rng="24h"):
     return {"range": rng, "start": start * 60, "first": first * 60, "bucket_minutes": per, "services": out}
 
 
-def _get(url, timeout=4):
+def _get(url, timeout=4) -> tuple:
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "hikma"}), timeout=timeout) as r:
             return r.status, r.read(4000)
     except urllib.error.HTTPError as e:
         return e.code, b""
-    except Exception as e:
+    except NET_ERRORS as e:
         return None, str(e).encode()
 
 
-def checks():
+def checks() -> dict:
     s = status.cached_status()
     svc = {v["name"]: v for v in s.get("services", [])}
     res = []
 
-    def add(group, name, ok, detail, fix=None):
+    def add(group, name, ok, detail, fix=None) -> None:
         res.append({"group": group, "name": name, "ok": ok, "detail": detail, "fix": fix})
 
     # services that answer
@@ -181,7 +182,7 @@ def checks():
         _, tj = run(["tailscale", "status", "--json"], timeout=10)
         try:
             st = json.loads(tj).get("BackendState")
-        except Exception:
+        except BAD_DATA:
             st = None
         add(
             "Network",
@@ -194,7 +195,7 @@ def checks():
         t0 = time.time()
         socket.getaddrinfo("huggingface.co", 443)
         add("Network", "Internet name lookup (DNS)", True, f"{int((time.time() - t0) * 1000)} ms")
-    except Exception as e:
+    except OSError as e:
         add("Network", "Internet name lookup (DNS)", False, str(e)[:100], "Check the Wi-Fi or router")
     t0 = time.time()
     code, _ = _get("https://huggingface.co/api/whoami-v2", timeout=8)
@@ -217,13 +218,13 @@ def checks():
         f"{free:.1f} GiB free",
         None if free >= 12 else "Unload the chat model or free ComfyUI memory",
     )
-    du = shutil.disk_usage("/")
-    pct = (du.total - du.free) / du.total * 100
+    du = system.disk()
+    pct = du["used"] / max(1, du["total"]) * 100
     add(
         "Resources",
         "Disk has room",
         True if pct < 85 else None if pct < 95 else False,
-        f"{du.free / 1e9:.0f} GB free ({pct:.0f}% used)",
+        f"{du['free'] / 1e9:.0f} GB free ({pct:.0f}% used)",
         None if pct < 85 else "Remove unused models on the Models page",
     )
     g = m.get("gpu") or {}
@@ -302,14 +303,14 @@ BACKUP_PARTS = ("settings.json", "schedule.json", "notify.json", "webhooks.json"
 BACKUP_KEEP = 14
 
 
-def backup():
+def backup() -> dict:
     files = {}
     for name in BACKUP_PARTS:
         p = DATA / name
         if p.exists():
             try:
                 files[name] = json.loads(p.read_text())
-            except Exception:
+            except (OSError, ValueError):
                 pass
     return {
         "kind": "hikma-backup",
@@ -322,13 +323,13 @@ def backup():
     }
 
 
-def backup_list():
+def backup_list() -> list:
     d = DATA / "backups"
     files = sorted(d.glob("hikma-*.json"), reverse=True) if d.is_dir() else []
     return [{"name": f.name, "size": f.stat().st_size, "t": f.stat().st_mtime} for f in files]
 
 
-def backup_now(body=None, source="hikma"):
+def backup_now(body=None, source="hikma") -> str:
     """Save a backup in the data folder and keep the newest BACKUP_KEEP."""
     d = DATA / "backups"
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -340,12 +341,12 @@ def backup_now(body=None, source="hikma"):
     return f"Backup saved: {f.name} (the newest {BACKUP_KEEP} are kept)"
 
 
-def backup_file(name):
+def backup_file(name: str) -> Path | None:
     """A saved backup by name, or None. The name must be one of the listed files, so no path can be smuggled in."""
     return DATA / "backups" / name if name in {b["name"] for b in backup_list()} else None
 
 
-def check_part(name, value):
+def check_part(name, value) -> None:
     """A backup file can come from anywhere: what it puts back must pass the checks that saving it by hand would."""
     if name == "schedule.json":
         for it in value if isinstance(value, list) else []:
@@ -360,7 +361,7 @@ def check_part(name, value):
             webhooks.check_url(str(hook.get("url", "")))
 
 
-def restore(body, source="hikma"):
+def restore(body, source="hikma") -> str:
     b = body.get("backup") or {}
     if b.get("kind") not in ("hikma-backup", "aictl-backup"):
         raise HikmaError("that is not a dashboard backup file")
@@ -387,7 +388,7 @@ _faults: dict[str, float] = {}  # what was reported -> when
 FAULTS_KEEP = 20  # different faults in an hour; more than that is one fault with many faces
 
 
-def page_error(body, source="hikma"):
+def page_error(body, source="hikma") -> str:
     """A part of a page failed in someone's browser. Noted once an hour for the same fault, with the details in the log."""
     where, error = (" ".join(str(body.get(k) or "").split())[:n] for k, n in (("where", 40), ("error", 200)))
     if not where or not error:
@@ -399,7 +400,7 @@ def page_error(body, source="hikma"):
     if key not in _faults and len(_faults) < FAULTS_KEEP:
         _faults[key] = now
         events.log_event("error", f"A part of the page stopped working ({where}): {error}", source)
-        print(f"page error in {where}: {error}\n{str(body.get('stack') or '')[:2000]}", flush=True)
+        log.error("page", f"a part of the page stopped working: {where}", what=error, stack=str(body.get("stack") or "")[:2000])
     return "Noted"
 
 

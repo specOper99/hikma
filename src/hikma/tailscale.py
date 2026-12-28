@@ -5,12 +5,12 @@ import time
 
 from . import events
 from .config import SHARES, TAILSCALE
-from .util import HikmaError, run
+from .util import BAD_DATA, HikmaError, run
 
 _ts_cache = {}
 
 
-def tailscale_info(refresh=False):
+def tailscale_info(refresh=False) -> dict:
     """DNS name, owner login and peers (cached; peers refreshed on request). Empty when Tailscale is turned off."""
     if not TAILSCALE:
         return {}
@@ -37,14 +37,14 @@ def tailscale_info(refresh=False):
                 for p in (d.get("Peer") or {}).values()
             ]
             _ts_cache["t"] = time.time()
-        except Exception:
+        except BAD_DATA:
             _ts_cache.setdefault("dns", None)
             _ts_cache.setdefault("owner", None)
             _ts_cache.setdefault("peers", [])
     return _ts_cache
 
 
-def share_url(name):
+def share_url(name) -> str | None:
     dns = tailscale_info().get("dns")
     if not dns or name not in SHARES:
         return None
@@ -52,11 +52,11 @@ def share_url(name):
     return f"https://{dns}" + ("" if port == 443 else f":{port}")
 
 
-def shares():
+def shares() -> list:
     _rc, out = run(["tailscale", "serve", "status", "--json"])
     try:
         d = json.loads(out) if out.startswith("{") else {}
-    except Exception:
+    except ValueError:
         d = {}
     tcp = d.get("TCP") or {}
     return [
@@ -73,7 +73,7 @@ def shares():
     ]
 
 
-def share_action(name, on, allow_dashboard=False, source="hikma"):
+def share_action(name, on, allow_dashboard=False, source="hikma") -> str:
     if name not in SHARES:
         raise HikmaError(f"unknown share '{name}'. Shares: {', '.join(SHARES)}")
     if name == "dashboard" and not allow_dashboard:
@@ -91,15 +91,15 @@ def share_action(name, on, allow_dashboard=False, source="hikma"):
     return f"{label}: {'shared on Tailscale' if on else 'no longer shared'}"
 
 
-def ssh_state():
+def ssh_state() -> bool | None:
     _rc, out = run(["tailscale", "debug", "prefs"])
     try:
         return bool(json.loads(out).get("RunSSH"))
-    except Exception:
+    except BAD_DATA:
         return None
 
 
-def ssh_action(on, source="hikma"):
+def ssh_action(on, source="hikma") -> str:
     rc, out = run(["tailscale", "set", f"--ssh={'true' if on else 'false'}"])
     if rc:
         raise HikmaError(out[-300:])
@@ -107,12 +107,12 @@ def ssh_action(on, source="hikma"):
     return f"Tailscale SSH: {'on' if on else 'off'}"
 
 
-def devices():
+def devices() -> list:
     info = tailscale_info(refresh=time.time() - _ts_cache.get("t", 0) > 60)
     return sorted(info.get("peers", []), key=lambda p: (not p["online"], (p["name"] or "").lower()))
 
 
-def device_name(ip):
+def device_name(ip) -> str:
     for p in tailscale_info().get("peers", []):
         if ip in p["ips"]:
             return p["name"]

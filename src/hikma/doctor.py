@@ -12,7 +12,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from . import tailscale, ups
+from . import layout, tailscale, ups
 from .config import (
     CHAT_MODELS,
     COMFY_DIR,
@@ -149,6 +149,13 @@ def check_container(service: dict, inspect_rc: int) -> dict:
     )
 
 
+def check_layout(found: dict) -> dict:
+    """Data of a newer Hikma is read as well as this one can, and may miss what the newer one added."""
+    newer = found["layout"] > layout.LAYOUT
+    said = f"written by Hikma {found['hikma']}, which is newer than this one" if newer else f"layout {found['layout'] or 1}"
+    return item("Hikma", "Data folder fits this version", not newer, said, "Update Hikma: git pull, or pipx upgrade hikma")
+
+
 def checks() -> list[dict]:
     out = [
         check_python(sys.version_info[:3]),
@@ -159,6 +166,7 @@ def checks() -> list[dict]:
             str(CONFIG_FILE) if CONFIG_FILE else "using the defaults",
             "Copy hikma.example.toml to ~/.config/hikma/config.toml",
         ),
+        check_layout(layout.found(DATA)),
         item("Hikma", "Data folder is writable", os.access(DATA, os.W_OK), str(DATA), f"mkdir -p {DATA}"),
     ]
     _, state = run(["systemctl", "--user", "is-enabled", DASH_UNIT], timeout=5)

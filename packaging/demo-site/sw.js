@@ -81,7 +81,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin || url.href.startsWith(HERE)) return;  // the site's own files, and other sites
   const p = url.pathname;
-  if (p.startsWith("/static/")) return e.respondWith(fetch(HERE + p.slice(1)));
+  if (p.startsWith("/static/") || p.startsWith("/docs/")) return e.respondWith(fetch(HERE + p.slice(1)));
   if (p === "/manifest.webmanifest" || p === "/icon.svg") return e.respondWith(fetch(HERE + p.slice(1)));
   if (p === "/api/output" && /\.(glb|stl)$/i.test(url.searchParams.get("f") || "")) return e.respondWith(fetch(HERE + "files/" + url.searchParams.get("f")));  // the two 3D models are real files
   if (p === "/api/tool-sound") return e.respondWith(fetch(HERE + "files/voice.wav"));
