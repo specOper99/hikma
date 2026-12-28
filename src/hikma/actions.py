@@ -14,6 +14,7 @@ from . import (
     doctor,
     health,
     ledger,
+    levels,
     library,
     llm,
     modes,
@@ -88,6 +89,7 @@ for _m in (
     library,
     tools,
     ledger,
+    levels,
     now,
     preview,
     newer,
@@ -99,6 +101,7 @@ for _m in (
 
 API_HELP = {
     "GET /api/status": "everything as JSON (services, models, ComfyUI, alerts, activity, ...)",
+    "GET /api/levels": "what Hikma promises about itself over thirty days (answering, quick, nothing lost), and whether it keeps to it",
     "GET /api/history?range=3600": "GPU memory, load, temperatures, power; range 900-21600 s (at most 360 points)",
     "GET /api/logs?name=<service>&n=100": "recent log lines",
     "GET /api/output?f=<path>": "a file from ~/Pictures/AI",

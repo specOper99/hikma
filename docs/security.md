@@ -64,7 +64,7 @@ Which role may see what is decided on the server (`src/hikma/access.py`), and [a
 
 ## The parts Hikma uses
 
-Python's standard library, and in the browser Preact, htm, uPlot and four fonts, kept in `src/hikma/static/vendor` with
+Python's standard library, and in the browser Preact, htm, uPlot, Lucide's icons and four fonts, kept in `src/hikma/static/vendor` with
 their licences. A security fix in one of them is taken over within 30 days, within 7 when it can be used against
 Hikma; other updates come with the next release. GitHub's Dependabot watches the build actions, CodeQL the code.
 
@@ -247,7 +247,7 @@ Hikma; other updates come with the next release. GitHub's Dependabot watches the
 | 15.1.1 | 1 | Met | *The parts Hikma uses*, above |
 | 15.2.1 | 1 | Met | The same; `.github/dependabot.yml` |
 | 15.3.1 | 1 | Met | `test_the_phone_alert_address_is_only_for_admins`; tokens are listed without their hashes |
-| 15.1.2 | 2 | Met | *The parts Hikma uses*, above; each file in `src/hikma/static/vendor` has its version in its licence's name |
+| 15.1.2 | 2 | Met | The parts list of each release (`hikma-<version>.cdx.json`, CycloneDX), made by `scripts/build-release.py`; `tests/test_release_files.py` |
 | 15.1.3 | 2 | Met | *Limits*, above |
 | 15.2.2 | 2 | Met | `tests/test_booking.py`; the memory check before a model or a job |
 | 15.2.3 | 2 | Met | The package has the program and the invented data of `hikma demo`, no tests |

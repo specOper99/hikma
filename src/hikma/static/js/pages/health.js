@@ -32,6 +32,26 @@ export function MutePanel({ ui }) {
     </div><//>`;
 }
 
+/* What Hikma promises about itself, and how it stands: one line each, with a bar for the outage that is allowed */
+const LEVEL = {
+  answers: v => ["Hikma answers", `Goal: ${v.goal}% of the time the computer is on`,
+    `${dur(v.down)} without an answer, ${dur(v.allowed)} allowed`],
+  quick: v => ["Answers are quick", `Goal: ${v.goal}% within 0.3 seconds`, `${v.slow.toLocaleString(loc())} of ${v.reads.toLocaleString(loc())} took longer`],
+  kept: v => ["Work goes on after a restart", "Goal: all downloads, tools and held jobs", `${v.kept} went on, ${v.lost} did not`],
+  files: v => ["No data file is lost", "Goal: none", v.value ? v.names.join(", ") : "none was damaged beyond repair"] };
+function LevelsPanel() {
+  const [L, reload, err] = useJSON("levels", [], 60000);
+  return html`<${Panel} id="hl-levels" span=${12} title="Service levels" icon="gauge">
+    <p class="pnote">What Hikma promises about itself, measured over the last 30 days. Time when the computer was off does not count.</p>
+    ${!L ? html`<${Wait} cls="quiet mx" err=${err} again=${reload} />` : html`<${Rows}>${L.levels.map(v => {
+      const [name, goal, said] = LEVEL[v.id](v);
+      return html`<div key=${v.id}><div class="nm"><b><span class=${"led " + (v.ok == null ? "off" : v.ok ? "ok" : "bad")}></span>${name}</b>
+        <small>${goal}</small></div>
+        <div class="end"><b class="mono">${v.value == null ? "–" : v.id === "files" ? v.value : v.value + "%"}</b>
+          <small>${v.ok == null ? "not enough measured yet" : said}</small>
+          ${v.ok === false && html`<span class="tag bad">goal missed</span>`}</div></div>`; })}<//>`}<//>`;
+}
+
 export function HealthPage({ S, ui }) {
   const [rng, setRng] = useState("24h");
   const [U, reloadU, uerr] = useJSON("uptime?range=" + rng, [rng], 60000);
@@ -75,6 +95,7 @@ export function HealthPage({ S, ui }) {
         ${U.first > U.start && html`<p class="pnote">Recording began ${new Date(U.first * 1000).toLocaleString(loc(),
           { dateStyle: "medium", timeStyle: "short" })}, so earlier times show no data.</p>`}`}
     <//>
+    <${LevelsPanel} />
     <div class="duo"><div class="col"><${MutePanel} ui=${ui} /><${WebhooksPanel} S=${S} ui=${ui} /></div>
       <div class="col"><${BackupPanel} S=${S} ui=${ui} /></div></div>
   </div>`;

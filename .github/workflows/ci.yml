@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install pytest ruff
+      - run: python -m pip install --require-hashes -r .github/requirements/test.txt
       - run: ruff check src tests scripts
       - run: ruff format --check src tests scripts
       - run: python -m pytest
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
-      - run: python -m pip install pytest
+      - run: python -m pip install --require-hashes -r .github/requirements/test.txt
       - name: The tests reach at least as much of the code as before
         run: scripts/coverage.sh
       - run: npm install --global --ignore-scripts pyright@1.1.414
@@ -100,8 +100,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install build
-      - run: python -m build
+      - run: python -m pip install --require-hashes -r .github/requirements/build.txt
+      - run: python scripts/build-release.py dist
       - name: Install the wheel somewhere clean and start the demo from it
         run: |
           python -m venv /tmp/clean

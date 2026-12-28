@@ -15,6 +15,7 @@ A field or a parameter that is not listed is refused, and so is one of the wrong
 | Route | Role | Parameters | What it returns |
 |---|---|---|---|
 | `/api/status` | viewer |  | everything as JSON (services, models, ComfyUI, alerts, activity, ...) |
+| `/api/levels` | viewer |  | what Hikma promises about itself over thirty days (answering, quick, nothing lost), and whether it keeps to it |
 | `/api/history` | viewer | `range`: 1 to 1000000 (seconds; 900 to 21600) | GPU memory, load, temperatures, power; range 900-21600 s (at most 360 points) |
 | `/api/logs` | operator | **`name`**: text; `n`: 1 to 100000 | recent log lines |
 | `/api/output` | viewer | **`f`**: text | a file from ~/Pictures/AI |

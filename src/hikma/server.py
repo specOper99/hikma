@@ -24,6 +24,7 @@ from . import (
     events,
     health,
     layout,
+    levels,
     life,
     llm,
     log,
@@ -378,8 +379,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(404, problems.plain("gone", "not found"))
 
     def do_GET(self) -> None:
+        began = time.monotonic()
         try:
             self.get()
+            if getattr(self, "ident", None):
+                levels.took(self.path.split("?")[0], time.monotonic() - began)
         except Exception as e:  # noqa: BLE001 - the last line of defence: without it the browser gets an empty answer and no reason
             self.failed(e)
 
@@ -599,6 +603,7 @@ def serve(port: int = DASH_PORT) -> None:
     layout.upgrade(DATA)  # before anything reads a file of the version before
     recovery.start()  # it sets aside what the previous run left, before anything overwrites it
     booking.start()
+    levels.began(time.time() - blackbox.uptime())
     ops.start_scheduler()
     studio.start()
     admin.start()
@@ -613,4 +618,4 @@ def serve(port: int = DASH_PORT) -> None:
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     log.info("server", f"Hikma dashboard on http://127.0.0.1:{port}", version=__version__)
-    life.run(srv, lambda: status.LATEST is not None, [status.save_history, health.save, studio.save_usage])
+    life.run(srv, lambda: status.LATEST is not None, [status.save_history, health.save, studio.save_usage, levels.save])

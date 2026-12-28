@@ -19,12 +19,13 @@ from http.client import HTTPConnection  # not `import http.client`: util.http be
 from pathlib import Path
 from typing import Any
 
-from . import booking, comfy, events, filetype, jobmem, ledger, llm, log, preview, problems, settings, status, store, undo
+from . import booking, comfy, events, filetype, jobmem, ledger, levels, llm, log, preview, problems, settings, status, store, undo
 from .config import CHAT_UNIT, COMFY, DATA, LIVE_MODEL, LLAMA, OUTPUT_TYPES, OUTPUTS
 from .util import BAD_DATA, BAD_FILE, HikmaError, ask_here, file_in, http, run
 
 
 def start() -> None:
+    levels.went_on(kept=len(held()))
     threading.Thread(target=_usage_loop, daemon=True).start()
 
 

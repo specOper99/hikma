@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import IO, Any
 
-from . import comfy, events, llm, log, outside, services, store, system
+from . import comfy, events, levels, llm, log, outside, services, store, system
 from .config import APT_LOG, CHAT_MODELS, COMFY_DIR, COMFY_MODELS, DATA, HELPER, LLAMA_DIR, SPEECH_UNIT, STAGING
 from .util import BAD_DATA, NET_ERRORS, HikmaError, run
 
@@ -562,9 +562,11 @@ def resume_interrupted(delay: float = 15, waits: tuple = RESUME_WAITS) -> None:
                 body = resume_body(t)
                 t["interrupted"] = False
                 if not body:
+                    levels.went_on(lost=1)
                     continue
                 try:
                     download_start(body, "restart")
+                    levels.went_on(kept=1)
                     t["detail"] = "stopped by a restart; resumed as a new task"
                 except HikmaError as e:
                     if str(e).startswith("could not reach") and wait is not None:
@@ -572,6 +574,7 @@ def resume_interrupted(delay: float = 15, waits: tuple = RESUME_WAITS) -> None:
                         t["detail"] = "stopped by a restart; waiting for the internet to come back"
                     else:
                         t["detail"] = f"stopped by a restart; could not resume: {e}"
+                        levels.went_on(lost=1)
             save_downloads()
             if not offline or wait is None:
                 break

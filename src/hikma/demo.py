@@ -1002,6 +1002,19 @@ class World:
             },
         }
 
+    def levels(self) -> dict:
+        kept = {"ok": True, "goal": 100.0}
+        return {
+            "days": 30,
+            "seconds": 29 * 86400,
+            "levels": [
+                {"id": "answers", "goal": 99.5, "value": 99.96, "ok": True, "down": 1010, "allowed": 12528},
+                {"id": "quick", "goal": 95.0, "value": 98.41, "ok": True, "reads": 214300, "slow": 3407},
+                {"id": "kept", **kept, "value": 100.0, "kept": 23, "lost": 0},
+                {"id": "files", "goal": 0, "value": 0, "ok": True, "names": []},
+            ],
+        }
+
     def uptime(self, rng: str) -> dict:
         hours = 168 if rng == "7d" else 24
         n, start = 48, int(self.now()) - hours * 3600
@@ -1449,6 +1462,7 @@ class World:
             "/api/gallery": lambda: self.gallery(p),
             "/api/media-info": lambda: next((g for g in self.gallery()["items"] if g["rel"] == p.get("f")), {}),
             "/api/checks": self.checks,
+            "/api/levels": self.levels,
             "/api/uptime": lambda: self.uptime(p.get("range", "24h")),
             "/api/stats": lambda: self.stats(min(90, int(p.get("days", 30)))),
             "/api/hardware": self.hardware,

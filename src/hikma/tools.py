@@ -31,10 +31,10 @@ import time
 import uuid
 from pathlib import Path
 
-from . import booking, events, filetype, ledger, log, store, undo
+from . import booking, events, filetype, ledger, levels, log, store, undo
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
 from .shapes import ToolRun
-from .util import HikmaError, file_in, run, tail_text
+from .util import HikmaError, file_in, read, run, tail_text
 
 KINDS = ("text", "number", "choice", "tags", "check", "file")
 LIST_ITEMS = 200  # the most choices a list on the machine gives
@@ -1274,7 +1274,8 @@ def start(wait: float = 90) -> None:
     _load()
     with _lock:
         live = [r for r in RUNS.values() if r["status"] in LIVE or r["status"] == "cancelling"]
-    again = []
+    again, alone = [], 0
+    booted = time.time() - float((read("/proc/uptime") or "0").split()[0])
     for r in live:
         where, _ = ("gone", None) if r["status"] == "cancelling" else _where(r)
         if where in ("gone", "unknown") and r.get("launcher") != "systemd":
@@ -1290,6 +1291,10 @@ def start(wait: float = 90) -> None:
             _finish(r, "cancelled" if r["status"] == "cancelling" else "interrupted", "it was cut off")
             if carry:
                 again.append(r["id"])
+            elif r["status"] == "interrupted" and (r.get("started") or 0) > booted:
+                alone += 1  # the computer stayed on, so it should have stayed too
+    waiting = sum(r["status"] in (*LIVE, "queued") for r in RUNS.values())
+    levels.went_on(kept=waiting + len(again), lost=alone)
     if live:
         _watch()
     if again:

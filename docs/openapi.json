@@ -4778,6 +4778,126 @@
     }
    }
   },
+  "/api/levels": {
+   "get": {
+    "operationId": "get-levels",
+    "summary": "what Hikma promises about itself over thirty days (answering, quick, nothing lost), and whether it keeps to it",
+    "x-role": "viewer",
+    "responses": {
+     "200": {
+      "description": "the answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": [
+          "object"
+         ],
+         "properties": {
+          "days": {
+           "type": [
+            "number"
+           ]
+          },
+          "levels": {
+           "type": [
+            "array"
+           ],
+           "items": {
+            "type": [
+             "object"
+            ],
+            "properties": {
+             "allowed": {
+              "type": [
+               "number"
+              ]
+             },
+             "down": {
+              "type": [
+               "number"
+              ]
+             },
+             "goal": {
+              "type": [
+               "number"
+              ]
+             },
+             "id": {
+              "type": [
+               "string"
+              ]
+             },
+             "kept": {
+              "type": [
+               "number"
+              ]
+             },
+             "lost": {
+              "type": [
+               "number"
+              ]
+             },
+             "names": {
+              "type": [
+               "array"
+              ]
+             },
+             "ok": {
+              "type": [
+               "boolean"
+              ]
+             },
+             "reads": {
+              "type": [
+               "number"
+              ]
+             },
+             "slow": {
+              "type": [
+               "number"
+              ]
+             },
+             "value": {
+              "type": [
+               "number"
+              ]
+             }
+            },
+            "required": [
+             "goal",
+             "id",
+             "ok",
+             "value"
+            ]
+           }
+          },
+          "seconds": {
+           "type": [
+            "number"
+           ]
+          }
+         },
+         "required": [
+          "days",
+          "levels",
+          "seconds"
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "403": {
+      "$ref": "#/components/responses/Role"
+     },
+     "404": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
+  },
   "/api/library": {
    "get": {
     "operationId": "get-library",

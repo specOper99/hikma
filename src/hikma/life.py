@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from http.server import HTTPServer
 
-from . import log
+from . import levels, log
 
 PING = 20  # seconds between two signs of life
 SAVE_WITHIN = 3.0  # seconds for everything that is saved at the end
@@ -65,8 +65,10 @@ def watch(port: int, first_look: Callable[[], bool], sleep: Callable[[float], No
     _state["ready"] = True
     log.info("server", "ready", seconds=round(time.monotonic() - began, 1))
     while not _state["stopping"]:
-        if answers(port):
+        well = answers(port)
+        if well:
             tell_systemd("WATCHDOG=1")
+        levels.beat(well)
         sleep(PING)
 
 

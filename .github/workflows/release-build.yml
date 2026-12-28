@@ -1,0 +1,93 @@
+name: Release files
+
+# Builds the files of a release on two different machines and compares them, on every change. For a tag it goes on:
+# it signs a statement of where the files come from, and puts them into a draft release. The owner looks at the
+# draft and publishes it. See docs/releasing.md.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.machine }})
+    runs-on: ${{ matrix.machine }}
+    strategy:
+      matrix:
+        machine: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --require-hashes -r .github/requirements/build.txt
+      - run: python scripts/build-release.py release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-${{ matrix.machine }}
+          path: release
+          if-no-files-found: error
+          retention-days: 7
+
+  same:
+    name: both machines built the same files
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+      - run: |
+          cat release-ubuntu-latest/SHA256SUMS
+          diff -r release-ubuntu-latest release-ubuntu-24.04-arm
+          cd release-ubuntu-latest && sha256sum --check --strict SHA256SUMS
+
+  draft:
+    name: sign, and put into a draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: same
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # to make the draft release
+      id-token: write  # to sign as this workflow
+      attestations: write  # to keep the signed statements with the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag fits the version, its notes are written, and the commit is on main
+        run: |
+          python3 scripts/release-notes.py "$GITHUB_REF_NAME" > notes.md
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-ubuntu-latest
+          path: release
+      - name: Sign where the files come from
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-checksums: release/SHA256SUMS
+      - name: The name of the parts list
+        id: parts
+        run: echo "file=$(ls release/*.cdx.json)" >> "$GITHUB_OUTPUT"
+      - name: Sign the parts list
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            release/*.whl
+            release/*.tar.gz
+          sbom-path: ${{ steps.parts.outputs.file }}
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" "release/hikma-${GITHUB_REF_NAME#v}.intoto.jsonl"
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Hikma ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md release/*
