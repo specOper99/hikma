@@ -1153,7 +1153,7 @@ dialog.compare:not([open]) { display: none; }
 .dl .msg { font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dl .bad .msg { color: color-mix(in oklab, var(--bad) 70%, var(--ink)); } .dl .warn .msg { color: color-mix(in oklab, var(--warn) 70%, var(--ink)); }
 .dl .mini { width: 64px; display: inline-block; vertical-align: middle; margin-inline-end: 8px; }
-.lname b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lname b { font-weight: 600; overflow-wrap: anywhere; }  /* a name is always shown whole */
 .lname b.mono { font: 500 13px var(--mono); }
 .lname small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lname b small { font-weight: 400; }
@@ -1161,7 +1161,9 @@ dialog.compare:not([open]) { display: none; }
 .dl.flush { padding: 0; }
 .panel > .dl.gal { padding-top: var(--pad); } .panel.padtop > .dl { padding-top: var(--pad); } .dl.gal > .cards { padding: 0; }
 .lsort.on { display: inline-flex; }
-.dl .note { width: 100%; min-width: 140px; min-height: 32px; font-size: 13px; }
+.dl .note { display: block; width: 100%; min-width: 140px; min-height: 32px; max-height: 88px; padding-block: 6px; font: 13px/1.4 var(--sans); resize: none; field-sizing: content; }
+.dl.models:not(.stack) .main { width: 32%; } .dl.models:not(.stack) td:has(> .note) { width: 26%; }
+.dl.models .lname small { white-space: normal; overflow-wrap: anywhere; } .dl.models .tag { white-space: normal; }
 .dl .tagrow { display: flex; flex-wrap: wrap; gap: 4px; }
 .dl .wrap, .dl .fix { display: block; white-space: normal; overflow-wrap: anywhere; } .dl .fix { color: var(--ink); opacity: .85; }
 .dl .i.ok { color: var(--ok); } .dl .i.warn { color: var(--warn); } .dl .i.bad { color: var(--bad); } .dl .i.acc { color: var(--accent); }
@@ -1193,7 +1195,7 @@ dialog.compare:not([open]) { display: none; }
 .dl.stack .lsort { display: inline-flex; }
 .dl.stack .lbar .lq { flex: 1 1 100%; width: 100%; max-width: none; }
 .dl.stack table, .dl.stack tbody { display: block; }
-.dl.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.dl.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .dl.stack thead button { visibility: hidden; }  /* the pick list sorts instead: the keyboard must not stop where nothing is seen */
 .dl.stack tbody tr { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 3px 18px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .dl.stack tbody tr:first-child, .dl.stack tbody tr.under { border-top: 0; }
 .dl.stack tbody tr.under { padding: 0; }
