@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { themeTests } from "./browser-theme.mjs";
+import { quoted, themeTests } from "./browser-theme.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -58,7 +58,7 @@ const fail = (where, what) => failures.push(`${where}: ${what}`);
 /* click the first visible button (or tab) whose text or label contains the words */
 const click = async (words, scope = "document") => {
   const found = `(() => { const all = [...((${scope})?.querySelectorAll("button, [role=tab]") || [])];
-  return all.find(b => b.offsetParent !== null && !b.disabled && ((b.innerText || "") + " " + (b.getAttribute("aria-label") || "")).includes(${JSON.stringify(words)})); })()`;
+  return all.find(b => b.offsetParent !== null && !b.disabled && ((b.innerText || "") + " " + (b.getAttribute("aria-label") || "")).includes(${quoted(words)})); })()`;
   /* a dialog or a list opened by the step before may not be on the page yet, and a dialog is there a moment before it opens */
   if (scope !== "document" && !await until(`!!${found}`, `the "${words}" button`, 5000)) return false;
   return evaluate(`(() => { const b = ${found}; if (b) b.click(); return !!b; })()`);

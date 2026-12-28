@@ -16,6 +16,9 @@ const RUNS_OVER = `(() => {
   }
   return [...out.values()].slice(0, 5); })()`;
 
+/* text as it goes into a program: nothing in it can end the string or the script around it */
+export const quoted = (text) => JSON.stringify(text).replace(/[<>\u2028\u2029]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+
 export function themeTests({ send, evaluate, until, fail, click, open, visit, sleep, base, errors, SIZES, PAGES }) {
   const root = (code) => evaluate(`(() => { const r = document.documentElement, css = getComputedStyle(r); return ${code}; })()`);
   /* a slow machine draws later: ask again for three seconds before calling it wrong */
@@ -24,8 +27,6 @@ export function themeTests({ send, evaluate, until, fail, click, open, visit, sl
     for (const end = Date.now() + 3000; Date.now() < end; await sleep(100)) if (JSON.stringify(got = await root(code)) === JSON.stringify(want)) return;
     fail("theme", `${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
   };
-  /* text as it goes into a program: nothing in it can end the string or the script around it */
-  const quoted = (text) => JSON.stringify(text).replace(/[<>\u2028\u2029]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
   const sheet = async () => { if (await evaluate(`!!document.querySelector("dialog.sheet[open]")`)) return; await click("Customize"); await until(`!!document.querySelector("dialog.sheet[open] .looks")`, "the Customize panel"); };
   /* press a button of one setting: its group is named after it */
   const choose = async (group, words) => {
