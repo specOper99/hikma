@@ -25,7 +25,15 @@ for (const f of files) {
     }
   }
 }
-/* a call `name(` or a component `<${Name} ` that another module exports, in a file that neither imports nor makes it */
+/* later(() => import("./x.js"), "Name"), with the import written there or kept in a constant of the same file */
+for (const f of files) {
+  const src = readFileSync(f, "utf8"), kept = Object.fromEntries([...src.matchAll(/(\w+) = \(\) => import\("([^"]+)"\)/g)].map(m => [m[1], m[2]]));
+  for (const m of src.matchAll(/later\((?:\(\) => import\("([^"]+)"\)|(\w+)), "(\w+)"\)/g)) {
+    const from = m[1] || kept[m[2]];
+    if (!from || !exportsOf(resolve(dirname(f), from)).has(m[3])) { console.error(`${f.replace(root + "/", "")}: ${m[3]} is not exported by ${from || m[2]}`); bad++; }
+  }
+}
+/* a call `name( or a component `<${Name} ` that another module exports, in a file that neither imports nor makes it */
 const owner = new Map();
 for (const f of files) for (const n of exportsOf(f)) owner.set(n, f);
 for (const f of files) {

@@ -194,7 +194,7 @@ main { max-width: 1440px; margin: 0 auto; padding: var(--gap) max(20px, env(safe
 .alert > span { flex: 1 1 200px; }
 .alert .btn.primary .i { color: inherit; }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); align-items: start; grid-auto-flow: row dense; }
-.panel { grid-column: span 6; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--panel-shade); overflow: hidden; }
+.panel { grid-column: span 6; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--panel-shade); overflow: clip; }  /* clip, not hidden: a message inside stays in view while the page scrolls */
 .duo { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
 .duo .col { display: grid; gap: var(--gap); min-width: 0; }
 .duo .col > *, .grid > *, .panel { min-width: 0; }  /* grid items may shrink below their content: long lines wrap or ellipsis instead of widening the page */
@@ -1261,3 +1261,23 @@ dialog.compare:not([open]) { display: none; }
 .guide :is(th, td) { padding: 8px 12px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); } .guide th { background: var(--panel2); font-weight: 600; } .guide tr:last-child td { border-bottom: 0; }
 @media (max-width: 1100px) { .guide { grid-template-columns: 200px minmax(0, 1fr); } .guide aside { display: none; } }
 @media (max-width: 700px) { .guide { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; } .guide nav { position: static; } .guide nav ul { display: flex; overflow-x: auto; } .guide nav li { flex: none; } }
+
+/* ---- messages: in the panel or dialog where you acted, in view while any of it is ---- */
+.says { position: sticky; bottom: 12px; z-index: 6; display: grid; gap: 8px; padding: 8px var(--pad) var(--pad); pointer-events: none; }
+.toasts .says { position: static; padding: 0; }
+.say { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: var(--t4); color: var(--ink);
+  background: var(--panel2); border: 1px solid var(--line2); border-inline-start: 3px solid var(--ok); border-radius: var(--r); box-shadow: 0 8px 24px -10px var(--shade); animation: rise .18s ease-out; }
+.say > .i { color: var(--ok); flex: none; } .say.bad { border-inline-start-color: var(--bad); } .say.bad > .i { color: var(--bad); }
+.say.wait { border-inline-start-color: var(--accent); }
+.say-b { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.say-t { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; } .say-t p { margin: 0; } .say-t p + p { margin-top: 2px; }
+.spin { display: inline-block; flex: none; width: 1em; height: 1em; border: 2px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: spin .9s linear infinite; }
+/* who asked for less motion still sees that something goes on: it fades in place of turning */
+@media (prefers-reduced-motion: reduce) { .spin, .btn[aria-busy="true"]::after { animation: blink 2s ease-in-out infinite !important; } }
+:root[data-motion="reduced"] .spin, :root[data-motion="reduced"] .btn[aria-busy="true"]::after { animation: blink 2s ease-in-out infinite !important; }
+.btn[aria-busy="true"]::after { content: ""; flex: none; width: 1em; height: 1em; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .9s linear infinite; }
+.btn.icon[aria-busy="true"] > .i { display: none; }
+.waits { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; min-height: 3em; } .waits p { margin: 0; }
+.waits.quiet, .waits.sm { justify-content: flex-start; }
+@media (max-width: 700px) { .says { bottom: calc(76px + env(safe-area-inset-bottom)); } dialog .says { bottom: 0; } }
+.panel > .says { grid-column: 1 / -1; } .console > div.says { border: 0; padding-top: 0; }

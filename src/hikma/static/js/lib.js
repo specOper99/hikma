@@ -34,7 +34,7 @@ export const fmtN = (n) => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) +
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
 /* n: which icon, s: its size, c: a class such as "ok" or "bad", label: words for it when it stands alone */
 export const I = ({ n, s, c, label }) => html`<svg class=${"i" + (c ? " " + c : "")} width=${s || 16} height=${s || 16} role=${label ? "img" : null}
-  aria-label=${label} aria-hidden=${label ? null : "true"}><use href=${"/static/icons.svg?v=11#" + n} /></svg>`;
+  aria-label=${label} aria-hidden=${label ? null : "true"}><use href=${"/static/icons.svg?v=12#" + n} /></svg>`;
 
 export async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? { cache: "no-store" } :

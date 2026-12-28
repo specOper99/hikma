@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import booking, events, llm, log, settings, status, store, system
+from . import booking, events, llm, log, settings, status, store, system, undo
 from .config import CHAT_UNIT, COMFY_UNIT, DASH_PORT, DASH_UNIT, DATA, SERVICES, SHARES, SPEECH_UNIT, UID
 from .util import BAD_DATA, HikmaError, run
 
@@ -746,6 +746,14 @@ def schedule_delete(body, source="hikma") -> str:
         if not it:
             raise HikmaError("no such scheduled action")
         _sched_write([x for x in items if x["id"] != it["id"]])
+
+    def back() -> str:
+        with _sched_lock:
+            now = [x for x in schedule() if x["id"] != it["id"]]
+            _sched_write([*now[: items.index(it)], it, *now[items.index(it) :]])
+        return "It is scheduled again"
+
+    undo.offer(f"removed scheduled action {it['title']}", back)
     events.log_event("action", f"Removed scheduled action: {it['title']}", source)
     return "Removed"
 

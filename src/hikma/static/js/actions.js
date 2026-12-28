@@ -36,8 +36,7 @@ export function buildActions(S, ui) {
     run: () => ui.act("comfy-cancel", "comfy-cancel", { id: runningJob.id },
       { title: "Stop the running job?", text: "ComfyUI stops after the current step. The partial result is not saved.", yes: "Stop job", danger: true }) });
   if (cj?.jobs?.some(j => j.state === "queued")) add({ id: "comfy-clear", group: "Image & video", icon: "eraser", title: "Clear the ComfyUI queue",
-    run: () => ui.act("comfy-clear", "comfy-clear", {}, { title: "Clear the queue?", text: "Every waiting job is removed. The running job continues.",
-      yes: "Clear queue", danger: true }) });
+    run: () => ui.act("comfy-clear", "comfy-clear", {}) });
   if (cj?.done?.[0]) add({ id: "comfy-rerun-last", group: "Image & video", icon: "repeat", title: "Run the last ComfyUI job again (new seed)",
     hint: cj.done[0].models[0] || "", run: () => ui.act("comfy-rerun", "comfy-rerun", { id: cj.done[0].id, new_seed: true }) });
   for (const x of S.models || []) if (S.settings && S.settings.default_model !== x.id)

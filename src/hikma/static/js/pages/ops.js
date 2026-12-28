@@ -1,7 +1,8 @@
 /* Hikma dashboard · pages/ops.js */
 import { html, useState, useEffect } from "../preact.js";
-import { NumberInput, Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
+import { Box, NumberInput, Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
 import { api, cap, GB, GiB, I, loc, MB, mname, now, rate, tstamp, uptime } from "../lib.js";
+import { Wait } from "../messages.js";
 import { DataList, Name, Rows, When } from "../list.js";
 import { readAddress } from "../listcore.js";
 import { CrashPanel } from "./crashes.js";
@@ -88,7 +89,7 @@ export function ProcessesPage({ S, ui }) {
       <${Stat} k="Load average" v=${P.totals.load[0].toFixed(2)} sub=${`5 min ${P.totals.load[1].toFixed(2)} · 15 min ${P.totals.load[2].toFixed(2)}`} />
       <${Stat} k="Containers" v=${C ? C.items.filter(c => c.state === "running").length + " running" : "…"} sub=${C ? `${C.items.length} in all` : ""} />
     </div>`}
-    <section class="panel" data-span="12">
+    <${Box} at="ops-1">
       <div class="ph"><${Seg} label="View" value=${tab} onChange=${setTab}
         options=${[["proc", "Processes"], ["ctr", "Containers"], ["ports", "Network ports"]]} />
       </div>
@@ -99,7 +100,7 @@ export function ProcessesPage({ S, ui }) {
       ${tab === "ports" && html`<p class="pnote">Who can reach each port. "Your tailnet" means only your own Tailscale devices; "every network" includes the Wi-Fi or LAN you are on.</p>
         <${DataList} id="ports" label="Network ports" items=${N} error=${nerr} retry=${reloadN} ...${portsOf} sort="name"
           rowKey=${x => x.proto + x.port + x.scope} rowName=${x => x.name || x.port} />`}
-    </section>
+    <//>
     ${modal && html`<${TextModal} ...${modal} onClose=${() => setModal(null)} />`}
   </div>`;
 }
@@ -107,8 +108,8 @@ export function ProcessesPage({ S, ui }) {
 const netName = (n) => n.name === "tailscale0" ? "Tailscale" : n.wifi ? "Wi-Fi" : "Ethernet";
 const ENDS = { now: ["ok", "running now"], sudden: ["bad", "stopped suddenly"], clean: ["", "shut down"] };
 export function HardwarePage({ S, ui }) {
-  const [H] = useJSON("hardware", [], 4000);
-  if (!H) return html`<div class="pagemsg">Loading…</div>`;
+  const [H, reload, err] = useJSON("hardware", [], 4000);
+  if (!H) return html`<${Wait} err=${err} again=${reload} />`;
   const temps = H.sensors.filter(x => x.temp != null), power = H.sensors.find(x => x.watts != null);
   const g = S.machine.gpu || {};
   return html`<div class="grid page">
@@ -192,7 +193,7 @@ export function LogsPage() {
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   return html`<div class="grid page">
     <div class="pagehead"><h1>Logs</h1><p class="muted">Search what every service on the server has written.</p></div>
-    <section class="panel" data-span="12">
+    <${Box} at="ops-2">
       <form class="filters" onSubmit=${e => { e.preventDefault(); set("q", q); }}>
         <label class="field"><span>Source</span><select class="sel" value=${f.unit} onChange=${e => set("unit", e.currentTarget.value)}>
           ${Object.entries(names).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select></label>
@@ -219,7 +220,7 @@ export function LogsPage() {
           { id: "msg", label: "Message", main: true, get: e => e.msg, sort: false, cell: e => html`<span class="msg mono" translate="no">${e.msg}</span>` }]}
         filters=${[{ id: "level", label: "Level", get: e => LEVEL(e.p) }, { id: "unit", label: "Source", get: e => e.src }]} />
       ${L?.truncated && html`<p class="pnote">These are the newest 400. Narrow the search to see older ones.</p>`}
-    </section>
+    <//>
   </div>`;
 }
 
@@ -266,8 +267,8 @@ export function ScheduleEditor({ S, spec, item, onSave, onCancel }) {
   </div>`;
 }
 export function SchedulePage({ S, ui }) {
-  const [D, reload] = useJSON("schedule", [], 20000), [edit, setEdit] = useState(null);
-  if (!D) return html`<div class="pagemsg">Loading…</div>`;
+  const [D, reload, err] = useJSON("schedule", [], 20000), [edit, setEdit] = useState(null);
+  if (!D) return html`<${Wait} err=${err} again=${reload} />`;
   const save = async (it) => { await ui.act("sched", "schedule-save", { item: it }); setEdit(null); reload(); };
   const fmtDays = (ds) => ds.length === 7 ? "every day" : ds.join() === "0,1,2,3,4" ? "weekdays" : ds.join() === "5,6" ? "weekends"
     : ds.map(d => D.days[d]).join(", ");
@@ -296,8 +297,7 @@ export function SchedulePage({ S, ui }) {
           { label: "Run now", icon: "play", disabled: ui.busy.has("run:" + it.id), run: () => ui.act("run:" + it.id, "schedule-run", { id: it.id },
             { title: "Run it now?", text: it.title, yes: "Run now", danger: ["reboot", "updates-install"].includes(it.action) }).then(reload) },
           { label: "Edit", icon: "pencil", open: edit?.id === it.id, run: () => setEdit(edit?.id === it.id ? null : it) },
-          { label: "Delete", icon: "trash-2", danger: true, run: () => ui.act("del:" + it.id, "schedule-delete", { id: it.id },
-            { title: "Delete this scheduled action?", text: it.title, yes: "Delete", danger: true }).then(reload) }]} />`
+          { label: "Delete", icon: "trash-2", danger: true, run: () => ui.act("del:" + it.id, "schedule-delete", { id: it.id }).then(reload) }]} />`
         : !edit && html`<div class="padded"><p class="pnote nopad">Nothing scheduled yet. Start from one of these:</p>
           <div class="presets">${PRESETS.map(p => html`<button class="preset" onClick=${() => setEdit(p)}><${I} n="plus" /><b>${p.title}</b>
             <small>${p.time}</small></button>`)}</div></div>`}
@@ -307,9 +307,9 @@ export function SchedulePage({ S, ui }) {
 
 const whereOf = (l) => l.remote ? `remote from ${l.host || "?"}` : l.type === "wayland" || l.type === "x11" ? "at the desktop" : l.service;
 export function SessionsPanel() {
-  const [D, , derr] = useJSON("sessions", [], 15000);
+  const [D, reloadD, derr] = useJSON("sessions", [], 15000);
   return html`<${Panel} id="s-sess" span=${6} title="Who is connected" icon="users">
-    ${!D ? html`<div class="quiet mx">${derr || "Loading…"}</div>` : html`
+    ${!D ? html`<${Wait} cls="quiet mx" err=${derr} again=${reloadD} />` : html`
       <div class="side-sub pad">Logged in on the computer</div>
       <${DataList} id="logins" label="Logged in on the computer" items=${D.logins} sort="name" rowKey=${l => l.id} rowName=${l => l.user} empty="Nobody"
         cols=${[

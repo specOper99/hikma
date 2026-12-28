@@ -5,7 +5,7 @@ import threading
 import time
 import urllib.request
 
-from . import events, log, settings, store, tailscale, webhooks
+from . import events, log, settings, store, tailscale, undo, webhooks
 from .config import DATA, NTFY_URL, SHARES
 from .util import NET_ERRORS, HikmaError, http
 
@@ -160,6 +160,8 @@ def mute_set(body, source="hikma") -> str:
         what = "all phone alerts"
     s["mute"] = m
     store.write_json(settings.SETTINGS_FILE, s)
+    if hours:
+        undo.offer(f"muted {what}", lambda: mute_set({"key": key, "hours": 0}, source))
     msg = f"Muted {what} for {hours:g} h" if hours else f"Unmuted {what}"
     events.log_event("action", msg, source)
     return msg

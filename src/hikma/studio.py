@@ -19,7 +19,7 @@ from http.client import HTTPConnection  # not `import http.client`: util.http be
 from pathlib import Path
 from typing import Any
 
-from . import booking, comfy, events, jobmem, ledger, llm, log, preview, settings, status, store
+from . import booking, comfy, events, jobmem, ledger, llm, log, preview, problems, settings, status, store, undo
 from .config import CHAT_UNIT, COMFY, DATA, LIVE_MODEL, LLAMA, OUTPUT_TYPES, OUTPUTS
 from .util import BAD_DATA, BAD_FILE, HikmaError, file_in, http, run
 
@@ -78,20 +78,20 @@ def stream_chat(h, body) -> None:
     try:
         _model_ready(model)
     except HikmaError as e:
-        return h.send(400, {"ok": False, "error": str(e)})
+        return h.send(400, problems.answer(e))
     msgs = body.get("messages") or []
     if (
         not isinstance(msgs, list)
         or not msgs
         or not all(isinstance(m, dict) and m.get("role") in ("system", "user", "assistant") for m in msgs)
     ):
-        return h.send(400, {"ok": False, "error": "bad messages"})
+        return h.send(400, problems.plain("bad_request", "bad messages"))
     try:
         wire = [{"role": m["role"], "content": message_content(m)} for m in msgs][-60:]
         if any(isinstance(m["content"], list) for m in wire) and not llm.model_meta().get(model, {}).get("mmproj"):
             raise HikmaError(f"{llm.model_label(model)} cannot look at pictures; choose a model that can, or take the picture out")
     except HikmaError as e:
-        return h.send(400, {"ok": False, "error": str(e)})
+        return h.send(400, problems.answer(e))
     req = {
         "model": model,
         "messages": wire,
@@ -108,7 +108,7 @@ def stream_chat(h, body) -> None:
         r = conn.getresponse()
         if r.status != 200:
             txt = r.read(2000).decode(errors="replace")
-            return h.send(502, {"ok": False, "error": f"chat server answered {r.status}: {txt[:300]}"})
+            return h.send(502, problems.answer(f"the chat server answered {r.status}: {txt[:300]}"))
         h.send_response(200)
         h.send_header("Content-Type", "text/event-stream")
         h.send_header("X-Accel-Buffering", "no")
@@ -345,10 +345,10 @@ def _thumb_file(rel, p) -> Path:
 def thumb(h, rel) -> None:
     p = file_in(OUTPUTS, rel)
     if not p:
-        return h.send(404, {"error": "not found"})
+        return h.send(404, problems.plain("gone", "not found"))
     kind = OUTPUT_TYPES.get(p.suffix.lower())
     if kind not in ("image", "video", "3d"):
-        return h.send(404, {"error": "no preview"})
+        return h.send(404, problems.plain("gone", "no preview"))
     t = _thumb_file(rel, p)
     t.parent.mkdir(parents=True, exist_ok=True)
     if not t.exists():
@@ -358,7 +358,7 @@ def thumb(h, rel) -> None:
             # that the program which made the model left beside it under the same name (part.stl, part.png)
             src = next((x for x in (p.with_suffix(e) for e in PICTURES) if x.is_file()), None)
             if not src:
-                return h.send(404, {"error": "no preview"})
+                return h.send(404, problems.plain("gone", "no preview"))
         dur = (media_info(rel).get("duration") or 0) if kind == "video" else 0
         # a third of the way in: first frames are often black or still fading in
         cmd = (
@@ -368,7 +368,7 @@ def thumb(h, rel) -> None:
         )
         rc, _out = run(cmd, timeout=40)
         if rc != 0 or not t.exists():
-            return h.send(404, {"error": "no preview"})
+            return h.send(404, problems.plain("gone", "no preview"))
         _thumbs_trim()
     # asked about each time, because a 3D model's picture can be taken again under the same name; the answer is
     # usually "you have it", so a gallery that was open before appears at once
@@ -442,6 +442,23 @@ def model_picture(body) -> str:
     return "Kept"
 
 
+def _trashed(paths: list[Path]) -> set[str]:
+    """Which entries of the Trash came from these places (one place can have several)."""
+    rc, out = run(["gio", "trash", "--list"], timeout=20)
+    want = {str(p) for p in paths}
+    return {uri for uri, _, place in (line.partition("\t") for line in out.splitlines()) if place in want} if rc == 0 else set()
+
+
+def _from_trash(paths: list[Path], before: set[str]) -> str:
+    mine = sorted(_trashed(paths) - before)
+    if not mine:
+        raise HikmaError("the files are no longer in the trash", "gone", "They may have been restored, or the trash was emptied.")
+    rc, out = run(["gio", "trash", "--restore", *mine], timeout=60)
+    if rc:
+        raise HikmaError(f"could not restore from the trash: {out[-200:]}", "failed", "Restore them from the Trash on the server.")
+    return f"{len(mine)} file{'s are' if len(mine) > 1 else ' is'} back"
+
+
 def output_delete(body, source="hikma") -> str:
     rels = body.get("files") or []
     if not rels or not isinstance(rels, list):
@@ -452,16 +469,18 @@ def output_delete(body, source="hikma") -> str:
         if not p:
             raise HikmaError(f"{rel} is not an output file")
         paths.append(p)
+    before = _trashed(paths)
     for p in paths:
         rc, out = run(["gio", "trash", str(p)], timeout=20)
         if rc != 0:
             raise HikmaError(f"could not move {p.name} to the trash: {out[-200:]}")
+    undo.offer(f"moved {len(paths)} output file{'s' if len(paths) > 1 else ''} to the trash", lambda: _from_trash(paths, before))
     events.log_event(
         "action",
         f"Moved {len(paths)} output file{'s' if len(paths) > 1 else ''} to the trash: " + ", ".join(p.name for p in paths)[:300],
         source,
     )
-    return f"Moved {len(paths)} file{'s' if len(paths) > 1 else ''} to the trash (restore it from the Trash on the server)"
+    return f"Moved {len(paths)} file{'s' if len(paths) > 1 else ''} to the trash"
 
 
 TPL_FILE = None
@@ -595,6 +614,11 @@ def templates_view() -> list:
     return out
 
 
+def _template_back(t: dict) -> str:
+    _jsave(_tpl_path(), [*(x for x in templates() if x["id"] != t["id"]), t])
+    return "The template is back"
+
+
 def template_save(body, source="hikma") -> str:
     items = templates()
     if body.get("id"):  # rename / favourite / delete
@@ -604,6 +628,7 @@ def template_save(body, source="hikma") -> str:
         if body.get("delete"):
             items = [x for x in items if x["id"] != t["id"]]
             _jsave(_tpl_path(), items)
+            undo.offer(f"deleted template {t['name']}", lambda: _template_back(t))
             events.log_event("action", f"Deleted template {t['name']}", source)
             return "Template deleted"
         if "name" in body:
@@ -765,6 +790,15 @@ def held_cancel(body, source="hikma") -> str:
         if not it:
             raise HikmaError("that job is no longer waiting")
         _jsave(_held_path(), [h for h in items if h["id"] != it["id"]])
+
+    def back() -> str:
+        if it["due"] <= time.time():
+            raise HikmaError("its time has passed", "gone", "Queue it again on the Create page.")
+        with _held_lock:
+            _jsave(_held_path(), [*(h for h in held() if h["id"] != it["id"]), it])
+        return f"It will be queued at {time.strftime('%H:%M', time.localtime(it['due']))}"
+
+    undo.offer(f"cancelled the held job {it['title']}", back)
     events.log_event("action", f"Cancelled the held job from template {it['title']}", source)
     return "Cancelled"
 

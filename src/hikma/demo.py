@@ -25,7 +25,7 @@ import urllib.parse
 from http.server import ThreadingHTTPServer
 from typing import Any
 
-from . import __version__, chatkeys, prefs, studio
+from . import __version__, chatkeys, prefs, problems, studio
 from .server import MANIFEST, STATIC, Handler
 from .util import HikmaError
 
@@ -98,6 +98,13 @@ def wave(t: float, period: float, low: float, high: float, shift: float = 0.0) -
     return low + (high - low) * (0.5 + 0.5 * math.sin(2 * math.pi * (t / period + shift)))
 
 
+# what the demo takes back with Undo, as the real dashboard does
+REMOVALS = {
+    "comfy-cancel", "comfy-clear", "held-cancel", "model-updates-hide", "mute", "output-delete", "schedule-delete", "side-by-side-remove",
+    "template", "tool-cancel", "tool-delete", "tool-forget", "webhook-delete",
+}  # fmt: skip
+
+
 class World:
     """The invented machine. It only lives in memory and starts from the same state every time."""
 
@@ -113,6 +120,7 @@ class World:
         self.jobs: list[dict] = []  # queued by Create: {id, tpl, start, secs}
         self.extra_events: list[dict] = []
         self.notes: dict[str, str] = {}
+        self.undos: dict[str, tuple[dict, list]] = {}  # what an action removed, by the id that brings it back
         self.newer_hidden: list[str] = []  # findings the visitor took off the Newer models list
         self.newer_words: list[str] = []
         self.newer_checked = self.t0 - 2 * 86400
@@ -1750,7 +1758,25 @@ class World:
     def post(self, name: str, b: dict) -> str | dict:
         """Carry out an action on the invented machine: do_<action> below. Most only say that the demo changes nothing."""
         act = getattr(self, "do_" + name.replace("-", "_"), None)
-        return act(b) if act else "This is the demo: nothing was changed."
+        if name not in REMOVALS:
+            return act(b) if act else "This is the demo: nothing was changed."
+        before = {k: list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else set(v) for k, v in vars(self).items()
+                  if isinstance(v, (list, dict, set)) and k != "undos"}  # fmt: skip
+        rows = [(r, dict(r)) for r in self.tool_runs]
+        said = act(b) if act else "Removed"
+        key = f"undo{len(self.undos) + 1}"
+        self.undos[key] = (before, rows)
+        return {"message": said, "undo": key}
+
+    def do_undo(self, b: dict) -> str | dict:
+        if b.get("id") not in self.undos:
+            raise ValueError("this can no longer be undone")
+        before, rows = self.undos.pop(b["id"])
+        for r, was in rows:
+            r.clear()
+            r.update(was)
+        vars(self).update(before)
+        return "It is back"
 
     def do_mode(self, b: dict) -> str | dict:
         mode = self.chosen = b.get("mode")
@@ -2440,7 +2466,7 @@ class DemoHandler(Handler):
 
     def get(self) -> Any:
         if not self.allowed():
-            return self.send(403, {"error": "forbidden: open the demo from the computer it runs on"})
+            return self.send(403, problems.plain("forbidden", "forbidden: open the demo from the computer it runs on"))
         parsed = urllib.parse.urlsplit(self.path)
         path, params = parsed.path, dict(urllib.parse.parse_qsl(parsed.query))
         if path in ("/", "/index.html"):
@@ -2465,14 +2491,14 @@ class DemoHandler(Handler):
         try:
             body = self.world.get(path, params)
         except ValueError as e:
-            return self.send(400, {"error": str(e)})
-        return self.send(404, {"error": "not in the demo"}) if body is None else self.send(200, body)
+            return self.send(400, problems.answer(e))
+        return self.send(404, problems.plain("unknown", "not in the demo")) if body is None else self.send(200, body)
 
     def post(self) -> None:
         if not self.allowed():
-            return self.send(403, {"error": "forbidden"})
+            return self.send(403, problems.plain("forbidden", "forbidden"))
         if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")) or not self.demo_origin():
-            return self.send(403, {"error": "missing header X-Hikma: 1"})
+            return self.send(403, problems.plain("forbidden", "missing header X-Hikma: 1"))
         name = self.path.split("?")[0].removeprefix("/api/")
         n = int(self.headers.get("Content-Length") or 0)
         if name == "tool-upload":  # the file is not read: the demo keeps nothing
@@ -2481,14 +2507,14 @@ class DemoHandler(Handler):
         try:
             body = json.loads(self.rfile.read(min(n, 400_000)) or b"{}")
         except ValueError:
-            return self.send(400, {"ok": False, "error": "bad request"})
+            return self.send(400, problems.plain("bad_request", "bad request"))
         if name == "chat-stream":
             return self.stream()
         try:
             said = self.world.post(name, body if isinstance(body, dict) else {})
             return self.send(200, {"ok": True, **said} if isinstance(said, dict) else {"ok": True, "message": said})
         except (ValueError, TypeError) as e:
-            return self.send(400, {"ok": False, "error": str(e)})
+            return self.send(400, problems.answer(e))
 
     def demo_origin(self) -> bool:
         site, origin = self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")

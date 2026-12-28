@@ -18,7 +18,7 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 
-from . import admin, booking, comfy, events, llm, store
+from . import admin, booking, comfy, events, llm, store, undo
 from .config import DATA, LLAMA
 from .util import HikmaError, http
 
@@ -289,8 +289,19 @@ def remove(body: dict, source: str = "hikma") -> str:
             raise HikmaError("that run is no longer kept")
         if any(r.get("id") == rid and r.get("status") == "running" for r in d["runs"]) and running():
             raise HikmaError("that run is still going; stop it first")
+        gone = next(r for r in d["runs"] if r.get("id") == rid)
+        at = d["runs"].index(gone)
         d["runs"] = keep
         _save(d)
+
+    def back() -> str:
+        with _lock:
+            d = _load()
+            d["runs"].insert(at, gone)
+            _save(d)
+        return "The run is back"
+
+    undo.offer("removed a side-by-side run", back)
     return "Removed"
 
 

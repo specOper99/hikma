@@ -1,8 +1,9 @@
 /* Hikma dashboard · pages/health.js */
 import { html, useState } from "../preact.js";
-import { Panel, Seg, Stat, useJSON } from "../components.js";
+import { Box, Panel, Seg, Stat, useJSON } from "../components.js";
 import { DataList, Name, Rows } from "../list.js";
 import { clock, dur, EV, I, loc, now, tstamp } from "../lib.js";
+import { Wait } from "../messages.js";
 import { CheckList, WebhooksPanel } from "./setup.js";
 
 /* ---------------- health and activity pages ---------------- */
@@ -33,7 +34,7 @@ export function MutePanel({ ui }) {
 
 export function HealthPage({ S, ui }) {
   const [rng, setRng] = useState("24h");
-  const [U] = useJSON("uptime?range=" + rng, [rng], 60000);
+  const [U, reloadU, uerr] = useJSON("uptime?range=" + rng, [rng], 60000);
   const [C, rerun, cerr] = useJSON("checks", [], 0);
   const [running, setRunning] = useState(false);
   const again = async () => { setRunning(true); await rerun(); setRunning(false); };
@@ -56,7 +57,7 @@ export function HealthPage({ S, ui }) {
       acts=${html`<${Seg} label="Range" value=${rng} onChange=${setRng} options=${[["24h", "24 hours"], ["7d", "7 days"]]} />`}>
       <div class="legend pad"><span><i class="s-up"></i>running</span><span><i class="s-down"></i>failed or not answering</span>
         <span><i class="s-off"></i>turned off</span><span><i class="s-none"></i>no data (computer off)</span></div>
-      ${!U ? html`<div class="quiet mx">Loading…</div>` : html`<div class="uptable">${U.services.map(s => html`<div class="ur" key=${s.name}>
+      ${!U ? html`<${Wait} cls="quiet mx" err=${uerr} again=${reloadU} />` : html`<div class="uptable">${U.services.map(s => html`<div class="ur" key=${s.name}>
         <div class="nm"><b>${s.label}</b>
           <small>${s.availability == null ? (s.minutes.off ? "turned off the whole time" : "no data yet") : `${s.availability}% while on`}
           ${s.incidents.length ? ` · ${s.incidents.length} outage${s.incidents.length > 1 ? "s" : ""}` : ""}</small></div>
@@ -94,7 +95,7 @@ function BackupBox({ ui }) {
       if (!["hikma-backup", "aictl-backup"].includes(b.kind)) throw new Error("not a dashboard backup");
       setFile({ name: f.name, b });
     }
-    catch (x) { ui.toast("Can't use that file: " + x.message, true); }
+    catch (x) { ui.say("Can't use that file: " + x.message, true); }
     e.currentTarget.value = "";
   };
   const restore = () => ui.act("restore", "restore", { backup: file.b, parts }, { title: "Restore these settings?",
@@ -140,7 +141,7 @@ export function ActivityPage() {
     <div class="pagehead"><h1>Activity</h1>
       <p class="muted">Who changed what, and what happened on its own.${E
       ? ` ${E.length.toLocaleString(loc())} entries so far; the newest 3,000 are kept.` : ""}</p></div>
-    <section class="panel padtop" data-span="12">
+    <${Box} at="health-1" cls="padtop">
       <${DataList} id="events" label="Activity" always items=${E && E.map((e, i) => ({ ...e, i }))} error=${err} retry=${reload} sort="-time" size=${100}
         rowKey=${e => e.t + e.text + e.i} rowName=${e => e.text} cols=${[
           { id: "time", label: "Time", get: e => e.t, cell: e => html`<time class="num sm" title=${new Date(e.t * 1000).toLocaleString(loc())}>
@@ -156,6 +157,6 @@ export function ActivityPage() {
             get: e => SPANS.filter(s => now() - e.t < s[2] * 86400).map(s => s[0]) }]}
         tools=${shown => html`<button type="button" class="btn sm" onClick=${() => saveCsv(shown)} disabled=${!shown.length}>
           <${I} n="download" />Export CSV</button>`} />
-    </section>
+    <//>
   </div>`;
 }

@@ -31,6 +31,7 @@ from . import (
     system,
     tailscale,
     tools,
+    undo,
     webhooks,
 )
 
@@ -67,6 +68,7 @@ ACTIONS.update(
         **newer.ACTIONS,
         **beside.ACTIONS,
         **chatkeys.ACTIONS,
+        **undo.ACTIONS,
     }
 )
 GET_ROUTES: dict[str, Callable[[dict], Any]] = {
@@ -194,6 +196,7 @@ API_HELP = {
     "GET /livez": "no login: the word ok while Hikma can answer at all",
     "GET /readyz": "no login: ok once the first look at the machine is done, until then 503",
     "GET /api/prefs": "the theme you saved with your login, and when",
+    "POST /api/undo": {"id": "<the 'undo' of an answer>", "_": "put back what an action just removed; for ten minutes"},
     "GET /api/release": "this version and the newest one on GitHub (checked at most once a day)",
     "GET /api/help": "this reference, as JSON",
     "GET /api/events?n=100": "the activity log: who changed what, jobs, alerts and problems",

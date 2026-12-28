@@ -257,4 +257,5 @@ def test_a_picture_is_refused_for_a_model_that_cannot_see(monkeypatch):
         "content": [{"type": "text", "text": "?"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}],
     }
     studio.stream_chat(Handler(), {"model": "words", "messages": [picture]})
-    assert answers == [(400, {"ok": False, "error": "words cannot look at pictures; choose a model that can, or take the picture out"})]
+    said = "words cannot look at pictures; choose a model that can, or take the picture out"
+    assert answers == [(400, {"ok": False, "error": said, "code": "bad_request"})]

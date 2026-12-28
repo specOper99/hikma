@@ -62,7 +62,7 @@ def test_results_go_to_the_trash_and_nothing_else_does(page):
             studio.output_delete({"files": files})
     page.says["gio trash"] = ""
     assert "Moved 1 file to the trash" in studio.output_delete({"files": ["a.png"]})
-    assert page.ran == [f"gio trash {page.out / 'a.png'}"]
+    assert page.ran == ["gio trash --list", f"gio trash {page.out / 'a.png'}"]
     page.says["gio trash"] = (1, "no trash here")
     with pytest.raises(HikmaError, match="no trash here"):
         studio.output_delete({"files": ["a.png"]})

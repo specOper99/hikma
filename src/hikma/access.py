@@ -67,6 +67,7 @@ OPERATOR_ACTIONS = {
     "tool-answer",
     "tool-forget",
     "tool-upload",
+    "undo",  # its id is a secret that only who did the action was told
 }  # not "schedule-run": a scheduled item can be an admin's action (restart, updates), so running it now is one too
 # read-only routes that need more than viewer
 GET_ROLES = {

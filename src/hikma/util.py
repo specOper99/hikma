@@ -13,7 +13,12 @@ from .config import ENV
 
 
 class HikmaError(Exception):
-    """Something a person can act on: its text is shown to them as it is."""
+    """Something a person can act on: its text is shown to them as it is. problems.py works out the code (for
+    programs) and the hint (what to do next) from the text; give them here where it could not know."""
+
+    def __init__(self, text: str = "", code: str = "", hint: str = "") -> None:
+        super().__init__(text)
+        self.code, self.hint = code, hint
 
 
 # What to expect when asking another program over the network: no connection, an answer cut short, text that is not JSON.

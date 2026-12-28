@@ -1,9 +1,10 @@
 /* Hikma dashboard · pages/stats.js: tokens, jobs and energy day by day, and the speed tests. */
 import { html, useState, useEffect } from "../preact.js";
-import { Panel, Seg, Stat, useJSON } from "../components.js";
+import { Box, Panel, Seg, Stat, useJSON } from "../components.js";
 import { DataList, Name } from "../list.js";
 import { KeyUsagePanel } from "./keys.js";
 import { cap, dur, I, Kind, loc } from "../lib.js";
+import { Wait } from "../messages.js";
 
 export function Bars({ rows, k, fmt, label }) {
   const max = Math.max(1, ...rows.map(r => r[k]));
@@ -19,10 +20,10 @@ export function Bars({ rows, k, fmt, label }) {
 
 export function StatsPage({ S, ui }) {
   const [days, setDays] = useState(30);
-  const [D, reload] = useJSON("stats?days=" + days, [days], 60000);
+  const [D, reload, err] = useJSON("stats?days=" + days, [days], 60000);
   const [price, setPrice] = useState("");
   useEffect(() => { if (D) setPrice(D.energy_price ?? ""); }, [D?.energy_price]);
-  if (!D) return html`<div class="pagemsg">Loading…</div>`;
+  if (!D) return html`<${Wait} err=${err} again=${reload} />`;
   const sum = (k) => D.days.reduce((a, r) => a + r[k], 0);
   const kwh = sum("kwh"), tok = sum("tokens_out");
   const fmtTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(Math.round(n));
@@ -42,13 +43,13 @@ export function StatsPage({ S, ui }) {
       <${Stat} k="Busiest model" v=${D.models[0] ? D.models[0].name.split("-").slice(0, 2).join("-") : "–"}
         sub=${D.models[0] ? `${fmtTok(D.models[0].out)} tokens written` : ""} />
     </div>
-    <section class="panel" data-span="12"><div class="ph"><h2><${I} n="activity" />Per day</h2></div>
+    <${Box} at="stats-1"><div class="ph"><h2><${I} n="activity" />Per day</h2></div>
       <div class="barsgrid">
         <${Bars} rows=${D.days} k="tokens_out" fmt=${fmtTok} label="Tokens written" />
         <${Bars} rows=${D.days} k="requests" fmt=${n => Math.round(n).toLocaleString(loc())} label="Chat requests" />
         <${Bars} rows=${D.days} k="jobs" fmt=${n => String(Math.round(n))} label="Images & videos made" />
         <${Bars} rows=${D.days} k="kwh" fmt=${n => n.toFixed(2) + " kWh"} label="Chip energy (CPU + GPU)" />
-      </div></section>
+      </div><//>
     <div class="duo"><div class="col">
       <${Panel} id="st-models" span=${6} title="Chat models" icon="message-square">
         <${DataList} id="usage" label="Chat models" items=${D.models} sort="-out" rowKey=${m => m.model} rowName=${m => m.name}

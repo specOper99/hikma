@@ -27,7 +27,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import admin, booking, events, llm, status, store
+from . import admin, booking, events, llm, status, store, undo
 from .config import DATA, EVENTS, LLAMA
 from .util import NET_ERRORS, HikmaError, http, tail_text
 
@@ -864,6 +864,8 @@ def hide(body: dict, source: str = "hikma") -> str:
         else:
             hidden.pop(key, None)
         _save(STATE, cur)
+    if body.get("on", True):
+        undo.offer("hid a newer model", lambda: hide({"key": key, "on": False}, source))
     return "Hidden" if body.get("on", True) else "Shown again"
 
 

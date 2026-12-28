@@ -4,7 +4,7 @@
    It also presses the main buttons: chat, model settings, Create, and a mode switch.
 
      node scripts/browser-test.mjs                 run the checks
-     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, lists, access, theme or large (each on ports of its own, so they can run together)
+     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, lists, access, theme, large or rules (each on ports of its own, so they can run together)
      node scripts/browser-test.mjs --only access   can everyone use every page? With AXE=<path of axe.min.js> also axe's checks (CI has them)
      node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
      node scripts/browser-test.mjs --site <url>    check a built browser demo (scripts/build-demo-site.py) at that address
@@ -16,13 +16,14 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rulesTests } from "./browser-rules.mjs";
 import { quoted, themeTests } from "./browser-theme.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
-const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists", "access", "theme", "large"], part = (p) => !only || only === p;
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists", "access", "theme", "large", "rules"], part = (p) => !only || only === p;
 if (only && !PARTS.includes(only)) { console.error(`--only takes one of: ${PARTS.join(", ")}`); process.exit(2); }
 const step = only ? PARTS.indexOf(only) * 100 + 100 : 0;
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097 + step), CDP = +(process.env.HIKMA_CDP_PORT || 9334 + step);
@@ -91,7 +92,7 @@ async function visit(page, where) {
   await until(`(() => { const m = document.querySelector("main"); return m && m.innerText.trim().length > 30 && !m.querySelector(".pagemsg"); })()`, `${where}: content`);
   await sleep(500);
   const seen = await evaluate(`({ over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    hidden: [...document.querySelectorAll("main .panel, main .dl")].filter(e => e.offsetParent && getComputedStyle(e).overflowX === "hidden" && e.scrollWidth > e.clientWidth + 1)
+    hidden: [...document.querySelectorAll("main .panel, main .dl")].filter(e => e.offsetParent && ["hidden", "clip"].includes(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1)
       .map(e => (e.querySelector("h2, h3") || e).innerText.trim().slice(0, 40).replace(/\\s+/g, " ") + " by " + (e.scrollWidth - e.clientWidth) + "px"),
     heading: (document.querySelector("main h1, main h2") || {}).innerText || "", bad: [...document.querySelectorAll("main .bad-t")].map(e => e.innerText).join(" | ") })`);
   if (seen.over > 1) fail(where, `the page scrolls sideways by ${seen.over}px`);
@@ -701,6 +702,7 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
   const themes = themeTests({ send, evaluate, until, fail, click, open, visit, sleep, base, errors, SIZES, PAGES });
   if (!site && part("theme")) await themes.theme();
   if (!site && part("large")) await themes.large();
+  if (!site && part("rules")) await rulesTests({ send, evaluate, until, fail, click, open, sleep, base, errors, SIZES }).rules();
   if (site) {
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
     errors.length = 0;

@@ -57,7 +57,7 @@ export function TranslateReview({ ui, onClose }) {
       <button class="btn sm ghost" disabled=${!n} onClick=${() => {
         for (const k of Object.keys(mine)) setCorrection(k, null); setMine({});
       }}>Discard mine</button>
-      <button class="btn sm" disabled=${!n} onClick=${() => { navigator.clipboard?.writeText(file()); ui.toast("Copied"); }}><${I} n="copy" />Copy</button>
+      <button class="btn sm" disabled=${!n} onClick=${() => { navigator.clipboard?.writeText(file()); ui.say("Copied"); }}><${I} n="copy" />Copy</button>
       <button class="btn sm primary trsave" disabled=${!n} onClick=${download}><${I} n="download" />Save to a file</button>
       <a class="btn sm ghost" href=${ISSUE} target="_blank" rel="noopener"><${I} n="external-link" />New issue</a></div>`}
   <//>`;

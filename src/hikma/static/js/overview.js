@@ -1,6 +1,6 @@
 /* Hikma dashboard · overview.js */
 import { html, useState, useEffect, useRef, useMemo } from "./preact.js";
-import { Panel, Toggle, chip } from "./components.js";
+import { Box, Panel, Toggle, chip } from "./components.js";
 import { DataList, Name, Rows, When } from "./list.js";
 import { ago, api, cap, clock, dur, EV, fmtN, GB, GiB, hasService, I, liveModel, loc, METRICS, mname, modeConfirm, modesFor, now, rgb, svcState, upFor,
   uptime } from "./lib.js";
@@ -30,7 +30,7 @@ export function Console({ S, ui, span }) {
     ["System RAM", m.ram.used / 2 ** 30, "GiB", 1, m.ram.used / m.ram.total * 100, 90, 97],
     ["CPU load", m.cpu.load, "", 1, Math.min(100, m.cpu.load / 32 * 100), 999, 999],
   ];
-  return html`<section class="panel console" id="p-console" data-span=${span} aria-label="Console">
+  return html`<${Box} at="p-console" id="p-console" cls="console" span=${span} label="Console">
     <div>
       <div class="lbl"><span>Mode</span></div>
       <div class="modes" role="group" aria-label="Mode">
@@ -66,7 +66,7 @@ export function Console({ S, ui, span }) {
           <div class="gauge"><i class=${lvl(pct || 0, w, b)} style=${{ width: Math.max(2, Math.min(100, pct || 0)) + "%" }}></i></div></div>`)}
       </div>
     </div>
-  </section>`;
+  <//>`;
 }
 
 /* ---------------- trends (uPlot small multiples, synced crosshair) ---------------- */
@@ -214,9 +214,7 @@ export function VideoSide({ S, ui }) {
       ${queued.length > 0 && html`<span class="tag">${queued.length} queued</span>`}
       <span class="grow"></span>
       ${queued.length > 0 && html`<button class="btn sm ghost danger" disabled=${ui.busy.has("comfy-clear")}
-        onClick=${() => ui.act("comfy-clear", "comfy-clear", {},
-          { title: "Clear the queue?", text: `${queued.length} waiting job${queued.length > 1 ? "s are" : " is"} removed. The running job continues.`,
-            yes: "Clear queue", danger: true })}><${I} n="eraser" />Clear queue</button>`}
+        onClick=${() => ui.act("comfy-clear", "comfy-clear", {})}><${I} n="eraser" />Clear queue</button>`}
     </div>
     ${run ? html`<div class="jobcard">
         <div class="jc-top"><span class="led warn blink"></span><${I} n=${kindIcon[run.kind] || "image"} />
@@ -257,9 +255,9 @@ export function VideoSide({ S, ui }) {
 }
 
 export function Now({ S, ui, span }) {
-  return html`<section class=${"panel now" + (hasService(S, "comfyui") ? "" : " single")} id="p-now" data-span=${span} aria-label="Now running">
+  return html`<${Box} at="p-now" id="p-now" cls=${"now" + (hasService(S, "comfyui") ? "" : " single")} span=${span} label="Now running">
     <${ChatSide} S=${S} ui=${ui} />${hasService(S, "comfyui") && html`<${VideoSide} S=${S} ui=${ui} />`}
-  </section>`;
+  <//>`;
 }
 
 /* ---------------- chat models ---------------- */
@@ -386,8 +384,8 @@ export function Alerts({ S, ui, span }) {
   const n = S.notify;
   if (!n) return null;
   const onPhone = /Android/i.test(navigator.userAgent);
-  const copy = (t, what) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => ui.toast(`${what} copied`),
-    () => ui.toast(t));
+  const copy = (t, what) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => ui.say(`${what} copied`),
+    () => ui.say(t));
   const b = ui.busy.has("notify");
   return html`<${Panel} id="alerts" span=${span} title="Phone alerts" icon="bell"
       acts=${html`<span class="tag ${!n.server_up ? "bad" : n.enabled ? "ok" : ""}">${!n.server_up ? "server stopped" : n.enabled ? "on" : "off"}</span>`}>
@@ -454,7 +452,7 @@ curl -s ${o}/api/status
 curl -s -X POST ${o}/api/mode -H 'X-Hikma: 1' \\
      -H 'Content-Type: application/json' -d '{"mode":"video"}'`;
   return html`<${Panel} id="help" span=${span} title="Command line & API" icon="terminal"
-      acts=${html`<button class="btn sm ghost" onClick=${() => navigator.clipboard?.writeText(text).then(() => ui.toast("Copied"))}>
+      acts=${html`<button class="btn sm ghost" onClick=${() => navigator.clipboard?.writeText(text).then(() => ui.say("Copied"))}>
         <${I} n="copy" />Copy</button>`}>
     <p class="pnote">Any Claude session on this machine can run <code class="mono">hikma</code>. From other devices: Tailscale SSH, or the web API.</p>
     <pre class="code" role="group" aria-label="Command line & API" tabindex="0">${text}</pre>

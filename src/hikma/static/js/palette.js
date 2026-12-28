@@ -161,9 +161,9 @@ export function Sheet({ prefs, ui, actions, onClose }) {
       <div class="setting"><span>Desktop notifications<small>When this page is open: finished videos and problems.</small></span>
         <${Toggle} checked=${notifOn} label="Desktop notifications" onChange=${async (on) => {
           if (!on) return set({ notify: false });
-          if (!("Notification" in window)) return ui.toast("This browser doesn't support notifications.", true);
+          if (!("Notification" in window)) return ui.say("This browser doesn't support notifications.", true);
           const p = await Notification.requestPermission();
-          if (p !== "granted") ui.toast("Notifications are blocked for this site in your browser settings.", true);
+          if (p !== "granted") ui.say("Notifications are blocked for this site in your browser settings.", true);
           set({ notify: p === "granted" });
         }} /></div>
     </div>

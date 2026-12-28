@@ -111,6 +111,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/updates-check` | admin | none |
 | `/api/updates-install` | admin | none |
 | `/api/reboot` | admin | `{"confirm": "restart"}` |
+| `/api/undo` | operator | `{"id": "<the 'undo' of an answer>", "_": "put back what an action just removed; for ten minutes"}` |
 | `/api/webhook-save` | admin | `{"id": "<omit for new>", "name": "Discord", "url": "https://...", "format": "json \| discord \| slack", "kinds": ["job_done", "job_failed", "alert"], "enabled": true}` |
 | `/api/webhook-test` | admin | `{"id": "<webhook id>"}` |
 | `/api/webhook-delete` | admin | `{"id": "<webhook id>"}` |

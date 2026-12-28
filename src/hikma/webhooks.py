@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import events, store
+from . import events, store, undo
 from .config import DATA
 from .util import NET_ERRORS, HikmaError
 
@@ -159,6 +159,13 @@ def delete(body: dict, source: str = "hikma") -> str:
         if not h:
             raise HikmaError("no such webhook")
         _save([x for x in items if x["id"] != h["id"]])
+
+    def back() -> str:
+        with _lock:
+            _save([*(x for x in load() if x["id"] != h["id"]), h])
+        return f"Webhook '{h['name']}' is back"
+
+    undo.offer(f"removed webhook '{h['name']}'", back)
     events.log_event("action", f"Removed webhook '{h['name']}'", source)
     return "Webhook removed"
 

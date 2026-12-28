@@ -31,7 +31,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import booking, events, ledger, log, store
+from . import booking, events, ledger, log, store, undo
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
 from .shapes import ToolRun
 from .util import HikmaError, file_in, run, tail_text
@@ -1174,11 +1174,23 @@ def tool_resume(body: dict, source: str = "hikma", auto: bool = False) -> dict:
     return {"message": f"{r['label']} carries on where it stopped", "id": r["id"]}
 
 
+def _wait_again(before: dict[str, dict]) -> str:
+    """Runs that were taken off the queue wait again, at the place they had."""
+    with _lock:
+        for k, x in before.items():
+            if RUNS.get(k, {}).get("status") != "queued":
+                RUNS[k] = x
+        _save()
+    return "Back in the queue"
+
+
 def tool_cancel(body: dict, source: str = "hikma") -> str:
     _load()
     with _lock:
         r = RUNS.get(str(body.get("id", "")))
         if r and r["status"] == "queued":
+            before = {k: dict(x) for k, x in RUNS.items() if x["status"] == "queued"}
+            undo.offer(f"took {r['label']} off the queue", lambda: _wait_again(before))
             _drop(r, "you took it off the queue", "action")
             for x in RUNS.values():  # what was to follow it goes too
                 if x["status"] == "queued" and x.get("after") == r["id"]:
@@ -1218,11 +1230,23 @@ def tool_forget(body: dict, source: str = "hikma") -> str:
         ids = [k for k, r in RUNS.items() if r["status"] not in OPEN and (named is None or k in named)]
         if named is not None and not ids:
             raise HikmaError("that run is still running or waiting, or is not on the list")
+        gone = {k: (RUNS[k], tail_text(LOGS / f"{k}.log", 2_000_000)) for k in ids}
         for k in ids:
             del RUNS[k]
             (LOGS / f"{k}.log").unlink(missing_ok=True)
             shutil.rmtree(ANSWERS / k, ignore_errors=True)
         _save()
+
+    def back() -> str:
+        with _lock:
+            for k, (r, printed) in gone.items():
+                RUNS[k] = r
+                if printed:
+                    store.write_text(LOGS / f"{k}.log", printed)
+            _save()
+        return "Back on the list" if len(gone) == 1 else f"{len(gone)} are back on the list"
+
+    undo.offer("took finished tool runs off the list", back)
     return f"{len(ids)} removed from the list" if len(ids) != 1 else "Removed from the list"
 
 
@@ -1378,8 +1402,17 @@ def tool_delete(body: dict, source: str = "hikma") -> str:
         if any(r["tool"] == name and r["status"] in OPEN for r in RUNS.values()):
             raise HikmaError("it is running or waiting; remove it afterwards")
         label = TOOLS[name]["label"]
-        _write_made([x for x in _read_made() if x.get("name") != name])
+        was = _read_made()
+        _write_made([x for x in was if x.get("name") != name])
         load_tools()
+
+    def back() -> str:
+        with _lock:
+            _write_made([*(x for x in _read_made() if x.get("name") != name), *(x for x in was if x.get("name") == name)])
+            load_tools()
+        return f"{label} is back"
+
+    undo.offer(f"removed the tool {label}", back)
     events.log_event("action", f"Tool {label} removed", source)
     return f"{label} removed"
 

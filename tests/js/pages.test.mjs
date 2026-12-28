@@ -26,11 +26,11 @@ test("models are listed by their full names", () => {
   const titles = buildActions(status(), ui()).map(a => a.title);
   assert.ok(titles.includes("Unload Full Name a 7B") && titles.includes("Load Full Name b 7B"));
 });
-test("what takes something away asks first", () => {
+test("what cannot be taken back asks first; what can be undone does not", () => {
   const u = ui(), A = buildActions(status({ comfy_jobs: { jobs: [{ id: "j", state: "running", models: [] }, { id: "k", state: "queued", models: [] }], done: [] } }), u);
   const asks = (id) => { u.calls.length = 0; A.find(a => a.id === id).run(); return !!u.calls[0].at(-1)?.title; };
-  assert.deepEqual(["model:b", "svc:chat", "comfy-stop", "comfy-clear", "mode:off"].map(asks), [true, true, true, true, true]);
-  assert.deepEqual(["svc:comfyui", "model:a"].map(asks), [false, false]);
+  assert.deepEqual(["model:b", "svc:chat", "comfy-stop", "mode:off"].map(asks), [true, true, true, true]);
+  assert.deepEqual(["svc:comfyui", "model:a", "comfy-clear"].map(asks), [false, false, false]);
 });
 test("nothing that is not there is offered", () => {
   const ids = buildActions(status({ services: [], models: [], tools: { n: 0 } }), ui()).map(a => a.id);

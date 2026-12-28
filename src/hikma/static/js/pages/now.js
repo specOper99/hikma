@@ -1,8 +1,9 @@
 /* Hikma dashboard · pages/now.js: everything that is running, in one place, with what it cost and when it should end */
 import { html, useState, useEffect } from "../preact.js";
-import { Panel, Seg, Toggle, chip, useJSON } from "../components.js";
+import { Box, Panel, Seg, Toggle, chip, useJSON } from "../components.js";
 import { DataList, Name, Rows, When } from "../list.js";
 import { GiB, I, KIND_ICON, clock, dur, fmtN } from "../lib.js";
+import { Wait } from "../messages.js";
 
 const cost = (v, price) => v != null && price && v / 1000 * price >= 0.01 ? ` · ≈ ${(v / 1000 * price).toFixed(2)}` : "";
 export const energy = (v, price) => v == null ? null : (v >= 1000 ? (v / 1000).toFixed(2) + " kWh" : v.toFixed(v < 10 ? 1 : 0) + " Wh") + cost(v, price);
@@ -19,7 +20,7 @@ export function Booking({ g, ui, reload }) {
   const [open, setOpen] = useState(false), [minutes, setMinutes] = useState(30), [why, setWhy] = useState(""), [picked, setPicked] = useState("");
   const c = g?.claim;
   const book = () => ui.act("gpu-claim", "gpu-claim", { minutes, why }).then(() => { setOpen(false); setWhy(""); setPicked(""); reload(); });
-  return html`<section class="panel booking" data-span="12" aria-label="GPU booking">
+  return html`<${Box} at="now-1" cls="booking" label="GPU booking">
     <div class="bk-line"><span class=${"led " + (c ? "warn" : g?.free ? "ok" : "warn blink")}></span>
       <div class="nm"><b>${c ? html`Booked by <span translate="no">${c.by}</span> until ${clock(c.until)}` : g?.free ? "The GPU is free"
         : "The GPU is in use"}</b>
@@ -39,7 +40,7 @@ export function Booking({ g, ui, reload }) {
         setPicked(""); setWhy(e.currentTarget.value);
       }} onKeyDown=${e => e.key === "Enter" && book()} />
       <button class="btn primary" disabled=${ui.busy.has("gpu-claim")} onClick=${book}>Book</button></div>`}
-  </section>`;
+  <//>`;
 }
 
 /* the picture as it forms: asked for again only when a newer one has come */
@@ -137,16 +138,16 @@ export function Ledger({ rows, price }) {
 const waitText = (w) => w.kind === "held" ? `held until ${clock(w.due)}` : w.kind === "tool" ? (w.at ? `not before ${clock(w.at)}` : w.after
   ? "after the step before it" : "in the queue") : "in the queue";
 export function NowPage({ S, ui }) {
-  const [D, reload] = useJSON("now", [], 3000);
-  if (!D) return html`<div class="pagemsg">Loading…</div>`;
+  const [D, reload, err] = useJSON("now", [], 3000);
+  if (!D) return html`<${Wait} err=${err} again=${reload} />`;
   const m = D.memory || {}, idle = !D.job && !D.tools.length && !D.chat.length && !D.tasks.length;
   return html`<div class="grid page">
     <div class="pagehead"><h1>Now</h1>
       <p class="muted">Everything that is running, what it has used so far and when it should end. Looking here takes nothing from the work: every figure is one Hikma already keeps.</p></div>
     <${Booking} g=${D.gpu} ui=${ui} reload=${reload} />
-    ${D.slow.length > 0 && html`<section class="panel" data-span="12"><div class="ph"><h2><${I} n="gauge" />Why it is slow</h2></div>
-      <${Rows}>${D.slow.map(r => html`<div key=${r.key}><${I} n="triangle-alert" /><div class="nm"><span>${r.text}</span></div></div>`)}<//></section>`}
-    <section class="panel" data-span="12"><div class="ph"><h2><${I} n="activity" />Running now</h2>
+    ${D.slow.length > 0 && html`<${Box} at="now-2"><div class="ph"><h2><${I} n="gauge" />Why it is slow</h2></div>
+      <${Rows}>${D.slow.map(r => html`<div key=${r.key}><${I} n="triangle-alert" /><div class="nm"><span>${r.text}</span></div></div>`)}<//><//>`}
+    <${Box} at="now-3"><div class="ph"><h2><${I} n="activity" />Running now</h2>
         <div class="acts"><label class="row sm"
           title="Shows the picture forming, for jobs queued from Create. Each step takes a little longer, so it is off unless you turn it on.">
             <${Toggle} checked=${D.preview?.on} disabled=${ui.busy.has("live-preview")}
@@ -163,7 +164,7 @@ export function NowPage({ S, ui }) {
             ${t.progress != null && html`<span class="num big2">${Math.round(t.progress)}<small>%</small></span>`}</div>
           ${t.progress != null && html`<div class="track"><i style=${{ width: t.progress + "%" }}></i></div>`}
           ${t.detail && html`<div class="steps-line"><span translate="no">${t.detail}</span></div>`}</div>`)}
-      </div></section>
+      </div><//>
     ${D.waiting.length > 0 && html`<${Panel} id="now-wait" span=${12} title="Waiting" icon="hourglass">
       <${DataList} id="waiting" label="Waiting" items=${D.waiting.map((w, i) => ({ ...w, n: i + 1 }))} sort="order" rowKey=${w => w.kind + w.id}
         rowName=${w => w.label} cols=${[

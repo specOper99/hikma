@@ -3,6 +3,7 @@ import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, Panel, Seg, bar, useJSON } from "../components.js";
 import { DataList, Name, Rows, When } from "../list.js";
 import { GB, I, ago, api, fmtN, liveModel, mname, now, riskText } from "../lib.js";
+import { Wait } from "../messages.js";
 import { Services } from "../overview.js";
 import { NewerPanel } from "./newer.js";
 import { BesidePanel } from "./beside.js";
@@ -366,7 +367,7 @@ export function ModelsPage({ S, ui }) {
   const running = (S.tasks || []).filter(t => t.status === "running").length;
   const prev = useRef(running), [want, setWant] = useState(null);
   useEffect(() => { if (prev.current > running) reload(); prev.current = running; }, [running]);
-  if (!inv) return html`<div class="pagemsg">${err ? "Could not load: " + err : "Loading…"}</div>`;
+  if (!inv) return html`<${Wait} err=${err} again=${reload} />`;
   return html`<div class="grid page">
     <div class="pagehead" data-span="12"><h1>Models</h1><p class="muted">Everything installed on this server, and new models from Hugging Face.</p></div>
     <${HelperNote} ok=${inv.helper} />
@@ -393,7 +394,7 @@ export function AccessPanel({ S, ui }) {
   if (!A || !A.tokens) return null;
   const create = async () => {
     const d = await api("token-create", { name: name.trim(), role });
-    if (d.ok) { setMade({ name: name.trim(), token: d.token }); setName(""); reload(); } else ui.toast(d.error, true);
+    if (d.ok) { setMade({ name: name.trim(), token: d.token }); setName(""); reload(); } else ui.say(d);
   };
   const revoke = (t) => ui.act("tok:" + t.id, "token-revoke", { id: t.id }, { title: `Revoke the token "${t.name}"?`,
     text: "Anything using it stops working at once. This can't be undone.", yes: "Revoke", danger: true }).then(reload);
@@ -418,7 +419,7 @@ export function AccessPanel({ S, ui }) {
       acts=${t => [{ label: "Revoke", icon: "trash-2", danger: true, disabled: ui.busy.has("tok:" + t.id), run: () => revoke(t) }]} />
     ${made ? html`<div class="padded"><div class="tokenbox"><b>Copy the token for "${made.name}" now: it won't be shown again.</b>
         <div class="copyline"><code>${made.token}</code><button class="btn sm" onClick=${() => {
-          navigator.clipboard?.writeText(made.token); ui.toast("Token copied");
+          navigator.clipboard?.writeText(made.token); ui.say("Token copied");
         }}><${I} n="copy" />Copy</button></div>
         <small class="muted">Use it as <code>Authorization: Bearer …</code></small>
         <button class="btn sm ghost" onClick=${() => setMade(null)}>Done</button></div></div>`
@@ -434,7 +435,7 @@ export function AccessPanel({ S, ui }) {
 export function SystemPage({ S, ui }) {
   const [sys, reload, err] = useJSON("system", [], 8000);
   const [typed, setTyped] = useState(null);
-  if (!sys) return html`<div class="pagemsg">${err ? "Could not load: " + err : "Loading…"}</div>`;
+  if (!sys) return html`<${Wait} err=${err} again=${reload} />`;
   const up = sys.updates || {}, upd = (sys.tasks || []).find(t => t.kind === "updates" && t.status === "running");
   const job = S.comfy?.running, dl = (S.tasks || []).some(t => t.status === "running");
   const reboot = async () => {

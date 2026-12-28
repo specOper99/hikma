@@ -5,22 +5,20 @@ import { initLang } from "./i18n.js";
 import { Confirm, Guard, Logs, Mark, Media, Modal, layout } from "./components.js";
 import { I, PAGES, api, cap, loadPrefs, modeConfirm, now, pageOf, pagesFor, savePrefs, theme } from "./lib.js";
 import { Activity, Alerts, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
-import { ModelsPage, SystemPage } from "./pages/admin.js";
-import { ActivityPage, HealthPage } from "./pages/health.js";
-import { HardwarePage, LogsPage, ProcessesPage, SchedulePage } from "./pages/ops.js";
-import { ChatPage } from "./pages/chat.js";
-import { CreatePage } from "./pages/create.js";
-import { GalleryPage, Viewer } from "./pages/gallery.js";
-import { StatsPage } from "./pages/stats.js";
+import { LOST, Says, ahead, busyHere, follow, here, later, say, pageTurned } from "./messages.js";
 import { Palette, Sheet } from "./palette.js";
 import { CutOff } from "./pages/power.js";
-import { NowPage } from "./pages/now.js";
-import { ToolsPage } from "./pages/tools.js";
-import { TranslateReview } from "./pages/translate.js";
 import { Bell, GO_KEYS, Shortcuts } from "./shell.js";
 
-export const PAGE_VIEWS = { models: ModelsPage, system: SystemPage, processes: ProcessesPage, hardware: HardwarePage, logs: LogsPage, schedule: SchedulePage,
-  health: HealthPage, activity: ActivityPage, chat: ChatPage, create: CreatePage, gallery: GalleryPage, stats: StatsPage, tools: ToolsPage, now: NowPage };
+/* the code of a page is fetched when it is first opened, or before that while nothing else goes on */
+const admin = () => import("./pages/admin.js"), health = () => import("./pages/health.js"), ops = () => import("./pages/ops.js");
+const PAGE_VIEWS = { models: later(admin, "ModelsPage"), system: later(admin, "SystemPage"), processes: later(ops, "ProcessesPage"),
+  hardware: later(ops, "HardwarePage"), logs: later(ops, "LogsPage"), schedule: later(ops, "SchedulePage"), health: later(health, "HealthPage"),
+  activity: later(health, "ActivityPage"), chat: later(() => import("./pages/chat.js"), "ChatPage"),
+  create: later(() => import("./pages/create.js"), "CreatePage"), gallery: later(() => import("./pages/gallery.js"), "GalleryPage"),
+  stats: later(() => import("./pages/stats.js"), "StatsPage"), tools: later(() => import("./pages/tools.js"), "ToolsPage"),
+  now: later(() => import("./pages/now.js"), "NowPage") };
+const Viewer = later(() => import("./pages/gallery.js"), "Viewer"), TranslateReview = later(() => import("./pages/translate.js"), "TranslateReview");
 
 /* ---------------- app ---------------- */
 export function App() {
@@ -35,7 +33,7 @@ export function App() {
   const [view, setView] = useState(viewOf);
   useEffect(() => {
     let was = viewOf();
-    const f = () => { const v = viewOf(); setView(v); if (v !== was) scrollTo(0, 0); was = v; };
+    const f = () => { const v = viewOf(); setView(v); if (v !== was) { scrollTo(0, 0); pageTurned(); } was = v; };
     addEventListener("hashchange", f); return () => removeEventListener("hashchange", f);
   }, []);
   useEffect(() => {
@@ -43,10 +41,11 @@ export function App() {
   }, [view, !!S]);
   prefsRef.current = prefs;
 
+  /* toasts are only for what happened elsewhere; what you did yourself is answered where you did it (messages.js) */
   const toast = useCallback((msg, err) => {
     const id = Math.random();
     setToasts(t => [...t, { id, msg, err }]);
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), err ? 9000 : 4500);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 8000);
   }, []);
   const refresh = useCallback(async () => {
     try {
@@ -112,19 +111,21 @@ export function App() {
       keys.g = 0;
     };
     addEventListener("keydown", keys);
+    for (const what of ["pointerdown", "keydown", "click"]) addEventListener(what, follow, true);
+    addEventListener("hikma-changed", refresh);
     return () => {
       clearInterval(a); clearInterval(b); document.removeEventListener("visibilitychange", vis);
       removeEventListener("keydown", keys); device.forEach(mq => mq.removeEventListener("change", f));
     };
   }, []);
 
-  // toasts and desktop notifications for new finished jobs and problems
+  // toasts and desktop notifications for jobs that ended; a problem has its line at the top of every page and in the notifications
   useEffect(() => {
     if (!S) return;
     const evs = S.events || [], newest = evs[0]?.t ?? 0;
     if (lastEvent.current != null) for (const e of evs.filter(e => e.t > lastEvent.current).reverse()) {
       if (!["job_done", "job_failed", "alert"].includes(e.kind)) continue;
-      toast(e.text, e.kind !== "job_done");
+      if (e.kind !== "alert") toast(e.text, e.kind !== "job_done");
       if (prefsRef.current.notify && "Notification" in window && Notification.permission === "granted")
         new Notification("Hikma", { body: e.text, icon: "/icon.svg", tag: "hikma-" + e.t });
     }
@@ -132,34 +133,32 @@ export function App() {
   }, [S]);
 
   const act = useCallback(async (key, path, body, confirmSpec) => {
+    const place = here();  // before a question is asked: its dialog is not where you acted
     if (confirmSpec) {
       const go = await new Promise(res => setAsk({ ...confirmSpec, res }));
       if (!go) return;
       if (go === "alt") body = { ...(body || {}), ...confirmSpec.alt.body };  // the dialog's second button: the same action, done the other way
     }
-    setBusy(b => new Set(b).add(key));
-    try {
-      let d = await api(path, body || {});
-      if (!d.ok && path === "model" && body.action === "load" && /force/.test(d.error || "")) {
-        setBusy(b => { const n = new Set(b); n.delete(key); return n; });
-        const why = (d.error || "").replace(/\s*Use --force.*$/, "");
-        if (!(await new Promise(res => setAsk({ title: "Not enough free memory", text: why + " Loading anyway can freeze the computer.", yes: "Load anyway",
-          danger: true, res })))) { refresh(); return; }
-        setBusy(b => new Set(b).add(key));
-        d = await api(path, { ...body, force: true });
-      }
-      if (!d.ok && (d.booked || d.in_use)) {  // somebody has the GPU, or the chat model is answering: ask, then do it "anyway"
-        setBusy(b => { const n = new Set(b); n.delete(key); return n; });
-        const why = (d.error || "").replace(/\s*(Wait[^.]*|Only its holder ends that), or add --over.*$/, "");
-        if (!(await new Promise(res => setAsk({ title: d.booked ? "The GPU is booked" : "The chat model is answering", text: why, yes: "Do it anyway",
-          danger: true, res })))) { refresh(); return; }
-        setBusy(b => new Set(b).add(key));
-        d = await api(path, { ...(body || {}), over: true });
-      }
-      d.ok ? toast(d.message) : toast(d.error || "Failed", true);
+    const working = (on) => setBusy(b => { const n = new Set(b); on ? n.add(key) : n.delete(key); return n; });
+    const send = async (more) => {
+      working(true);
+      const done = busyHere(confirmSpec?.busy, place), d = await api(path, { ...body, ...more }).catch(() => LOST);
+      done(); working(false);
+      return d;
+    };
+    const anyway = (title, text, yes) => new Promise(res => setAsk({ title, text, yes, danger: true, res }));
+    let d = await send();
+    if (!d.ok && path === "model" && body.action === "load" && /force/.test(d.error || "")) {
+      const why = d.error.replace(/\s*Use --force.*$/, "");
+      if (!await anyway("Not enough free memory", why + " Loading anyway can freeze the computer.", "Load anyway")) return refresh();
+      d = await send({ force: true });
     }
-    catch (e) { toast("Could not reach the server: " + e.message, true); }
-    setBusy(b => { const n = new Set(b); n.delete(key); return n; });
+    if (!d.ok && (d.booked || d.in_use)) {  // somebody has the GPU, or the chat model is answering: ask, then do it "anyway"
+      const why = (d.error || "").replace(/\s*(Wait[^.]*|Only its holder ends that), or add --over.*$/, "");
+      if (!await anyway(d.booked ? "The GPU is booked" : "The chat model is answering", why, "Do it anyway")) return refresh();
+      d = await send({ over: true });
+    }
+    say(d, undefined, place);
     refresh();
   }, []);
   /* Video mode keeps the chat model when video jobs fit beside it: say which it will be, and offer the other */
@@ -172,7 +171,7 @@ export function App() {
       ? { title: "Switch to Video mode?", text: p.text, more: "The next chat message loads a model again (about 30 s).", yes: "Switch" }
       : { title: "Switch to Video mode?", text: p.text, yes: "Keep it loaded", alt: { label: "Unload anyway", body: { unload: true } } });
   };
-  const ui = { videoMode, act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), toast, setPref, setMedia, setPalette, setSheet,
+  const ui = { videoMode, act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), say, setPref, setMedia, setPalette, setSheet,
     setReview, openLogs: setLogs,
     togglePin: (id) => setPref({ pins: prefsRef.current.pins.includes(id) ? prefsRef.current.pins.filter(x => x !== id) : [...prefsRef.current.pins, id] }),
     ownTheme: async (on) => { setPref({ ownTheme: on }); if (!on && !await takeTheme()) sendTheme(); },
@@ -241,8 +240,8 @@ export function App() {
           ${[0, 1].map(c => html`<div class="col">${block.duo.filter((_, i) => i % 2 === c).map(one)}</div>`)}</div>` : one(block);
       })}</div>`}
     </main>
-    <div class="toasts" aria-live="polite">
-      ${toasts.map(t => html`<div class="toast ${t.err ? "err" : ""}" key=${t.id}><${I} n=${t.err ? "triangle-alert" : "check"} />
+    <div class="toasts"><${Says} at="page" />
+      ${toasts.map(t => html`<div class="toast ${t.err ? "err" : ""}" role="status" key=${t.id}><${I} n=${t.err ? "triangle-alert" : "check"} />
       <span>${t.msg}</span></div>`)}</div>
     ${palette && html`<${Palette} actions=${actions} prefs=${prefs} ui=${ui} onClose=${() => setPalette(false)} />`}
     ${sheet && html`<${Sheet} prefs=${prefs} ui=${ui} actions=${actions} onClose=${() => setSheet(false)} />`}
@@ -264,3 +263,4 @@ export function App() {
 
 await initLang(loadPrefs().lang);
 render(html`<${App} />`, document.getElementById("app"));
+setTimeout(ahead, 1500);
