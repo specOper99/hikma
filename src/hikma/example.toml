@@ -87,6 +87,11 @@ auto_resume = true    # after a power cut, carry on the tools that can (those wi
 # administrator can also add and change tools on the Tools page, for programs in these folders and no others.
 editor_dirs = []      # for example ["~/bin"]
 
+# What your tools say in other languages: the text as the tool says it = the text in that language.
+# Anything left out stays as it is.
+# [tools.words.ar]
+# "Idea to film" = "من فكرة إلى فيلم"
+
 # Choices that live on the machine, for a field that says from = "<name>" in place of options (docs/tools.md):
 # [tools.lists.voices]
 # folder = "~/voices"                       # each folder inside it is a choice

@@ -1027,3 +1027,10 @@ def test_fields_that_stand_for_one_another_take_one_answer(box):
             [{**box.spec, "fields": [*fields[:3], {"name": "x", "label": "X", "kind": "text", "flag": "--x", **change}]}]
         )
         assert problems and why in problems[0], (change, problems)
+
+
+def test_the_words_of_tools_in_other_languages_come_from_the_settings():
+    words, problems = tools.parse_words({"ar": {"Film": "فيلم", "Empty": "", "Number": 3}, "Arabic": {"a": "b"}, "fr": "x"})
+    assert words == {"ar": {"Film": "فيلم"}}
+    assert len(problems) == 3 and "2 of the texts" in problems[0]
+    assert tools.parse_words(None) == ({}, [])

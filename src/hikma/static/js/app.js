@@ -1,7 +1,7 @@
 /* Hikma dashboard · app.js */
 import { html, render, useState, useEffect, useRef, useMemo, useCallback } from "./preact.js";
 import { buildActions } from "./actions.js";
-import { initLang } from "./i18n.js";
+import { initLang, lang, setOwn } from "./i18n.js";
 import { Confirm, Guard, Logs, Mark, Media, Modal, layout } from "./components.js";
 import { I, PAGES, api, cap, loadPrefs, modeConfirm, single, now, pageOf, pagesFor, panelsFor, savePrefs, theme } from "./lib.js";
 import { Activity, Alerts, Attention, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
@@ -39,6 +39,9 @@ export function App() {
   useEffect(() => {
     setTimeout(() => document.querySelector('.sidenav [aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }), 50);
   }, [view, !!S]);
+  /* the names of the owner's tools in the chosen language, from the settings */
+  const tools = S?.tools?.n;
+  useEffect(() => { if (tools && lang() !== "en") api("tool-words?lang=" + lang()).then(r => setOwn(r)).catch(() => {}); }, [tools]);
   prefsRef.current = prefs; single.on = prefs.keys !== false;
 
   /* toasts are only for what happened elsewhere; what you did yourself is answered where you did it (messages.js) */

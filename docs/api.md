@@ -60,6 +60,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/templates` | viewer | image/video templates with their editable fields and the peak memory of past runs |
 | `/api/create-fit?template=<id>` | viewer | whether a job from this template fits in memory now, from the peak of its past runs |
 | `/api/held` | viewer | Create requests that wait for their time: id, title, when they are due |
+| `/api/tool-words?lang=ar` | viewer | what the owner's tools say, in that language (from [tools.words.<language>] in the settings) |
 | `/api/tools` | viewer | your own tools (from the settings) with their forms, and their runs with progress and results |
 | `/api/tool-log?id=<run id>` | operator | what a tool printed |
 | `/api/ledger?n=60&steps=` | viewer | finished jobs and tool runs, newest first: time, peak memory, GPU energy (steps=1: tools' jobs too) |

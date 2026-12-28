@@ -511,7 +511,7 @@ export function ToolsPage({ S, ui }) {
       <div class="createform">
         <${Form} t=${t} val=${val} set=${set} ui=${ui} max=${T.upload_max} follows=${follows} />
         <div class="gobar"><span class="muted sm">${follows && !takes.length ? "This tool takes no file, so it cannot follow another. Choose a different one."
-            : missing.length ? html`Still needed: <span translate="no">${missing.map(f => f.label).join(", ")}</span>`
+            : missing.length ? html`Still needed: ${missing.map((f, i) => html`${i ? ", " : ""}<span translate="no">${f.label}</span>`)}`
             : follows && !handed ? "Choose which file is the result of the step before."
             : running ? (running.tool !== first.name
               ? `${running.label} is running and uses the GPU too. Wait for it, stop it, or add this to the queue.` : `${running.label} is running. Wait for it, stop it, or add this to the queue.`)

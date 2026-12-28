@@ -300,6 +300,7 @@ API_HELP = {
     "POST /api/held-cancel": {"id": "<held job id>"},
     "GET /api/held": "Create requests that wait for their time: id, title, when they are due",
     "POST /api/comfy-upload": {"name": "photo.jpg", "data": "<base64>"},
+    "GET /api/tool-words?lang=ar": "what the owner's tools say, in that language (from [tools.words.<language>] in the settings)",
     "GET /api/tools": "your own tools (from the settings) with their forms, and their runs with progress and results",
     "GET /api/tool-log?id=<run id>": "what a tool printed",
     "POST /api/tool-run": {

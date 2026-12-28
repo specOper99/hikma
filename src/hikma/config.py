@@ -79,6 +79,7 @@ DEFAULTS: dict[str, Any] = {
         "auto_resume": True,
         "editor_dirs": [],
         "lists": {},  # choices that live on the machine: [tools.lists.<name>] folder = "...", or command = [...]
+        "words": {},  # what your tools say, in other languages: [tools.words.ar] "Idea to film" = "..."
         "list": [],
     },  # largest file sent to a tool; carry on after a power cut
 }

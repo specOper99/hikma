@@ -121,6 +121,17 @@ export function rulesTests({ send, evaluate, until, fail, click, type, open, sle
     for (const e of errors) fail(where, e);
   }
 
+  /* the owner's words for a tool, in Arabic: on its page and on the strip, and never through the language file */
+  async function ownWords() {
+    await open({ lang: "ar", scheme: "dark" }, SIZES[0]);
+    errors.length = 0;
+    await goTo("tools");
+    await until(`document.querySelector("main .toolgrid, main .tpl")?.closest("main").innerText.includes("من فكرة إلى فيلم")`, "the tools under their Arabic names");
+    await until(`document.querySelector("main .runbar")?.innerText.includes("من تسجيل إلى محضر")`, "the running tool under its Arabic name");
+    if (await evaluate(`[...document.querySelectorAll("main .tpl b")].some(b => /[A-Za-z]{4}/.test(b.textContent))`)) fail("own words", "a tool kept its English name");
+    for (const e of errors) fail("own words", e);
+  }
+
   async function overview() {
     const where = "overview";
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
@@ -173,5 +184,5 @@ export function rulesTests({ send, evaluate, until, fail, click, type, open, sle
     await evaluate(`document.querySelector('[aria-label="Customize dashboard"]').click()`); await sleep(300);
     for (const x of await evaluate(SMALL)) fail("phone customize", x);
   }
-  return { rules: () => answers().then(waiting), pages: async () => { await keyboard(); await overview(); await phone(); } };
+  return { rules: () => answers().then(waiting), pages: async () => { await keyboard(); await overview(); await ownWords(); await phone(); } };
 }

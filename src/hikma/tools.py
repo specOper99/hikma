@@ -62,6 +62,22 @@ PROCS: dict[str, subprocess.Popen] = {}  # runs started as plain processes (no s
 _state = {"loaded": False, "watching": False, "launcher": None}
 
 
+def parse_words(raw) -> tuple[dict[str, dict[str, str]], list[str]]:
+    """The names, fields, hints and choices of the owner's tools in other languages, from [tools.words.<language>]:
+    the text as the tool says it = the text in that language."""
+    out: dict[str, dict[str, str]] = {}
+    problems = []
+    for lang, words in raw.items() if isinstance(raw, dict) else []:
+        if not re.fullmatch(r"[a-z]{2,3}", str(lang)) or not isinstance(words, dict):
+            problems.append(f"words: [tools.words.{lang}] must be named after a language, such as ar, and hold texts")
+            continue
+        good = {k: v for k, v in words.items() if isinstance(v, str) and v.strip() and len(v) <= 400 and len(k) <= 400}
+        if len(good) < len(words):
+            problems.append(f"words: {len(words) - len(good)} of the texts under [tools.words.{lang}] are empty, too long or no text")
+        out[lang] = dict(list(good.items())[:1000])
+    return out, problems
+
+
 # ---------- lists: choices that live on the machine ----------
 #
 # A field can take its choices from a list instead of naming them: the saved voices, the folders of a project.
@@ -1420,8 +1436,9 @@ def tool_delete(body: dict, source: str = "hikma") -> str:
 # read the settings last: checking a field's default needs the functions above
 _opts = CFG["tools"]
 LISTS, _list_problems = parse_lists(_opts.get("lists", {}))
+WORDS, _word_problems = parse_words(_opts.get("words", {}))
 _from_settings, _settings_problems = parse(_opts.get("list", []))
-_settings_problems = _list_problems + _settings_problems
+_settings_problems = _list_problems + _word_problems + _settings_problems
 UPLOAD_MAX = int(float(_opts.get("upload_max_gib", 4)) * 2**30)
 AUTO_RESUME = bool(_opts.get("auto_resume", True))
 EDITOR_DIRS = [str(d) for d in _opts.get("editor_dirs") or [] if isinstance(d, str) and d]
@@ -1441,6 +1458,7 @@ ACTIONS = {
 }
 GET = {
     "/api/tools": lambda p: view(),
+    "/api/tool-words": lambda p: WORDS.get(p.get("lang", ""), {}),
     "/api/tool-log": lambda p: log_text(p.get("id", "")),
     "/api/tool-editor": lambda p: editor_view(),
 }
