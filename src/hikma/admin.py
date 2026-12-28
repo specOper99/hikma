@@ -566,8 +566,8 @@ def resume_interrupted(delay: float = 15, waits: tuple = RESUME_WAITS) -> None:
                     continue
                 try:
                     download_start(body, "restart")
-                    levels.went_on(kept=1)
                     t["detail"] = "stopped by a restart; resumed as a new task"
+                    levels.went_on(kept=1)
                 except HikmaError as e:
                     if str(e).startswith("could not reach") and wait is not None:
                         t["interrupted"], offline = True, True

@@ -70,7 +70,7 @@ class Shop(BaseHTTPRequestHandler):
 def shop(machine, tmp_path, monkeypatch):
     Shop.files, Shop.mood = {"robin-Q4_K_M.gguf": MODEL, "mmproj-robin.gguf": VISION}, {}
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, args=(0.01,), daemon=True).start()
     models, comfy = tmp_path / "models", tmp_path / "comfy/models"
     (comfy / "loras").mkdir(parents=True)
     models.mkdir()

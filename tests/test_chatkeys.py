@@ -64,7 +64,7 @@ class ChatServer(BaseHTTPRequestHandler):
 def door(tmp_data, monkeypatch):
     """The dashboard on a port of its own, in front of a stand-in chat server with one model loaded."""
     chat = ThreadingHTTPServer(("127.0.0.1", 0), ChatServer)
-    threading.Thread(target=chat.serve_forever, daemon=True).start()
+    threading.Thread(target=chat.serve_forever, args=(0.01,), daemon=True).start()
     ChatServer.asked, ChatServer.usage_as = [], "usage"
     said = []
     monkeypatch.setattr(chatkeys, "DATA", tmp_data)
@@ -77,7 +77,7 @@ def door(tmp_data, monkeypatch):
     monkeypatch.setattr(tailscale, "shares", lambda: [{"name": "dashboard", "on": True, "url": "https://box.example.ts.net:8090"}])
     monkeypatch.setattr(status, "cached_status", lambda: {"machine": {}, "services": [], "alerts": []})
     srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, args=(0.01,), daemon=True).start()
     yield type("Door", (), {"port": srv.server_address[1], "said": said, "asked": ChatServer.asked, "models": models})
     srv.shutdown()
     chat.shutdown()
@@ -455,3 +455,106 @@ def test_no_model_loaded_or_no_server_is_said(door, monkeypatch):
     assert ask(door, "POST", "/v1/chat/completions", key, CHAT)[1]["error"]["code"] == "no_model_loaded"
     monkeypatch.setattr(chatkeys.llm, "models", lambda: None)
     assert ask(door, "POST", "/v1/chat/completions", key, CHAT)[1]["error"]["code"] == "server_not_running"
+
+
+def test_wrong_keys_wait_after_ten_and_a_right_one_does_not(door):
+    key, saw = make(), []
+    for _ in range(11):
+        saw.append(ask(door, "GET", "/v1/models", "hkc_wrong")[0])
+    assert saw == [401] * 9 + [429] * 2
+    _, said = ask(door, "GET", "/v1/models", "hkc_wrong")
+    assert "Too many wrong keys. Wait " in said["error"]["message"] and said["error"]["code"] == "rate_limit_exceeded"
+    assert ask(door, "GET", "/v1/models", key)[0] == 200
+    assert ask(door, "GET", "/v1/models")[0] == 401, "a request without any key is no guess"
+    assert ask(door, "GET", "/v1/models", "hkc_wrong", headers={"X-Forwarded-For": "100.64.0.9"})[0] == 401, "somebody else"
+
+
+def test_without_a_key_nobody_is_counted_as_guessing(door):
+    assert {ask(door, "GET", "/v1/models")[0] for _ in range(12)} == {401}
+
+
+def test_the_edges_of_a_daily_limit(door):
+    assert chatkeys._limit(10**12) == 10**12 and chatkeys._limit(0) == 0
+    with pytest.raises(HikmaError):
+        chatkeys._limit(10**12 + 1)
+    key = make("edge", daily=42)
+    kid = chatkeys.view()["keys"][0]["id"]
+    chatkeys.count(kid, 40, 1)
+    assert ask(door, "GET", "/v1/models", key)[0] == 200, "41 of 42"
+    chatkeys.count(kid, 0, 1)
+    assert ask(door, "POST", "/v1/chat/completions", key, CHAT)[0] == 429
+    assert "42 tokens a day" in door.said[0]
+
+
+def test_what_was_changed_is_said_in_words(door):
+    make()
+    kid = chatkeys.view()["keys"][0]["id"]
+    assert chatkeys.key_set({"id": kid, "on": True, "daily": 0}) == "Key 'phone app' is as it was"
+    assert chatkeys.key_set({"id": kid, "on": False}) == "Key 'phone app' switched off"
+    assert chatkeys.key_set({"id": kid, "on": True, "daily": 1000}) == "Key 'phone app' switched on and limited to 1,000 tokens a day"
+    assert chatkeys.key_set({"id": kid, "daily": 0}) == "Key 'phone app' has no daily limit now"
+    assert len(door.said) == 4, "what changed nothing is not in the activity"
+
+
+def test_the_days_and_the_minute_that_a_count_belongs_to(door):
+    make()
+    kid = chatkeys.view()["keys"][0]["id"]
+    now = chatkeys.time.time()
+    k = chatkeys.view()["keys"][0]
+    assert k["today"] == {"requests": 0, "tokens": 0} and k["on"] is True and k["daily"] == 0 and len(kid) == 8
+    chatkeys.count(kid, 1, 2, now - 86400)
+    chatkeys.count(kid, 10, 20, now)
+    assert chatkeys.view({"days": 1})["keys"][0]["used"] == {"requests": 1, "in": 10, "out": 20}
+    two = chatkeys.view({"days": 2})["keys"][0]
+    assert two["used"] == {"requests": 2, "in": 11, "out": 22} and two["today"] == {"requests": 1, "tokens": 30}
+    chatkeys.count(kid, 0, 0, now + 60)
+    assert chatkeys.view()["keys"][0]["last_used"] == now
+    chatkeys.count(kid, 0, 0, now + 60.5)
+    assert chatkeys.view()["keys"][0]["last_used"] == now + 60.5
+
+
+def test_a_removed_key_has_no_older_version_and_counts_have_one(door):
+    make()
+    kid = chatkeys.view()["keys"][0]["id"]
+    chatkeys.count(kid, 1, 1)
+    chatkeys.count(kid, 1, 1)
+    chatkeys.key_remove({"id": kid})
+    folder = chatkeys._file().parent
+    assert not (folder / "chat-keys.json.bak").exists() and (folder / "chat-key-usage.json.bak").exists()
+
+
+def test_the_report_names_both_addresses(door):
+    assert chatkeys.report()[:2] == [
+        "Address for apps: https://box.example.ts.net:8090/v1",
+        f"On this machine:  http://127.0.0.1:{chatkeys.DASH_PORT}/v1",
+    ]
+
+
+def test_a_stream_comes_at_once_and_with_the_headers_that_keep_it_so(door):
+    c = http.client.HTTPConnection("127.0.0.1", door.port, timeout=5)
+    c.request(
+        "POST", "/v1/chat/completions", json.dumps({**CHAT, "stream": True}), {"Host": "127.0.0.1", "Authorization": f"Bearer {make()}"}
+    )
+    r = c.getresponse()
+    assert r.getheader("X-Accel-Buffering") == "no" and r.getheader("Cache-Control") == "no-store" and r.getheader("X-Content-Type-Options")
+    assert r.read().endswith(b"data: [DONE]\n\n")
+    sent = door.asked[0]
+    assert sent[3]["Content-Type"] == "application/json" and "Authorization" not in sent[3]
+    ask(door, "GET", "/v1/models", make("second"))
+    assert door.asked[-1][0] == "GET" and "Content-Type" not in door.asked[-1][3] and "Content-Length" not in door.asked[-1][3]
+
+
+def test_the_size_of_a_request_has_an_edge(monkeypatch):
+    monkeypatch.setattr(chatkeys, "BODY_MOST", 20)
+
+    def body(text, length=None):
+        h = type(
+            "H", (), {"headers": {"Content-Length": str(len(text) if length is None else length)}, "rfile": __import__("io").BytesIO(text)}
+        )
+        return chatkeys._body(h)
+
+    assert body(b'{"a": "1234567890"}') == {"a": "1234567890"} and body(b'{"a": "12345678901"}') and body(b"") == {}
+    for text, length, code in ((b'{"a": "123456789012"}', None, 413), (b"{}", -1, 400)):
+        with pytest.raises(chatkeys._Refused) as e:
+            body(text, length)
+        assert e.value.args[0] == code

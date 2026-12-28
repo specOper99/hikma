@@ -26,7 +26,7 @@ def may_ask(url: str, hosts: tuple[str, ...]) -> bool:
 
 
 class _Checked(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl) -> Any:
+    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
         first = req.origin_req_host  # stays the same over several redirects
         if not may_ask(newurl, HOSTS.get(first, ())):
             raise urllib.error.URLError(f"{first} passed the request on to a place that is not on the list")
@@ -36,7 +36,7 @@ class _Checked(urllib.request.HTTPRedirectHandler):
         return new
 
 
-def ask(url: str, headers: dict, timeout: float) -> Any:
+def ask(url: str, headers: dict[str, Any], timeout: float) -> Any:
     """The open answer of an address on the list; the errors are those of urllib."""
     host = urllib.parse.urlsplit(url).hostname or ""
     if not may_ask(url, (host,) if host in HOSTS else ()):

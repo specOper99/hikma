@@ -15,8 +15,8 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
-from typing import NamedTuple
+from collections.abc import Callable, Generator
+from typing import Any, NamedTuple
 
 from . import events
 from .util import HikmaError
@@ -44,16 +44,17 @@ def offer(what: str, back: Callable[[], str]) -> None:
 
 
 @contextlib.contextmanager
-def asking() -> Iterator[Callable[[], str | None]]:
+def asking() -> Generator[Callable[[], str | None]]:
     """While an action of the dashboard runs. The function given back returns the id to undo it, or None."""
-    _here.made = made = []
+    made: list[tuple[str, Callable[[], str]]] = []
+    _here.made = made
     try:
         yield lambda: _keep(made)
     finally:
         _here.made = None
 
 
-def _keep(made: list) -> str | None:
+def _keep(made: list[tuple[str, Callable[[], str]]]) -> str | None:
     if not made:
         return None
     key, now = secrets.token_urlsafe(16), time.time()
@@ -67,7 +68,7 @@ def _keep(made: list) -> str | None:
     return key
 
 
-def undo(body: dict, source: str = "hikma") -> str:
+def undo(body: dict[str, Any], source: str = "hikma") -> str:
     with _lock:
         w = _ways.pop(str(body.get("id", "")), None)
     if not w or w.until < time.time():

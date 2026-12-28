@@ -146,8 +146,10 @@ See [SECURITY.md](SECURITY.md) for reporting a vulnerability.
 | [Your own tools](docs/tools.md) | programs of yours on the Tools page: forms, the queue, chains |
 | [AI assistants (MCP)](docs/mcp.md) | the dashboard as tools for Claude Code, OpenCode and other MCP clients |
 | [API reference](docs/api.md) | every route, its role and its body |
+| [What stays the same](docs/compatibility.md) | what scripts may rely on, and how changes are announced ([OpenAPI](docs/openapi.json)) |
+| [Security](docs/security.md) | what Hikma defends against, and the ASVS 5.0 checklist with its evidence |
 | [Architecture](docs/architecture.md) | how the code is organised |
-| [Releasing](docs/releasing.md) | tagging a release, screenshots, publishing to PyPI |
+| [Releasing](docs/releasing.md) | tagging a release, checking its files, screenshots, publishing to PyPI |
 
 ## Strix Halo notes
 

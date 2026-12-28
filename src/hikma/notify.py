@@ -70,7 +70,7 @@ def push(text, kind="test", title="Hikma") -> bool:
 
 def maybe_push(kind, text, meta) -> None:
     """Send an event to the phone and to webhooks, unless it is muted or a job too short to matter."""
-    try:
+    with log.going_on("alerts", "an alert could not be sent"):  # alerts never break the action that caused them
         if kind not in NOTIFY_KINDS or is_muted(meta.get("key")):
             return
         c = notify_config()
@@ -81,8 +81,6 @@ def maybe_push(kind, text, meta) -> None:
         webhooks.send_all(kind, text)
         if c.get("enabled") and c.get("kinds", {}).get(kind, True):  # a kind added after the choices were saved is on
             threading.Thread(target=push, args=(text, kind), daemon=True).start()
-    except Exception as e:  # noqa: BLE001 - alerts never break the action that caused them
-        log.error("alerts", "an alert could not be sent", e)
 
 
 def notify_status() -> dict:

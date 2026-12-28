@@ -826,7 +826,7 @@ def schedule_view() -> dict:
 def _scheduler_loop() -> None:
     done = set()
     while True:
-        try:
+        with log.going_on("scheduler", "a tick failed"):  # the clock goes on
             now = datetime.now()
             key_min = now.strftime("%Y-%m-%d %H:%M")
             for it in schedule():
@@ -840,8 +840,6 @@ def _scheduler_loop() -> None:
                     threading.Thread(target=_run_item, args=(it,), daemon=True).start()
             if len(done) > 500:
                 done.clear()
-        except Exception as e:  # noqa: BLE001 - the clock goes on
-            log.error("scheduler", "a tick failed", e)
         time.sleep(15)
 
 

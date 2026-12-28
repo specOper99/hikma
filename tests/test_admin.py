@@ -18,16 +18,18 @@ def test_interrupted_downloads_are_restarted(monkeypatch):
     started = []
     monkeypatch.setattr(admin, "download_start", lambda body, source: started.append((body, source)) or "ok")
     monkeypatch.setattr(admin, "save_downloads", lambda: None)
+    counted = []
+    monkeypatch.setattr(admin.levels, "went_on", lambda kept=0, lost=0: counted.append((kept, lost)))
     t = {"id": "x1", "kind": "download", "status": "failed", "interrupted": True, "repo": "o/r", "files": ["a.gguf"], "target": "chat"}
     monkeypatch.setitem(admin.TASKS, "x1", t)
     admin.resume_interrupted(delay=0)
     import time
 
     for _ in range(50):
-        if started:
+        if counted:
             break
         time.sleep(0.02)
-    assert started == [({"repo": "o/r", "files": ["a.gguf"], "target": "chat"}, "restart")]
+    assert started == [({"repo": "o/r", "files": ["a.gguf"], "target": "chat"}, "restart")] and counted == [(1, 0)]
     assert not t["interrupted"] and "resumed" in t["detail"]
 
 

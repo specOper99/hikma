@@ -7,7 +7,9 @@ power cut is not Hikma's fault."""
 
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from . import store
 from .config import DATA
@@ -21,25 +23,26 @@ GOALS = {"answers": 99.5, "quick": 95.0, "kept": 100.0, "files": 0}
 NOT_COUNTED = {f"/api/{x}" for x in ("hf/search", "hf/files", "release", "checks", "doctor", "output", "thumb", "tool-sound")}
 
 _lock = threading.Lock()
-_state: dict = {"days": None, "last": 0.0, "saved": 0.0}
+_state: dict[str, Any] = {"days": None, "last": 0.0, "saved": 0.0}
 
 
 def _file() -> Path:
     return DATA / "levels.json"
 
 
-def _day(now: float) -> dict:
+def _day(now: float) -> dict[str, Any]:
     """Today's counts; the first call reads what is kept. The lock is held by the caller."""
     if _state["days"] is None:
         kept = store.read_json(_file(), {})
-        _state["days"] = kept.get("days", {}) if isinstance(kept, dict) else {}
-        _state["last"] = kept.get("last", 0.0) if isinstance(kept, dict) else 0.0
+        good = cast("dict[str, Any]", kept if isinstance(kept, dict) else {})
+        _state["days"], _state["last"] = good.get("days", {}), good.get("last", 0.0)
+    days: dict[str, dict[str, Any]] = _state["days"]
     key = time.strftime("%Y-%m-%d", time.localtime(now))
-    if key not in _state["days"]:
-        _state["days"][key] = {"up": 0.0, "down": 0.0, "took": [0] * (len(STEPS) + 1), "kept": 0, "lost": 0}
-        for old in sorted(_state["days"])[:-DAYS]:
-            del _state["days"][old]
-    return _state["days"][key]
+    if key not in days:
+        days[key] = {"up": 0.0, "down": 0.0, "took": [0] * (len(STEPS) + 1), "kept": 0, "lost": 0}
+        for old in sorted(days)[:-DAYS]:
+            del days[old]
+    return days[key]
 
 
 def began(booted: float, now: float | None = None) -> float:
@@ -97,12 +100,12 @@ def _share(good: float, all_: float) -> float | None:
     return int(good / all_ * 10000) / 100 if all_ else None
 
 
-def _level(id_: str, value: float | None, enough: bool = True, **more: object) -> dict:
+def _level(id_: str, value: float | None, enough: bool = True, **more: object) -> dict[str, Any]:
     met = None if value is None or not enough else value <= GOALS[id_] if id_ == "files" else value >= GOALS[id_]
     return {"id": id_, "goal": GOALS[id_], "value": value, "ok": met, **more}
 
 
-def report(now: float | None = None) -> dict:
+def report(now: float | None = None) -> dict[str, Any]:
     now = now or time.time()
     with _lock:
         _day(now)
@@ -125,4 +128,4 @@ def report(now: float | None = None) -> dict:
     }
 
 
-GET = {"/api/levels": lambda p: report()}
+GET: dict[str, Callable[[dict[str, str]], dict[str, Any]]] = {"/api/levels": lambda p: report()}

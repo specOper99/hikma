@@ -76,10 +76,8 @@ def save_all(savers: list[Callable[[], None]], within: float = SAVE_WITHIN) -> b
     """Run every saver at once and wait for them, but not longer than `within`. One that fails does not stop another."""
 
     def one(fn: Callable[[], None]) -> None:
-        try:
+        with log.going_on("server", "something could not be saved at the end", what=fn.__name__):  # the others still have to be saved
             fn()
-        except Exception as e:  # noqa: BLE001 - the others still have to be saved
-            log.error("server", "something could not be saved at the end", e, what=fn.__name__)
 
     threads = [threading.Thread(target=one, args=(fn,), daemon=True) for fn in savers]
     end = time.monotonic() + within

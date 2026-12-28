@@ -9,14 +9,14 @@ them. An error whose own text already says the next step gets no second one.
 from __future__ import annotations
 
 import re
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from . import booking
 from .util import HikmaError
 
 
 class Kind(NamedTuple):
-    match: re.Pattern
+    match: re.Pattern[str]
     code: str
     hint: str
     page: str = ""
@@ -112,11 +112,11 @@ def describe(e: Exception | str) -> dict[str, str]:
     return {"code": "failed", **({} if said else {"hint": "Try again. If it goes on, the Logs page says more.", "page": "logs"})}
 
 
-def answer(e: Exception | str, **more) -> dict:
+def answer(e: Exception | str, **more: Any) -> dict[str, Any]:
     """The one shape of a refusal: `error` is a sentence for people, `code` is for programs."""
     return {"ok": False, "error": str(e), **describe(e), **more}
 
 
-def plain(code: str, text: str, hint: str = "", **more) -> dict:
+def plain(code: str, text: str, hint: str = "", **more: Any) -> dict[str, Any]:
     """The same shape for what the web server itself refuses."""
     return {"ok": False, "error": text, "code": code, **({"hint": hint} if hint else {}), **more}

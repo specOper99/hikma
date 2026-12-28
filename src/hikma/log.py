@@ -10,6 +10,7 @@ also starts with its priority (<3>), so `journalctl -p err` works.
 A watcher that fails at every tick would fill the log: the same line is written once in ten minutes, and the next
 one says how often it came. Never pass a secret or something a person typed: names of actions and files only."""
 
+import contextlib
 import contextvars
 import json
 import os
@@ -18,6 +19,8 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import Iterator
+from typing import Any
 
 LEVELS = {"error": 3, "warning": 4, "info": 6}
 REPEAT_AFTER = 600  # seconds before the same trouble is written again
@@ -93,3 +96,13 @@ def _trouble(level: str, part: str, msg: str, e: BaseException | None, fields: d
         return
     text = line(level, part, msg, error=what, repeated=times or None, **fields)
     _write(level, text + ("\n" + "".join(traceback.format_exception(e)).rstrip() if trace and e else ""))
+
+
+@contextlib.contextmanager
+def going_on(part: str, msg: str, **fields: Any) -> Iterator[None]:
+    """For work that must not stop what is around it: the next look of a watcher, one of several things to save. What
+    goes wrong inside is written to the log, whatever it is, and the work goes on after the block."""
+    try:
+        yield
+    except Exception as e:  # noqa: BLE001 - this is what the block is for
+        error(part, msg, e, **fields)

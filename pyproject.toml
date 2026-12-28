@@ -65,3 +65,8 @@ known-first-party = ["hikma"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.pyright]
+include = ["src"]
+# New modules are checked strictly; add each new one here.
+strict = ["src/hikma/accepts.py", "src/hikma/filetype.py", "src/hikma/levels.py", "src/hikma/outside.py", "src/hikma/problems.py", "src/hikma/undo.py"]

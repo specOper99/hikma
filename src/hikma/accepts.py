@@ -8,6 +8,7 @@ A number may also come as text ("30"), as forms and shell scripts send it; true 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from .util import HikmaError
@@ -15,11 +16,11 @@ from .util import HikmaError
 Shape = dict[str, Any]
 
 
-def text(most: int = 200, about: str = "", **more) -> Shape:
+def text(most: int = 200, about: str = "", **more: Any) -> Shape:
     return {"type": "string", "maxLength": most, **({"description": about} if about else {}), **more}
 
 
-def one_of(*names, about: str = "") -> Shape:
+def one_of(*names: str | None, about: str = "") -> Shape:
     return {"type": "string", "enum": list(names), **({"description": about} if about else {})}
 
 
@@ -46,7 +47,7 @@ def maybe(shape: Shape) -> Shape:
     return shape | {"type": [*(kind if isinstance(kind, list) else [kind]), "null"]}
 
 
-def table(about: str = "", /, **fields) -> Shape:
+def table(about: str = "", /, **fields: Shape) -> Shape:
     """An object with these fields and no others. A name that ends in _x must be there: id_x is the field "id"."""
     names = {k.removesuffix("_x"): v for k, v in fields.items()}
     must = [k.removesuffix("_x") for k in fields if k.endswith("_x")]
@@ -288,8 +289,7 @@ def fault(value: Any, shape: Shape, at: str = "") -> str | None:
         return f"{name} must be {' or '.join(SAID[k] for k in kinds)}"
     if "enum" in shape and value is not None and value not in shape["enum"]:
         return f"{name} must be one of {', '.join(x for x in shape['enum'] if x)}"
-    check = {"string": _text, "number": _size, "array": _list, "object": _object}.get(kind)
-    return check(value, shape, at, name) if check else None
+    return CHECKS[kind](value, shape, at, name) if kind in CHECKS else None
 
 
 def _text(value: str, shape: Shape, at: str, name: str) -> str | None:
@@ -305,13 +305,13 @@ def _size(value: Any, shape: Shape, at: str, name: str) -> str | None:
     return f"{name} must be at most {hi}" if hi is not None and n > hi else None
 
 
-def _list(value: list, shape: Shape, at: str, name: str) -> str | None:
+def _list(value: list[Any], shape: Shape, at: str, name: str) -> str | None:
     if len(value) > shape["maxItems"]:
         return f"{name} is too long: at most {shape['maxItems']}"
     return next((f for i, x in enumerate(value) if (f := fault(x, shape["items"], f"{at}[{i}]"))), None)
 
 
-def _object(value: dict, shape: Shape, at: str, name: str) -> str | None:
+def _object(value: dict[str, Any], shape: Shape, at: str, name: str) -> str | None:
     known, more = shape.get("properties", {}), shape["additionalProperties"]
     dot = at + "." if at else ""
     for k in shape.get("required", []):
@@ -321,18 +321,21 @@ def _object(value: dict, shape: Shape, at: str, name: str) -> str | None:
         if k not in known and more is False:
             return f'unknown field "{dot}{str(k)[:60]}"; it takes {", ".join(x for x in known if x not in BOOKING) or "none"}'
         inner = known.get(k, more)
-        if isinstance(inner, dict) and (f := fault(v, inner, f"{dot}{str(k)[:60]}")):
+        if inner is not True and (f := fault(v, inner, f"{dot}{str(k)[:60]}")):
             return f
     return None
 
 
-def check_body(name: str, body: dict) -> None:
+CHECKS: dict[str, Callable[[Any, Shape, str, str], str | None]] = {"string": _text, "number": _size, "array": _list, "object": _object}
+
+
+def check_body(name: str, body: dict[str, Any]) -> None:
     """Refuses a request of an action that does not fit its shape."""
     if name in BODIES and (f := fault(body, BODIES[name])):
         raise HikmaError(f, code="bad_request", hint="GET /api/help lists every action.")
 
 
-def check_query(path: str, params: dict) -> None:
+def check_query(path: str, params: dict[str, Any]) -> None:
     """Refuses a parameter that is wrong. One that is not known is refused too: a misspelt filter would show everything."""
     if not path.startswith("/api/"):
         return

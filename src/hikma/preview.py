@@ -211,10 +211,8 @@ def start() -> None:
             time.sleep(3)
             if not (enabled() and _state["job"]):
                 continue
-            try:
+            with log.going_on("preview", "the live preview lost ComfyUI"):  # ComfyUI restarting, say: the next look tries again
                 watch_once()
-            except Exception as e:  # noqa: BLE001 - ComfyUI restarting, say: the next look tries again
-                log.error("preview", "the live preview lost ComfyUI", e)
 
     threading.Thread(target=loop, daemon=True).start()
 

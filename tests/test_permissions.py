@@ -46,7 +46,7 @@ def srv():
     for path in list(actions.GET_ROUTES):
         mp.setitem(actions.GET_ROUTES, path, lambda p, path=path: reached.append(path) or {"reached": path})
     s = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
+    threading.Thread(target=s.serve_forever, args=(0.01,), daemon=True).start()
     yield s.server_address[1], reached
     s.shutdown()
     mp.undo()

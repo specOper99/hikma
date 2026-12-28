@@ -5,7 +5,11 @@ What each page is for, and how to do the common things. Press `?` in the dashboa
 
 ## Use
 
-**Overview.** The state of the machine at a glance. The four *modes* are one-step setups:
+**Every page.** What a button did is said beside it. Most removals can be taken back with **Undo** for ten minutes, until
+Hikma is restarted. While a job runs, a line at the top shows how far it is. If the dashboard is for somebody who only uses
+the models, choose *Customize → Pages → Simple*: it shows the pages for using them and leaves out the ones for managing.
+
+**Overview.** The state of the machine at a glance, starting with what needs a look. The four *modes* are one-step setups:
 
 | Mode | What happens |
 |---|---|
@@ -169,7 +173,9 @@ restarts. `hikma gpu wait` returns once the GPU is free, for scripts. Separately
 middle of an answer is not unloaded or swapped out without the same question.
 
 **Health.** Checks that every service answers and that the machine is tuned well, with the fix for each problem. Below:
-uptime, muting, alerts to other apps, and backups.
+uptime, muting, alerts to other apps, and backups. **Service levels** says how well Hikma itself kept its word over the last
+thirty days: it answers 99.5% of the time the computer is on, 95 of 100 answers come within 0.3 seconds, all downloads,
+tools and held jobs go on after a restart, and no data file is lost. A level has no verdict before enough was measured.
 
 **Stats, Processes, Hardware, Logs, Activity.** Usage and energy per day; programs, containers and open ports;
 temperatures and disks; searchable logs; and who changed what.

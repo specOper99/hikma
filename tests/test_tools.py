@@ -1034,3 +1034,395 @@ def test_the_words_of_tools_in_other_languages_come_from_the_settings():
     assert words == {"ar": {"Film": "فيلم"}}
     assert len(problems) == 3 and "2 of the texts" in problems[0]
     assert tools.parse_words(None) == ({}, [])
+
+
+# ---------- the edges: where one more or one less makes the difference ----------
+
+
+def field(**f):
+    seen: set = set()
+    return tools._field({"name": "x", **f}, seen)
+
+
+def value(v, **f):
+    return tools._value(field(**f), v)
+
+
+def test_what_a_tool_and_its_fields_keep_of_long_texts(box):
+    long = "w" * 400
+    [t] = tools.parse([{**box.spec, "label": long, "detail": long, "fields": [{"name": "a", "label": long, "hint": long}]}])[0].values()
+    assert (len(t["label"]), len(t["detail"]), len(t["fields"][0]["label"]), len(t["fields"][0]["hint"])) == (60, 300, 80, 200)
+    f = field(section=long, alt=long, alt_as=long)
+    assert (len(f["section"]), len(f["alt"]), len(f["alt_as"])) == (40, 40, 40)
+    opts = field(kind="choice", options=[f"{i} {long}" for i in range(80)])["options"]
+    assert len(opts) == 60 and len(opts[0]) == 60
+
+
+@pytest.mark.parametrize(("given", "most"), [({}, 8), ({"most": 0}, 1), ({"most": 20}, 20), ({"most": 21}, 20), ({"most": 3}, 3)])
+def test_how_many_of_a_list_may_be_chosen(given, most):
+    assert field(kind="tags", options=["a", "b"], **given)["most"] == most
+    assert "most" not in field(kind="choice", options=["a", "b"])
+
+
+def test_the_length_of_a_text(box):
+    assert field()["max"] == 4000 and field(max=0)["max"] == 1 and field(max=10**9)["max"] == 100_000
+    assert value("abcde", max=5) == "abcde" and value("  one \n two  ") == "one two" and value(" one \n two ", long=True) == "one \n two"
+    for bad in ("abcdef", "a\x00b"):
+        with pytest.raises(HikmaError, match="at most 5"):
+            value(bad, max=5)
+    with pytest.raises(HikmaError, match="must be text"):
+        value(5)
+
+
+def test_numbers_and_their_steps(box):
+    assert field(kind="number", min=3, max=3)["whole"] is True
+    assert field(kind="number", min=0, max=1, step=0.5)["whole"] is False and field(kind="number", min=0, max=4, step=2)["whole"] is True
+    assert field(kind="number", min=0.5, max=4, step=1)["whole"] is False
+    assert value(2, kind="number", min=2, max=4) == "2" and value(4, kind="number", min=2, max=4) == "4"
+    assert value(0.5, kind="number", min=0, max=1, step=0.5) == "0.5"
+    for bad in ({"step": 0}, {"step": True}, {"step": "1"}, {"min": True}, {"max": "9"}):
+        with pytest.raises(ValueError, match="x: "):
+            field(kind="number", **bad)
+
+
+def test_a_word_of_ones_own_has_eighty_letters_at_most(box):
+    own = {"kind": "choice", "options": ["a"], "other": True}
+    assert value("b" * 80, **own) == "b" * 80 and value(" two  words ", **own) == "two words"
+    for bad in ("b" * 81, "two\nlines", 5):
+        with pytest.raises(HikmaError, match="one short line"):
+            value(bad, **own)
+    tags = {"kind": "tags", "options": ["a", "b"], "other": True, "most": 2}
+    assert value("a, mine", **tags) == "a, mine" and value(["a", "a", "b"], **tags) == "a, b"
+    with pytest.raises(HikmaError, match="no comma"):
+        value(["a", "x,y"], **tags)
+    with pytest.raises(HikmaError, match="at most 2"):
+        value(["a", "b", "c"], **tags)
+
+
+def test_a_file_must_be_named_as_one(box):
+    f = field(kind="file")
+    for bad in ({}, {"other": "x"}, "a.wav"):
+        with pytest.raises(HikmaError, match="choose a file"):
+            tools.file_path(bad, f)
+
+
+def test_the_words_of_other_languages_that_cannot_be_used_are_counted():
+    good = {"Film": "فيلم", "k" * 400: "v" * 400}
+    assert tools.parse_words({"ar": good}) == ({"ar": good}, [])
+    got, problems = tools.parse_words({"ar": {**good, "k" * 401: "x", "y": "v" * 401, "z": " ", "n": 5}})
+    assert got == {"ar": good} and problems == ["words: 4 of the texts under [tools.words.ar] are empty, too long or no text"]
+
+
+def test_an_upload_needs_room_and_its_folder_is_closed_to_others(box, monkeypatch):
+    room = type("Usage", (), {"free": 10 + 2 * 2**30})
+    monkeypatch.setattr(tools.shutil, "disk_usage", lambda p: room)
+    got = tools.upload(io.BytesIO(b"0123456789"), 10, "a.txt")
+    assert (oct(tools.FOLDER.stat().st_mode)[-3:], oct((tools.UPLOADS / got["upload"]).stat().st_mode)[-3:]) == ("700", "700")
+    with pytest.raises(HikmaError, match="free disk space"):
+        tools.upload(io.BytesIO(b"01234567890"), 11, "a.txt")
+    monkeypatch.setattr(tools, "UPLOAD_MAX", 10)
+    with pytest.raises(HikmaError, match="files up to"):
+        tools.upload(io.BytesIO(b"01234567890"), 11, "a.txt")
+    f = tools.UPLOADS / got["upload"]
+    age = f.stat().st_mtime
+    assert tools.prune_uploads(age + 14 * 86400) == 0 and f.exists() and tools.prune_uploads(age + 14 * 86400 + 1) == 1 and not f.exists()
+
+
+@pytest.mark.parametrize(
+    ("seconds", "said"),
+    [(0, "0 s"), (59.9, "59 s"), (60, "1 min 0 s"), (3599, "59 min 59 s"), (3600, "1 h 0 min"), (7325, "2 h 2 min")],
+)
+def test_how_long_it_took_in_words(seconds, said):
+    assert tools._took(seconds) == said
+
+
+def test_a_time_of_day_is_the_next_one(box):
+    at = lambda *t: time.mktime((2027, 3, 5, *t, 0, 0, -1))
+    now = at(10, 30, 0)
+    assert tools._due("10:31", now) == at(10, 31, 0) and tools._due(" 9:05 ", now) == at(9, 5, 0) + 86400
+    assert tools._due("10:30", now) == now + 86400, "now is over already"
+    for bad in ("24:00", "10:60", "10", "", None):
+        with pytest.raises(HikmaError, match="HH:MM"):
+            tools._due(bad, now)
+
+
+def logged(rid, text):
+    tools.LOGS.mkdir(parents=True, exist_ok=True)
+    with open(tools.LOGS / f"{rid}.log", "a", encoding="utf-8") as f:
+        f.write(text)
+
+
+def test_what_a_tool_prints_is_read_once_line_by_line(box):
+    r = {**RUN, "id": "p", "results": [], "progress": None, "text": "", "last": None}
+    tools._read(r)  # nothing printed yet: no file
+    logged("p", "@progress 140 " + "t" * 300 + "\n@job " + "j" * 600 + "\nplain " + "l" * 400 + "\n@progress soon\n@prog")
+    tools._read(r)
+    assert (r["progress"], len(r["text"]), len(r["job"]), len(r["last"])) == (100, 200, 500, 300) and r["last"].startswith("plain")
+    logged("p", "ress 5 half a line\n\n" + "".join(f"@result /o/{i}\n@result /o/{i}\n" for i in range(50)))
+    tools._read(r)
+    assert r["progress"] == 5 and r["text"] == "half a line" and r["last"].startswith("plain")
+    assert r["results"] == [f"/o/{i}" for i in range(40)]
+    pos = r["pos"]
+    logged("p", "\nend\n")
+    tools._read(r)
+    assert r["last"] == "end" and r["pos"] == pos + 5
+
+
+def asks_systemd(monkeypatch, state="LoadState=loaded\nActiveState=active\nSubState=running\nExecMainStatus=0", code=0):
+    """The commands that would go to the user's service manager, which always answers with `state`."""
+    seen = []
+    monkeypatch.setattr(tools, "run", lambda cmd, timeout=30: (seen.append(cmd[2:]), (code, state))[1])
+    return seen
+
+
+def test_a_run_of_its_own_unit_is_stopped_and_let_go(box, monkeypatch):
+    seen = asks_systemd(monkeypatch)
+    tools.RUNS["u"] = {**RUN, "id": "u", "launcher": "systemd", "started": time.time() - 65}
+    assert tools.tool_cancel({"id": "u"}, "me") == "Idea to film stopped"
+    assert seen == [["stop", "hikma-tool-u.service"], ["reset-failed", "hikma-tool-u.service"]]
+    assert tools.RUNS["u"]["status"] == "cancelled" and box.said[-1][:2] == ("action", "Idea to film stopped")
+    with pytest.raises(HikmaError, match="not running"):
+        tools.tool_cancel({"id": "u"})
+    tools.RUNS["v"] = {**RUN, "id": "v", "launcher": "systemd", "started": time.time() - 65}
+    seen = asks_systemd(monkeypatch, "LoadState=loaded\nActiveState=failed\nSubState=failed\nExecMainStatus=3")
+    tools.tick()
+    assert seen[1:] == [["stop", "hikma-tool-v.service"], ["reset-failed", "hikma-tool-v.service"]]
+    assert tools.RUNS["v"]["detail"] == "it ended with code 3" and box.said[-1][:2] == (
+        "job_failed",
+        "Idea to film failed: it ended with code 3",
+    )
+    kept = json.loads(tools.FILE.read_text())
+    assert next(r for r in (kept if isinstance(kept, list) else kept.values()) if r["id"] == "v")["status"] == "failed"
+
+
+def test_a_program_that_does_not_stop_when_asked_is_killed(box, monkeypatch):
+    sent, waits = [], []
+
+    class Stubborn:
+        pid = 4242
+
+        def poll(self):
+            return None
+
+        def wait(self, seconds):
+            waits.append(seconds)
+            raise tools.subprocess.TimeoutExpired("x", seconds)
+
+    monkeypatch.setattr(tools.os, "killpg", lambda pid, sig: sent.append((pid, sig)))
+    tools.RUNS["k"] = {**RUN, "id": "k", "launcher": "process", "started": time.time()}
+    tools.PROCS["k"] = Stubborn()
+    tools.tool_cancel({"id": "k"})
+    assert sent == [(4242, 15), (4242, 9)] and waits == [20] and tools.RUNS["k"]["status"] == "cancelled" and not tools.PROCS
+
+
+def test_which_way_a_tool_is_started(box, monkeypatch):
+    for program, code, want in (("/bin/systemd-run", 0, "systemd"), ("/bin/systemd-run", 1, "process"), (None, 0, "process")):
+        tools._state["launcher"] = None
+        monkeypatch.setattr(tools.shutil, "which", lambda name, path=None, p=program: p)
+        asks_systemd(monkeypatch, "Version=257", code)
+        assert tools.launcher() == want == tools.launcher()
+
+
+def test_after_a_restart_each_run_is_dealt_with_and_counted(box, monkeypatch):
+    counted, watched = {}, []
+    monkeypatch.setattr(tools.levels, "went_on", lambda kept=0, lost=0: counted.update(kept=kept, lost=lost))
+    monkeypatch.setattr(tools, "_watch", lambda: watched.append(1))
+    monkeypatch.setattr(tools, "read", lambda path: "1000.0 5000.0")  # the computer is on since 1000 seconds
+    monkeypatch.setattr(tools, "_where", lambda r: {"live": ("running", None), "odd": ("unknown", None)}.get(r["id"], ("gone", None)))
+    unit = {**RUN, "launcher": "systemd", "started": time.time() - 500, "resumes": 3}
+    tools.RUNS.update(
+        live={**unit, "id": "live"},
+        odd={**unit, "id": "odd"},  # no answer from the service manager: ask again later
+        alone={**unit, "id": "alone"},
+        cut={**unit, "id": "cut", "started": time.time() - 5000},  # it ran before the computer went off
+        stop={**unit, "id": "stop", "status": "cancelling"},
+        wait={**unit, "id": "wait", "status": "queued", "queued": 1},
+        old={**unit, "id": "old", "status": "done"},
+    )
+    tools.start(wait=0)
+    assert {k: r["status"] for k, r in tools.RUNS.items()} == {
+        "live": "running", "odd": "running", "alone": "interrupted", "cut": "interrupted", "stop": "cancelled",
+        "wait": "queued", "old": "done",
+    }  # fmt: skip
+    assert counted == {"kept": 3, "lost": 1} and watched == [1]
+    tools.RUNS.clear()
+    tools.start(wait=0)
+    assert counted == {"kept": 0, "lost": 0} and watched == [1], "nothing to watch"
+
+
+def test_carrying_on_only_what_can_be_carried_on(box, monkeypatch):
+    base = {**RUN, "status": "failed", "started": time.time(), "job": "/j", "resumes": 0}
+    tools.RUNS.update(
+        a={**base, "id": "a", "status": "running"}, b={**base, "id": "b", "job": None}, c={**base, "id": "c", "tool": "notes"}
+    )
+    for rid, why in (("a", "still running"), ("b", "keeps no work"), ("c", "keeps no work"), ("none", "no such run")):
+        with pytest.raises(HikmaError, match=why):
+            tools.tool_resume({"id": rid})
+    del tools.RUNS["a"]
+    tools.RUNS["b"]["job"] = "/j"
+    asked = []
+    monkeypatch.setattr(tools.booking, "check", lambda what, source: asked.append((what, source)))
+    monkeypatch.setattr(tools, "_launch", lambda r, argv: asked.append(argv[-2:]))
+    assert tools.tool_resume({"id": "b"}, "me") == {"message": "Idea to film carries on where it stopped", "id": "b"}
+    assert asked == [("Carrying on Idea to film", "me"), ["--job", "/j"]] and tools.RUNS["b"]["resumes"] == 1
+    assert box.said[-1][1] == "Idea to film carried on"
+    tools.RUNS["b"]["status"] = "interrupted"
+    tools.tool_resume({"id": "b"}, auto=True)
+    assert len(asked) == 3 and box.said[-1][1].endswith("by itself after the stop"), "it had the GPU before the stop: it does not ask again"
+
+    def fails(r, argv):
+        raise HikmaError("no room")
+
+    tools.RUNS["b"]["status"] = "failed"
+    monkeypatch.setattr(tools, "_launch", fails)
+    with pytest.raises(HikmaError, match="no room"):
+        tools.tool_resume({"id": "b"})
+    assert tools.RUNS["b"]["status"] == "failed" and tools.RUNS["b"]["detail"] == "no room"
+
+
+def test_a_run_waits_until_its_minute(box, monkeypatch):
+    launched = []
+    monkeypatch.setattr(tools, "_launch", lambda r, argv: launched.append(r["id"]))
+    tools.RUNS["q"] = {
+        **RUN,
+        "id": "q",
+        "tool": "notes",
+        "status": "queued",
+        "queued": 1,
+        "started": 1,
+        "at": 500,
+        "argv": ["x"],
+        "shown": {},
+    }
+    assert (tools.pump(now=499.9), tools.pump(now=500), tools.pump(now=501)) == (0, 1, 0) and launched == ["q"]
+    assert tools.RUNS["q"]["started"] == 500 and box.said[-1][1].endswith("started from the queue")
+    tools.RUNS["g"] = {**RUN, "id": "g", "tool": "gone", "status": "queued", "queued": 2, "started": 2}
+    assert tools.pump() == 0 and tools.RUNS["g"]["detail"] == "its tool is no longer there"
+
+
+def test_the_holder_of_the_gpu_is_told_apart_from_the_one_who_goes_ahead_anyway(box, monkeypatch):
+    seen = asks_systemd(monkeypatch)
+    tools._state["launcher"] = "systemd"
+    monkeypatch.setattr(tools.booking, "claim", lambda: {"id": "c1"})
+    for run_claim, passes, over, want in (
+        ("c1", False, False, "CLAIM"),
+        (None, True, False, "CLAIM"),
+        (None, True, True, "OVER"),
+        (None, False, False, "OVER"),
+    ):
+        monkeypatch.setattr(tools.booking, "passes", lambda held, p=passes: p)
+        monkeypatch.setattr(tools.booking, "over", lambda o=over: o)
+        tools._launch({**RUN, "id": "h", "claim": run_claim}, ["x"])
+        assert f"--setenv=HIKMA_{want}=c1" in seen[-1], (run_claim, passes, over)
+    assert oct(tools.FOLDER.stat().st_mode)[-3:] == "700"
+
+
+def test_lists_are_asked_again_after_a_few_seconds(box, monkeypatch, tmp_path):
+    (tmp_path / "voices/anna").mkdir(parents=True)
+    now = [1000.0]
+    monkeypatch.setattr(tools.time, "time", lambda: now[0])
+    monkeypatch.setattr(tools, "LISTS", {"v": {"folder": tmp_path / "voices", "argv": None, "sound": None}})
+    monkeypatch.setattr(tools, "_lists_seen", {})
+    names = lambda **k: [x["value"] for x in tools.list_options("v", **k)]
+    assert names() == ["anna"]
+    (tmp_path / "voices/ben").mkdir()
+    now[0] += tools.LIST_AGE - 0.1
+    assert names() == ["anna"] and names(fresh=True) == ["anna", "ben"]
+    (tmp_path / "voices/cleo").mkdir()
+    now[0] += tools.LIST_AGE
+    assert names() == ["anna", "ben", "cleo"]
+
+
+def test_a_tool_that_was_removed_can_come_back_and_both_are_noted(box, monkeypatch):
+    raw = {"name": "mine", "label": "Mine", "command": [str(box.prog)], "fields": []}
+    monkeypatch.setattr(tools, "EDITOR_DIRS", [str(box.tmp)])
+    offered = []
+    monkeypatch.setattr(tools.undo, "offer", lambda what, back: offered.append((what, back)))
+    tools._write_made([raw])
+    tools.load_tools()
+    tools.RUNS["m"] = {**RUN, "id": "m", "tool": "mine", "status": "queued"}
+    with pytest.raises(HikmaError, match="running or waiting"):
+        tools.tool_delete({"name": "mine"})
+    tools.RUNS.clear()
+    assert tools.tool_delete({"name": "mine"}, "me") == "Mine removed" and "mine" not in tools.TOOLS
+    assert box.said[-1][:2] == ("action", "Tool Mine removed") and offered[0][0] == "removed the tool Mine"
+    assert offered[0][1]() == "Mine is back" and "mine" in tools.TOOLS and tools._read_made() == [raw]
+    assert oct(tools.FOLDER.stat().st_mode)[-3:] == "700"
+
+
+def test_a_tool_that_works_is_not_changed_and_not_started_twice(box, monkeypatch):
+    monkeypatch.setattr(tools, "EDITOR_DIRS", [str(box.tmp)])
+    raw = {"name": "mine", "label": "Mine", "command": [str(box.prog)], "fields": []}
+    tools.tool_save({"tool": raw})
+    tools.RUNS["m"] = {**RUN, "id": "m", "tool": "mine", "started": 1}
+    with pytest.raises(HikmaError, match="change it afterwards"):
+        tools.tool_save({"tool": raw})
+    tools.RUNS.update(
+        f={**RUN, "id": "f", "started": 1},
+        g={**RUN, "id": "g", "started": 1, "status": "failed", "job": "/j"},
+    )
+    with pytest.raises(HikmaError, match="already running"):
+        tools.tool_resume({"id": "g"})
+    assert tools.RUNS["g"]["status"] == "failed"
+
+
+def test_what_the_ledger_and_the_list_keep_of_an_ending(box, monkeypatch):
+    noted = []
+    monkeypatch.setattr(tools.ledger, "finished", lambda key, row: noted.append((key, row["ok"], row["status"])))
+    monkeypatch.setattr(tools, "_where", lambda r: ({"a": "done", "b": "failed", "c": "gone"}[r["id"]], 0))
+    tools.RUNS.update({k: {**RUN, "id": k, "started": time.time(), "launcher": "process"} for k in "abc"})
+    tools.tick()
+    assert noted == [("tool:a", True, "done"), ("tool:b", False, "failed"), ("tool:c", False, "interrupted")]
+    logged("a", "it said this\n")
+    offered = []
+    monkeypatch.setattr(tools.undo, "offer", lambda what, back: offered.append(back))
+    assert tools.tool_forget({"id": "a"}) == "Removed from the list" and tools.tool_forget({}) == "2 removed from the list"
+    assert not tools.RUNS and "tool" not in tools.FILE.read_text() and not (tools.LOGS / "a.log").exists()
+    assert [b() for b in offered] == ["Back on the list", "2 are back on the list"]
+    assert set(tools.RUNS) == {"a", "b", "c"} and (tools.LOGS / "a.log").read_text().strip() == "it said this"
+    assert '"tool"' in tools.FILE.read_text()
+
+
+def test_a_list_whose_program_fails_gives_no_choices(box, monkeypatch, tmp_path):
+    prog = tmp_path / "list"
+    prog.write_text("#!/bin/sh\necho anna the quiet one\necho -bad\nexit ${CODE:-0}\n")
+    prog.chmod(0o755)
+    monkeypatch.setattr(tools, "LISTS", {"v": {"folder": None, "argv": [str(prog)], "sound": None}})
+    assert [(x["value"], x["note"]) for x in tools.list_options("v", fresh=True)] == [("anna", "the quiet one")]
+    monkeypatch.setattr(tools, "ENV", {**tools.ENV, "CODE": "1"})
+    assert tools.list_options("v", fresh=True) == []
+
+
+def test_values_are_a_set_of_fields_and_an_upload_is_named_by_its_number(box):
+    with pytest.raises(HikmaError, match="set of fields"):
+        tools.build(tools.TOOLS["notes"], ["x"])
+    (tools.UPLOADS / "plain").mkdir(parents=True)
+    (tools.UPLOADS / "plain/a.wav").write_bytes(b"x")
+    with pytest.raises(HikmaError, match="no longer here"):
+        tools.file_path({"upload": "plain"}, field(kind="file"))
+
+
+def test_a_file_that_is_not_what_it_says_is_not_kept(box):
+    for data, name in ((b"%PDF-1.7 and more", "song.png"), (b"\x7fELF and more", "song.mp3"), (b"#!/bin/sh and more", "notes.txt")):
+        with pytest.raises(HikmaError, match="not the kind of file"):
+            tools.upload(io.BytesIO(data), len(data), name)
+    assert not list(tools.UPLOADS.iterdir())
+
+
+def test_only_a_tool_that_uses_the_gpu_asks_for_it_and_what_happened_is_saved(box, monkeypatch):
+    asked = []
+    monkeypatch.setattr(tools.booking, "check", lambda what, source: asked.append((what, source)))
+    monkeypatch.setattr(tools, "_launch", lambda r, argv: None)
+    saved = lambda: {r["id"]: r["status"] for r in json.loads(tools.FILE.read_text())}
+    a = tools.tool_run({"tool": "notes", "values": {}}, "me")["id"]
+    assert asked == [] and saved() == {a: "running"}
+    b = tools.tool_run({"tool": "film", "values": {"idea": "a kite"}}, "me")["id"]
+    assert asked == [("Starting Idea to film", "me")] and saved() == {a: "running", b: "running"}
+    c = tools.tool_run({"tool": "notes", "values": {}, "queue": True}, "me")["id"]
+    tools.RUNS[a]["status"] = "done"
+    assert tools.pump(now=time.time()) == 1 and saved()[c] == "running"
+    tools.RUNS[c]["status"] = "queued"
+    tools.tool_cancel({"id": c})
+    assert saved()[c] == "cancelled"
+    with pytest.raises(HikmaError, match="no such run"):
+        tools.log_text("none")

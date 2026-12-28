@@ -1067,13 +1067,11 @@ def save_usage() -> None:
 def _usage_loop() -> None:
     time.sleep(5)
     while True:
-        try:
+        with log.going_on("usage", "the counter failed"):  # the counter goes on
             with _use["lock"]:
                 _backfill_jobs()
                 _scan_chat()
             save_usage()
-        except Exception as e:  # noqa: BLE001 - the counter goes on
-            log.error("usage", "the counter failed", e)
         time.sleep(60)
 
 

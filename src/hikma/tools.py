@@ -965,10 +965,8 @@ def _watch() -> None:
     def loop() -> None:
         while True:
             time.sleep(1.5)
-            try:
+            with log.going_on("tools", "the watcher of the runs failed"):  # a watcher that dies would leave every run "running" for ever
                 tick()
-            except Exception as e:  # noqa: BLE001 - a watcher that dies would leave every run "running" for ever
-                log.error("tools", "the watcher of the runs failed", e)
 
     threading.Thread(target=loop, daemon=True).start()
 

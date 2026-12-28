@@ -106,7 +106,7 @@ def port():
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
     srv.daemon_threads = True
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, args=(0.01,), daemon=True).start()
     yield srv.server_address[1]
     srv.shutdown()
 

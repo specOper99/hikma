@@ -206,7 +206,7 @@ def test_a_login_is_not_passed_on_with_a_download(monkeypatch):
             pass
 
     s = ThreadingHTTPServer(("127.0.0.1", 0), Two)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
+    threading.Thread(target=s.serve_forever, args=(0.01,), daemon=True).start()
     base = f"http://127.0.0.1:{s.server_address[1]}"
     monkeypatch.setattr(outside, "HOSTS", {"127.0.0.1": ()})
     monkeypatch.setattr(outside, "may_ask", lambda url, hosts: not url.endswith(":1/"))
@@ -234,7 +234,7 @@ def test_a_service_of_this_machine_cannot_send_hikma_elsewhere():
             pass
 
     s = ThreadingHTTPServer(("127.0.0.1", 0), Away)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
+    threading.Thread(target=s.serve_forever, args=(0.01,), daemon=True).start()
     assert util.http(f"http://127.0.0.1:{s.server_address[1]}/")["_status"] == 302
     s.shutdown()
 

@@ -282,7 +282,7 @@ def sampler() -> None:
     tick = 0
     load_history()
     while True:
-        try:
+        with log.going_on("sampler", "a reading failed"):  # the sampler goes on
             cur = LATEST = status(full=False)
             if prev is None and cur["comfy"].get("job_id"):
                 comfy._job.update(id=cur["comfy"]["job_id"], start=time.time())
@@ -328,8 +328,6 @@ def sampler() -> None:
             if time.time() - system._storage["t"] > 1800:
                 threading.Thread(target=system.refresh_storage, daemon=True).start()
                 system._storage["t"] = time.time()
-        except Exception as e:  # noqa: BLE001 - the sampler goes on
-            log.error("sampler", "a reading failed", e)
         tick += 1
         time.sleep(5)
 

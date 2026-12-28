@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+from typing import Any
 
 from . import log, notify, store
 from .config import EVENTS
@@ -29,7 +30,7 @@ def who_cli() -> str:
     return "hikma (terminal)"
 
 
-def log_event(kind, text, source, meta=None) -> None:
+def log_event(kind: str, text: str, source: str, meta: dict[str, Any] | None = None) -> None:
     line = json.dumps({"t": round(time.time(), 1), "kind": kind, "text": text, "source": source})
     with _events_lock:
         store.append_line(EVENTS, line)
