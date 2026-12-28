@@ -1968,6 +1968,9 @@ class World:
             return f"{tool['label']} started"
         if name == "tool-answer":
             return self.tool_answer(b)
+        if name == "page-error":
+            self.say("error", f"A part of the page stopped working ({b.get('where')}): {b.get('error')}")
+            return "Noted"
         if name in ("tool-cancel", "tool-resume", "tool-forget"):
             r = next((r for r in self.tool_runs if r["id"] == b.get("id")), None)
             if name == "tool-forget":

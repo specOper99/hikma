@@ -12,10 +12,11 @@
    acts     row => [{ label, icon, run, text, danger, disabled, title, href, open }]: the first two as buttons, the rest in a
             menu; href: a link; open: true or false on a button that opens the row's second line. { note } says why there is none
    batch    [{ label, icon, run(rows), danger, can(row) }]: rows get check boxes and a bar with these
+   choice   [set of row keys, setter]: rows get check boxes, and the page itself does something with the chosen ones
    items    null while loading; error and retry: what went wrong, and asking again
    empty    what to say when there is nothing at all; under: a row's own second line, over its full width
    find     false where the page has its own search box, which asks the server */
-import { html, useState, useEffect, useMemo, useRef } from "./preact.js";
+import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "./preact.js";
 import { I, ago, loc, lsGet, lsSet } from "./lib.js";
 import { SIZES, active, choices, defaults, filterRows, nextSort, pack, pageOf, readAddress, sortRows, unpack, writeAddress } from "./listcore.js";
 
@@ -88,6 +89,9 @@ export function Menu({ label, icon, text, items, children }) {
           onClick=${() => { box.current.hidePopover(); btn.current.focus(); a.run(); }}><${I} n=${a.icon} />${a.label}</button>`) : children}</div>`;
 }
 
+/* The page buttons for a list that the server sorts and cuts (the Gallery) */
+export const serverPages = (total, page, size) => { const pages = Math.max(1, Math.ceil(total / size)), at = Math.min(page, pages - 1); return { page: at, pages, from: total ? at * size + 1 : 0, to: Math.min(total, at * size + size) }; };
+
 /* The buttons of one row. A row's name is part of each button's own, so "Delete" is never just one of forty. */
 export function RowActs({ list, name }) {
   const said = list.filter(a => a?.note), all = list.filter(a => a?.label).map(a => ({ ...a, full: `${a.label}: ${name}` }));
@@ -115,26 +119,28 @@ function Filter({ f, rows, view, change }) {
 }
 
 /* The bar over a list: search, filters, sorting by name for a phone, and the View menu. Also used by the Gallery. */
-export function ListBar({ label, rows, cols, filters = [], view, change, base, always, find = true, children }) {
+export function ListBar({ label, rows, cols, filters = [], view, change, base, always, find = true, cards, stack, children }) {
   const sortable = cols.filter(c => c.get && c.sort !== false), [id, down] = view.sort[0] || [];
   const hidden = view.cols.length, changed = JSON.stringify(view) !== JSON.stringify(base);
   const mark = (on) => html`<${I} n="check" /><span class="sr">${on ? "shown" : "hidden"}</span>`;
-  if (!always && rows.length <= 5 && !active(view) && !changed) return children ? html`<div class="lbar">${children}</div>` : null;
+  const few = !always && rows.length <= 5 && !active(view) && !hidden && !view.dense;  // a handful is read at a glance; stacked, it has no headers to sort by
+  if (few && !(stack && rows.length > 1 && sortable.length > 1)) return children ? html`<div class="lbar">${children}</div>` : null;
+  if (few) { find = false; filters = []; }
   return html`<div class="lbar">
     ${find && html`<div class="inp-i sm-s lq"><${I} n="search" /><input class="inp" type="search" placeholder="Search" aria-label=${`Search: ${label}`} value=${view.q} onInput=${e => change({ q: e.currentTarget.value })} /></div>`}
     ${filters.map(f => html`<${Filter} key=${f.id} f=${f} rows=${rows} view=${view} change=${change} />`)}
     ${active(view) && html`<button type="button" class="btn sm ghost" onClick=${() => change({ q: "", f: {} })}><${I} n="x" />Clear filters</button>`}
     <span class="grow"></span>${children}
-    ${sortable.length > 1 && html`<span class="lsort"><select class="sel" aria-label=${`Sort: ${label}`} value=${id} onChange=${e => change({ sort: [[e.currentTarget.value, false]] })}>
+    ${sortable.length > 1 && html`<span class=${"lsort" + (cards ? " on" : "")}><select class="sel" aria-label=${`Sort: ${label}`} value=${id} onChange=${e => change({ sort: [[e.currentTarget.value, false]] })}>
         ${sortable.map(c => html`<option value=${c.id} key=${c.id}>${c.label}</option>`)}</select>
       <button type="button" class="btn sm icon ghost" aria-label=${down ? "Largest or newest first. Turn around" : "Smallest or oldest first. Turn around"} title="Turn the order around" onClick=${() => change({ sort: [[id, !down]] })}><${I} n=${down ? "arrow-down" : "arrow-up"} /></button></span>`}
-    <${Menu} label=${hidden ? `View: ${label} (${hidden} hidden)` : `View: ${label}`} icon="columns-2" text="View">
+    ${!cards && !few && html`<${Menu} label=${hidden ? `View: ${label} (${hidden} hidden)` : `View: ${label}`} icon="columns-2" text="View">
       <div class="lv"><b>Columns</b>
         ${cols.filter(c => c.label).map(c => { const on = !view.cols.includes(c.id); return html`<button type="button" key=${c.id} class="lvc" aria-pressed=${String(on)} disabled=${c.main}
           onClick=${() => change({ cols: on ? [...view.cols, c.id] : view.cols.filter(x => x !== c.id) })}>${mark(on)}${c.label}</button>`; })}
         <b>Rows</b>
         <button type="button" class="lvc" aria-pressed=${String(view.dense)} onClick=${() => change({ dense: !view.dense })}>${mark(view.dense)}Close together</button>
-        <button type="button" class="btn sm" disabled=${!changed} onClick=${() => change({ ...base })}><${I} n="rotate-cw" />Reset view</button></div><//>
+        <button type="button" class="btn sm" disabled=${!changed} onClick=${() => change({ ...base })}><${I} n="rotate-cw" />Reset view</button></div><//>`}
   </div>`;
 }
 
@@ -165,20 +171,36 @@ export function useList({ id, items, cols, sort, filters = [], size }) {
   return { view, base, shown, p, setPage, change: (x) => { if ("q" in x || "f" in x || "sort" in x) setPage(0); change(x); } };
 }
 
+/* A list measures itself, not the window: where its columns do not fit side by side, each row stacks into name and values */
+function useStack(cols, extra) {
+  const box = useRef(), [stack, setStack] = useState(false), need = 190 + (cols - 1) * 92 + extra;
+  useLayoutEffect(() => {
+    const look = () => { const w = box.current?.clientWidth; if (w) setStack(w < need); };
+    look();
+    const o = new ResizeObserver(look); o.observe(box.current);
+    return () => o.disconnect();
+  }, [need]);
+  return [box, stack];
+}
+
+/* one small icon button: a stacked row has room for it beside the name */
+const lone = (list) => { const a = list.filter(Boolean); return a.length === 1 && !!a[0].label && !a[0].text; };
+
 /* ---------------- the list ---------------- */
-export function DataList({ id, label, items, cols, sort, filters, size, rowKey, rowName, acts, batch, error, retry, empty, under, rowCls, always, find, tools, cls }) {
+export function DataList({ id, label, items, cols, sort, filters, size, rowKey, rowName, acts, batch, error, retry, empty, under, rowCls, always, find, tools, cls, choice }) {
   const { view, base, change, shown, p, setPage } = useList({ id, items, cols, sort, filters, size });
-  const [picked, setPicked] = useState(() => new Set());
+  const own = useState(() => new Set()), [picked, setPicked] = choice || own, ticks = !!(batch || choice);
   const vis = cols.filter(c => !view.cols.includes(c.id)), rows = items || [];
-  const can = (r) => batch?.some(b => !b.can || b.can(r));
-  const chosen = batch ? rows.filter(r => picked.has(rowKey(r)) && can(r)) : [], here = batch ? p.rows.filter(can) : [];
+  const can = (r) => !batch || batch.some(b => !b.can || b.can(r));
+  const chosen = batch ? rows.filter(r => picked.has(rowKey(r)) && can(r)) : [], here = ticks ? p.rows.filter(can) : [];
   const all = here.length > 0 && here.every(r => picked.has(rowKey(r)));
   const pick = (rs, on) => setPicked(s => { const n = new Set(s); rs.forEach(r => on ? n.add(rowKey(r)) : n.delete(rowKey(r))); return n; });
   const order = (c) => { const k = view.sort.findIndex(s => s[0] === c.id); return k < 0 ? null : { k, down: view.sort[k][1] }; };
-  const span = vis.length + (batch ? 1 : 0) + (acts ? 1 : 0);
+  const span = vis.length + (ticks ? 1 : 0) + (acts ? 1 : 0);
+  const [box, stack] = useStack(vis.length, (ticks ? 40 : 0) + (acts ? 84 : 0));
   const state = ListState({ items, shown: shown.length, error, retry, view, change, empty, cols: vis.length });
-  return html`<div class=${"dl" + (view.dense ? " dense" : "") + (cls ? " " + cls : "")} data-list=${id}>
-    <${ListBar} label=${label} rows=${rows} cols=${cols} filters=${filters} view=${view} change=${change} base=${base} always=${always} find=${find}>${tools}<//>
+  return html`<div ref=${box} class=${"dl" + (stack ? " stack" : "") + (view.dense ? " dense" : "") + (cls ? " " + cls : "")} data-list=${id}>
+    <${ListBar} label=${label} rows=${rows} cols=${cols} filters=${filters} view=${view} change=${change} base=${base} always=${always} find=${find} stack=${stack}>${typeof tools === "function" ? tools(shown) : tools}<//>
     <p class="sr" role="status">${items && active(view) ? `${shown.length} of ${rows.length} shown` : ""}</p>
     ${error && items && html`<p class="pnote warn-t">Could not refresh: ${error} ${retry && html`<button type="button" class="btn sm ghost" onClick=${retry}>Try again</button>`}</p>`}
     ${chosen.length > 0 && html`<div class="lbatch" role="toolbar" aria-label=${`Selected: ${label}`}><b>${`${chosen.length} selected`}</b>
@@ -187,16 +209,16 @@ export function DataList({ id, label, items, cols, sort, filters, size, rowKey, 
       <button type="button" class="btn sm ghost" onClick=${() => setPicked(new Set())}>Clear selection</button></div>`}
     ${state || html`<div class="dlw"><table role="table" aria-label=${label}>
       <thead role="rowgroup"><tr role="row">
-        ${batch && html`<th role="columnheader" scope="col" class="pickc"><input type="checkbox" aria-label="Select the rows on this page" checked=${all} indeterminate=${!all && here.some(r => picked.has(rowKey(r)))} disabled=${!here.length} onChange=${() => pick(here, !all)} /></th>`}
+        ${ticks && html`<th role="columnheader" scope="col" class="pickc"><input type="checkbox" aria-label="Select the rows on this page" checked=${all} indeterminate=${!all && here.some(r => picked.has(rowKey(r)))} disabled=${!here.length} onChange=${() => pick(here, !all)} /></th>`}
         ${vis.map(c => { const o = order(c); return html`<th role="columnheader" scope="col" key=${c.id} class=${(c.num ? "n " : "") + (c.main ? "main" : "")} style=${c.width ? { width: c.width } : null} aria-sort=${o?.k === 0 ? (o.down ? "descending" : "ascending") : null}>
           ${c.get && c.sort !== false ? html`<button type="button" class=${o ? "on" : ""} title="Sort. Ctrl+click adds it as a second column" onClick=${e => change({ sort: nextSort(view.sort, c.id, e.ctrlKey || e.metaKey) })}>
             <span>${c.label}</span><span class="ar" aria-hidden="true"><${I} n=${o?.down ? "arrow-down" : "arrow-up"} s=${13} />${o && view.sort.length > 1 ? html`<sub>${o.k + 1}</sub>` : ""}</span></button>` : c.label}</th>`; })}
         ${acts && html`<th role="columnheader" scope="col" class="ends"><span class="sr">Actions</span></th>`}</tr></thead>
       <tbody role="rowgroup">${p.rows.map(r => { const k = rowKey(r), more = under?.(r), on = picked.has(k); return html`<tr role="row" key=${k} class=${(on ? "sel-row " : "") + (rowCls?.(r) || "")}>
-        ${batch && html`<td role="cell" class="pickc"><input type="checkbox" aria-label=${`Select: ${rowName(r)}`} checked=${on && can(r)} disabled=${!can(r)} onChange=${() => pick([r], !on)} /></td>`}
+        ${ticks && html`<td role="cell" class="pickc"><input type="checkbox" aria-label=${`Select: ${rowName(r)}`} checked=${on && can(r)} disabled=${!can(r)} onChange=${() => pick([r], !on)} /></td>`}
         ${vis.map(c => html`<td role="cell" key=${c.id} class=${(c.num ? "n " : "") + (c.main ? "main " : "") + (c.cls || "")} data-l=${c.label}>${c.cell ? c.cell(r) : c.get(r) ?? html`<span class="faint">–</span>`}</td>`)}
-        ${acts && html`<td role="cell" class="ends"><div><${RowActs} list=${acts(r)} name=${rowName(r)} /></div></td>`}</tr>
-        ${more && html`<tr role="row" key=${k + " more"} class="under"><td role="cell" colspan=${span}>${more}</td></tr>`}`; })}</tbody></table></div>`}
+        ${acts && html`<td role="cell" class=${"ends" + (!ticks && lone(acts(r)) ? " lone" : "")}><div><${RowActs} list=${acts(r)} name=${rowName(r)} /></div></td>`}</tr>
+        ${more && html`<tr role="row" key=${k + " more"} class=${"under " + (rowCls?.(r) || "")}><td role="cell" colspan=${span}>${more}</td></tr>`}`; })}</tbody></table></div>`}
     <${Pager} p=${p} total=${shown.length} view=${view} change=${change} setPage=${setPage} label=${label} />
   </div>`;
 }

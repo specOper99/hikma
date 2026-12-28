@@ -15,7 +15,7 @@ git clone <your fork> && cd hikma
 python3 -m pytest                      # needs only pytest
 ruff check src tests scripts && ruff format --check src tests scripts
 node scripts/check-imports.mjs && node scripts/check-css.mjs && node scripts/check-i18n.mjs
-node scripts/browser-test.mjs          # opens every page in Chrome or Chromium, against the demo
+scripts/browser-test.sh                # opens every page in Chrome or Chromium, against the demo
 bin/hikma demo                         # the dashboard on made-up data: http://127.0.0.1:8099
 HIKMA_CONFIG=hikma.example.toml bin/hikma serve   # run from the checkout
 ```

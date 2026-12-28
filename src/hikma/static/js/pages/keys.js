@@ -1,7 +1,8 @@
 /* Hikma dashboard · pages/keys.js: keys for the chat API, one for each person or app, and what each used */
 import { html, useState } from "../preact.js";
 import { Panel, Toggle, useJSON } from "../components.js";
-import { I, ago, api, loc } from "../lib.js";
+import { DataList, Name, When } from "../list.js";
+import { I, api, loc } from "../lib.js";
 
 /* a daily limit: a few usual sizes, or one's own */
 const LIMITS = [0, 100000, 500000, 1000000, 5000000];
@@ -35,15 +36,18 @@ export function ChatKeysPanel({ S, ui }) {
     <div class="padded keyaddr"><small class="muted">Address for apps (the "base URL")</small>
       <div class="copyline"><code translate="no">${address}</code><button class="btn sm" onClick=${() => { navigator.clipboard?.writeText(address); ui.toast("Address copied"); }}><${I} n="copy" />Copy</button></div>
       ${A.address.tailscale && html`<small class="muted">On this machine itself: <code translate="no">${A.address.local}</code></small>`}</div>
-    <div class="rows">${A.keys.map(k => html`<div key=${k.id} class="keyrow"><span class=${"led" + (k.on ? " ok" : "")}></span>
-        <div class="nm"><b translate="no">${k.name}</b>
-          <small>${k.on ? "" : html`<span>switched off</span><span> · </span>`}<span>${`${k.today.requests.toLocaleString(loc())} requests today`}</span> · <span>${k.daily ? `${tok(k.today.tokens)} of ${tok(k.daily)} tokens today` : `${tok(k.today.tokens)} tokens today, no limit`}</span> · <span>${k.last_used ? "used " + ago(k.last_used) : "never used"}</span></small></div>
-        <${Toggle} checked=${k.on} disabled=${ui.busy.has("ckey:" + k.id)} onChange=${on => set(k, { on })} label=${(k.on ? "Switch off " : "Switch on ") + k.name} />
-        <button class="btn sm ghost" onClick=${() => setEdit(edit?.id === k.id ? null : { id: k.id, value: k.daily || "" })}>Limit</button>
-        <button class="btn sm ghost danger" disabled=${ui.busy.has("ckey:" + k.id)} onClick=${() => remove(k)}>Remove</button>
-        ${edit?.id === k.id && html`<form class="keylimit" onSubmit=${e => { e.preventDefault(); set(k, { daily: edit.value === "" ? 0 : +edit.value }); setEdit(null); }}>
-          <${LimitPick} value=${edit.value} onChange=${x => setEdit({ id: k.id, value: x })} label=${"Tokens a day for " + k.name} /><button class="btn sm">Save</button><button type="button" class="btn sm ghost" onClick=${() => setEdit(null)}>Cancel</button></form>`}</div>`)}
-      ${!A.keys.length && html`<div><small class="muted">No keys yet. Make one for each phone app, editor or person, so you can see who uses what and stop one without the others.</small></div>`}</div>
+    <${DataList} id="keys" label="Chat API keys" items=${A.keys} sort="name" rowKey=${k => k.id} rowName=${k => k.name} rowCls=${k => k.on ? "" : "off"} empty="No keys yet. Make one for each phone app, editor or person, so you can see who uses what and stop one without the others." cols=${[
+        { id: "name", label: "Name", main: true, get: k => k.name, cell: k => html`<${Name} b=${k.name} data />` },
+        { id: "used", label: "Last used", num: true, get: k => k.last_used, cell: k => k.last_used ? html`<${When} t=${k.last_used} />` : html`<span class="muted">never</span>` },
+        { id: "requests", label: "Requests today", num: true, hide: true, get: k => k.today.requests, cell: k => k.today.requests.toLocaleString(loc()) },
+        { id: "tokens", label: "Tokens today", num: true, get: k => k.today.tokens, cell: k => tok(k.today.tokens) },
+        { id: "limit", label: "Daily limit", num: true, get: k => k.daily || null, cell: k => k.daily ? tok(k.daily) : html`<span class="muted">no limit</span>` },
+        { id: "on", label: "On", get: k => k.on ? 1 : 0, text: () => "", cell: k => html`<${Toggle} checked=${k.on} disabled=${ui.busy.has("ckey:" + k.id)} onChange=${on => set(k, { on })} label=${(k.on ? "Switch off " : "Switch on ") + k.name} />` }]}
+      filters=${[{ id: "on", label: "On", get: k => k.on ? "on" : "off", options: [["on", "On"], ["off", "Off"]] }]}
+      under=${k => edit?.id === k.id && html`<form class="keylimit" onSubmit=${e => { e.preventDefault(); set(k, { daily: edit.value === "" ? 0 : +edit.value }); setEdit(null); }}>
+          <${LimitPick} value=${edit.value} onChange=${x => setEdit({ id: k.id, value: x })} label=${"Tokens a day for " + k.name} /><button class="btn sm">Save</button><button type="button" class="btn sm ghost" onClick=${() => setEdit(null)}>Cancel</button></form>`}
+      acts=${k => [{ label: "Limit", icon: "gauge", title: "Change the daily limit", open: edit?.id === k.id, run: () => setEdit(edit?.id === k.id ? null : { id: k.id, value: k.daily || "" }) },
+        { label: "Remove", icon: "trash-2", danger: true, disabled: ui.busy.has("ckey:" + k.id), run: () => remove(k) }]} />
     ${made ? html`<div class="padded"><div class="tokenbox"><b>${`Copy the key for "${made.name}" now: it won't be shown again.`}</b>
         <div class="copyline"><code translate="no">${made.key}</code><button class="btn sm" onClick=${() => { navigator.clipboard?.writeText(made.key); ui.toast("Key copied"); }}><${I} n="copy" />Copy</button></div>
         <small class="muted">In the app, enter it as the API key, with the address above as the base URL.</small>
@@ -62,9 +66,10 @@ export function ChatKeysPanel({ S, ui }) {
 export function KeyUsagePanel({ days }) {
   const [A] = useJSON("chat-keys?days=" + days, [days], 60000);
   if (!A || !A.keys || !A.keys.length) return null;
-  const rows = [...A.keys].sort((a, b) => b.used.in + b.used.out - a.used.in - a.used.out);
   return html`<${Panel} id="st-keys" span=${6} title="Chat API keys" icon="key-round">
-    <div class="table mstat"><div class="tr th"><span>Key</span><span>Requests</span><span>Written</span><span>Read in</span></div>
-      ${rows.map(k => html`<div class="tr" key=${k.id}><span class="nm"><b translate="no">${k.name}</b><small>${k.on ? (k.last_used ? "used " + ago(k.last_used) : "never used") : "switched off"}</small></span>
-        <span class="num">${k.used.requests.toLocaleString(loc())}</span><span class="num">${tok(k.used.out)}</span><span class="num">${tok(k.used.in)}</span></div>`)}</div><//>`;
+    <${DataList} id="keyuse" label="Chat API keys" items=${A.keys} sort="-out" rowKey=${k => k.id} rowName=${k => k.name} cols=${[
+      { id: "name", label: "Key", main: true, get: k => k.name, cell: k => html`<${Name} b=${k.name} data small=${k.on ? null : "switched off"} />` },
+      { id: "requests", label: "Requests", num: true, get: k => k.used.requests, cell: k => k.used.requests.toLocaleString(loc()) },
+      { id: "out", label: "Written", num: true, get: k => k.used.out, cell: k => tok(k.used.out) },
+      { id: "in", label: "Read", num: true, get: k => k.used.in, cell: k => tok(k.used.in) }]} /><//>`;
 }

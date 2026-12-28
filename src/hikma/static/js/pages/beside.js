@@ -1,7 +1,8 @@
 /* Hikma dashboard · pages/beside.js: the same prompts to two chat models, side by side (Models page) */
 import { html, useState } from "../preact.js";
 import { Panel, useJSON } from "../components.js";
-import { GB, I, ago } from "../lib.js";
+import { DataList, Name, When } from "../list.js";
+import { GB, I } from "../lib.js";
 import { Rich } from "./studio.js";
 
 const STATE = { running: ["acc", "running"], failed: ["bad", "failed"], stopped: ["warn", "stopped"] };
@@ -43,32 +44,31 @@ function Row({ run, row, i, ui, reload, can }) {
     ${canPick && html`<div class="sbs-acts mid"><button class="btn sm ghost" aria-pressed=${String(row.pick === "same")} onClick=${() => pick("same")}>No difference</button></div>`}</div>`;
 }
 
-function Run({ run, first, ui, reload, can }) {
-  const n = run.tally, total = run.rows.length, st = STATE[run.status];
+function Run({ run, ui, reload, can }) {
+  const n = run.tally, total = run.rows.length;
   const fact = (side) => html`<div><b translate="no">${run.names[side]}</b>
     ${run.speed[side] != null && html`<span>${`${run.speed[side]} tokens/s`}</span>`}
     ${run.load && run.load[side] != null && html`<span>${`loaded in ${Math.round(run.load[side])} s`}</span>`}
     ${run.need && run.need[side] && html`<span><span>needs about</span> <span class="num" translate="no">${GB(run.need[side])}</span></span>`}
     ${n.open < total && html`<span class="tag ok">${`preferred in ${n[side]} of ${total}`}</span>`}</div>`;
-  return html`<details class="sbs-run" open=${first}>
-    <summary><b><span translate="no">${run.names.a}</span> <span class="muted">beside</span> <span translate="no">${run.names.b}</span></b>
-      ${st && html`<span class=${"tag " + st[0]}>${st[1]}</span>`}${run.blind && html`<span class="tag">blind</span>`}
-      <span class="muted sm">${ago(run.t)}</span><span class="grow"></span>
-      ${n.open === total ? html`<span class="muted sm">No pick yet</span>` : n.open > 0 ? html`<span class="muted sm">${`${n.open} still to pick`}</span>` : null}</summary>
+  return html`<div class="sbs-run">
     ${run.note && html`<p class="pnote warn-t" translate="no">${run.note}</p>`}
     ${(!run.blind || !n.open) && html`<div class="sbs-facts">${fact("a")}${fact("b")}${n.same > 0 && html`<div><span class="muted">${`No difference: ${n.same}`}</span></div>`}</div>`}
     ${run.blind && n.open > 0 && html`<p class="pnote">The names and speeds of this run appear once every pair has a pick.</p>`}
     ${run.rows.map((row, i) => html`<${Row} key=${i} run=${run} row=${row} i=${i} ui=${ui} reload=${reload} can=${can} />`)}
     ${can && run.status !== "running" && html`<div class="sbs-acts"><button class="btn sm ghost" disabled=${ui.busy.has("sbs-rm:" + run.id)}
-      onClick=${() => ui.act("sbs-rm:" + run.id, "side-by-side-remove", { id: run.id }, { title: "Remove this run?", text: "Its answers and your picks are deleted.", yes: "Remove", danger: true }).then(reload)}><${I} n="trash-2" />Remove this run</button></div>`}</details>`;
+      onClick=${() => ui.act("sbs-rm:" + run.id, "side-by-side-remove", { id: run.id }, { title: "Remove this run?", text: "Its answers and your picks are deleted.", yes: "Remove", danger: true }).then(reload)}><${I} n="trash-2" />Remove this run</button></div>`}</div>`;
 }
 
+const pairOf = (r) => `${r.names.a} / ${r.names.b}`;
 export function BesidePanel({ S, ui }) {
+  const [open, setOpen] = useState({});  // run -> shown or not; the newest one is, until it is closed
   const task = (S.tasks || []).find(t => t.kind === "beside" && t.status === "running");
   const [B, reload] = useJSON("side-by-side", [!!task], task ? 4000 : 0);
   const models = S.models || [], loaded = models.find(m => m.status === "loaded");
   const [a, setA] = useState(""), [b, setB] = useState(""), [blind, setBlind] = useState(false), [thinking, setThinking] = useState(false);
   if (!B || models.length < 2) return null;
+  const shown = (r) => open[r.id] ?? r.id === B.runs[0]?.id;
   const can = S.me?.role !== "viewer", busy = !!task || !!B.running || ui.busy.has("sbs");
   const one = a || (loaded || models[0]).id, two = b || models.find(m => m.id !== one).id;
   const opts = (skip) => models.filter(m => m.id !== skip).map(m => html`<option value=${m.id} key=${m.id}>${m.name}</option>`);
@@ -88,5 +88,11 @@ export function BesidePanel({ S, ui }) {
       ${task.progress != null && html`<div class="track"><i style=${{ width: task.progress + "%" }}></i></div>`}</div></div>`}
     ${can && html`<${Prompts} B=${B} ui=${ui} reload=${reload} />`}
     ${!B.runs.length && !task && html`<div class="quiet mx">No run yet. Choose two models and press Run.</div>`}
-    ${B.runs.map((r, i) => html`<${Run} key=${r.id} run=${r} first=${i === 0} ui=${ui} reload=${reload} can=${can} />`)}<//>`;
+    ${B.runs.length > 0 && html`<${DataList} id="beside" label="Side by side" items=${B.runs} sort="-when" size=${25} rowKey=${r => r.id} rowName=${pairOf} under=${r => shown(r) && html`<${Run} run=${r} ui=${ui} reload=${reload} can=${can} />`} cols=${[
+        { id: "name", label: "Models", main: true, get: pairOf, cell: r => html`<${Name} b=${html`<span translate="no">${r.names.a}</span> <span class="muted">beside</span> <span translate="no">${r.names.b}</span>`}>${r.blind && html` <span class="tag">blind</span>`}<//>` },
+        { id: "status", label: "Status", get: r => STATE[r.status]?.[1] || "finished", cell: r => html`<span class="tag ${STATE[r.status]?.[0] || "ok"}">${STATE[r.status]?.[1] || "finished"}</span>` },
+        { id: "open", label: "Still to pick", num: true, get: r => r.tally.open, cell: r => r.tally.open || "–" },
+        { id: "when", label: "When", num: true, get: r => r.t, cell: r => html`<${When} t=${r.t} />` }]}
+      filters=${[{ id: "model", label: "Model", get: r => [r.names.a, r.names.b] }]}
+      acts=${r => [{ label: "Answers", icon: shown(r) ? "chevron-up" : "chevron-down", open: shown(r), run: () => setOpen({ ...open, [r.id]: !shown(r) }) }]} />`}<//>`;
 }

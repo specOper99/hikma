@@ -4,7 +4,7 @@
 
 1. Move the notes under `## [Unreleased]` in `CHANGELOG.md` to a new `## [x.y.z] - date` section, and set
    `__version__` in `src/hikma/__init__.py`.
-2. Run every check (see CONTRIBUTING), including `node scripts/browser-test.mjs`.
+2. Run every check (see CONTRIBUTING), including `scripts/browser-test.sh`.
 3. Commit, push `main`, wait for CI, then tag: `git tag -a vx.y.z -m "Hikma x.y.z" && git push origin vx.y.z`.
 4. `gh release create vx.y.z --title "Hikma x.y.z" --notes-file <the new changelog section>`.
 

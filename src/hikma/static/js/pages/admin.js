@@ -1,6 +1,7 @@
 /* Hikma dashboard · pages/admin.js */
 import { html, useState, useEffect, useRef } from "../preact.js";
-import { Modal, Panel, Seg, useJSON } from "../components.js";
+import { Modal, Panel, Seg, bar, useJSON } from "../components.js";
+import { DataList, Name, Rows, When } from "../list.js";
 import { GB, I, ago, api, fmtN, liveModel, mname, now, riskText } from "../lib.js";
 import { Services } from "../overview.js";
 import { NewerPanel } from "./newer.js";
@@ -19,19 +20,18 @@ export function HelperNote({ ok }) {
     <p class="muted sm">It installs <code>/usr/local/sbin/hikma-root</code>, which can only do the listed jobs and checks every path it is given. Undo: <code>sudo rm /usr/local/sbin/hikma-root /etc/sudoers.d/hikma</code></p></div></div>`;
 }
 
+const TASK = { running: ["loader-circle", "acc", "running"], done: ["circle-check", "ok", "done"], failed: ["circle-x", "bad", "failed"], cancelled: ["octagon-x", "warn", "stopped"] };
 export function TaskList({ tasks, ui, kinds }) {
   const list = (tasks || []).filter(t => !kinds || kinds.includes(t.kind));
-  if (!list.length) return html`<div class="quiet">No downloads or updates yet.</div>`;
-  const icon = { running: "loader-circle", done: "circle-check", failed: "circle-x", cancelled: "octagon-x" };
-  return html`<div class="hist">${list.map(t => html`<div class="task ${t.status}" key=${t.id}>
-    <div class="t1"><svg class=${"i " + ({ done: "ok", failed: "bad", cancelled: "warn" }[t.status] || "")} width="16" height="16"><use href=${"/static/icons.svg?v=10#" + icon[t.status]} /></svg>
-      <b>${t.title}</b><span class="grow"></span>
-      ${t.status === "running" && t.progress != null && html`<span class="num">${Math.round(t.progress)}%</span>`}
-      ${t.status !== "running" && t.ended && html`<span class="muted sm">${ago(t.ended)}</span>`}
-      ${t.status === "running" && t.kind === "download" && html`<button class="btn sm ghost" onClick=${() => ui.act("task:" + t.id, "task-cancel", { id: t.id })}>Cancel</button>`}</div>
-    ${t.status === "running" && t.progress != null && html`<div class="track"><i style=${{ width: t.progress + "%" }}></i></div>`}
-    ${t.detail && html`<small class=${"mono " + (t.status === "failed" ? "bad-t" : "muted")}>${t.detail}</small>`}
-  </div>`)}</div>`;
+  return html`<${DataList} id="downloads" label="Downloads" items=${list} sort="-started" rowKey=${t => t.id} rowName=${t => t.title} empty="No downloads or updates yet." cols=${[
+      { id: "name", label: "What", main: true, get: t => t.title, text: t => `${t.title} ${t.detail || ""}`, cell: t => html`<${Name} pre=${html`<${I} c=${TASK[t.status]?.[1]} n=${TASK[t.status]?.[0] || "info"} />`} b=${t.title}
+          small=${t.detail && html`<span class=${"mono" + (t.status === "failed" ? " bad-t" : "")}>${t.detail}</span>`} title=${t.detail} />` },
+      { id: "status", label: "Status", get: t => TASK[t.status]?.[2], cell: t => t.status === "running" && t.progress != null ? html`<span class="num">${bar(t.progress)}${Math.round(t.progress)}%</span>` : html`<span class="tag ${TASK[t.status]?.[1] || ""}">${TASK[t.status]?.[2] || t.status}</span>` },
+      { id: "size", label: "Size", num: true, get: t => t.size, cell: t => t.size ? GB(t.size) : "–" },
+      { id: "started", label: "Started", num: true, get: t => t.started, cell: t => html`<${When} t=${t.started} />` }]}
+    filters=${[{ id: "status", label: "Status", get: t => TASK[t.status]?.[2] }]}
+    acts=${t => t.status === "running" && t.kind === "download" ? [{ label: "Cancel", icon: "x", run: () => ui.act("task:" + t.id, "task-cancel", { id: t.id }) }] : []}
+    batch=${[{ label: "Take off the list", icon: "eraser", can: t => t.status !== "running", run: (ts) => ui.act("task-clear", "task-clear", { ids: ts.map(t => t.id) }) }]} />`;
 }
 
 export function RemoveModel({ p, onDone }) {
@@ -120,12 +120,23 @@ export function TypeConfirm({ c, onDone }) {
   <//>`;
 }
 
+const LIVE = ["loaded", "loading", "sleeping"], STATUS = { unloaded: "off", sleeping: "asleep" };
+const usedText = (days) => days == null ? html`<span class="muted">never</span>` : days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 export function ChatPresets({ S, inv, ui, reload }) {
   const [rm, setRm] = useState(null), [edit, setEdit] = useState(null);
   const live = S.models && liveModel(S);
   const st = Object.fromEntries((S.models || []).map(m => [m.id, m]));
   const sizes = Object.fromEntries(inv.chat_files.map(f => [f.path, f]));
   const pending = inv.presets.some(p => !inv.router_presets.includes(p.id)) || inv.router_presets.some(id => !inv.presets.find(p => p.id === id));
+  /* what is known of each model: its files, how much it is used, and whether it fits beside what is in memory now */
+  const [L, reloadL] = useJSON("library", [], 60000), [F] = useJSON("fit", [live?.id], 60000);
+  const admin = S.me?.role === "admin", lib = Object.fromEntries((L?.models || []).map(m => [m.id, m])), fit = Object.fromEntries((F || []).map(f => [f.model, f]));
+  const saveNote = (p, note) => { if (note.trim() !== p.note) ui.act("note:" + p.id, "model-note", { id: p.id, note }).then(reloadL); };
+  const items = inv.presets.map(p => {
+    const s = st[p.id]?.status || p.status, l = lib[p.id] || {}, f = fit[p.id] || {};
+    return { ...p, st: s, isDef: S.settings?.default_model === p.id, busy: ui.busy.has("model:" + p.id) || ui.busy.has("rm:" + p.id), note: l.note || "", days_ago: l.days_ago, requests_30: l.requests_30 || 0, speed: l.speed, tested: l.tested,
+      need: f.need, fits: LIVE.includes(s) || !!f.ok, extra: [...new Set(p.files.map(x => x.role))].filter(r => r !== "model") };
+  });
   const remove = async (p) => {
     const files = p.files.map(f => ({ ...f, size: sizes[f.path]?.size || 0, shared: (sizes[f.path]?.used_by || []).length > 1 }));
     const r = await new Promise(res => setRm({ p: { ...p, files }, res }));
@@ -136,26 +147,25 @@ export function ChatPresets({ S, inv, ui, reload }) {
       acts=${html`${pending && html`<button class="btn sm" disabled=${ui.busy.has("restart:chat")} onClick=${() => ui.act("restart:chat", "service", { name: "chat", action: "restart" },
         { title: "Restart the chat server?", text: live ? `This unloads ${mname(live)} and applies the model list changes. Chats in progress stop.` : "This applies the model list changes.", yes: "Restart" })}><${I} n="rotate-cw" />Apply changes</button>`}`}>
     ${pending && html`<p class="pnote warn-t">The model list changed. Restart the chat server to apply it.</p>`}
-    <div class="table"><div class="tr th"><span>Model</span><span>Size</span><span>Context</span><span>Status</span><span></span></div>
-    ${inv.presets.map(p => {
-      const m = st[p.id], s = m?.status || p.status, b = ui.busy.has("model:" + p.id) || ui.busy.has("rm:" + p.id);
-      const isDef = S.settings?.default_model === p.id;
-      return html`<div class="tr" key=${p.id}>
-        <span class="nm"><b>${p.name}</b><small class="mono">${[p.id, p.quant, p.files.length > 1 ? p.files.map(f => f.role).filter((r, i, a) => r !== "model" && a.indexOf(r) === i).map(r => "+" + r).join(" ") : null].filter(Boolean).join(" · ")}</small></span>
-        <span class="num">${p.size ? GB(p.size) : "–"}</span>
-        <span class="num">${p.ctx ? Math.round(p.ctx / 1024) + "K" : "auto"}</span>
-        <span><span class="tag ${{ loaded: "ok", loading: "warn", sleeping: "acc" }[s] || ""}">${{ unloaded: "off", sleeping: "asleep" }[s] || s}</span>${isDef && html` <span class="tag acc" title="Chat mode loads this model">default</span>`}</span>
-        <span class="end">
-          ${s === "unloaded" ? html`<button class="btn sm" disabled=${b} onClick=${() => ui.act("model:" + p.id, "model", { model: p.id, action: "load" },
-              live ? { title: `Load ${p.name}?`, text: `This unloads ${mname(live)}.`, yes: "Load" } : null)}>Load</button>`
-            : ["loaded", "loading", "sleeping"].includes(s) ? html`<button class="btn sm" disabled=${b} onClick=${() => ui.act("model:" + p.id, "model", { model: p.id, action: "unload" })}>Unload</button>` : null}
-          ${!isDef && html`<button class="btn sm icon ghost" title="Make this the model Chat mode loads" aria-label=${"Make default: " + p.name} onClick=${() => ui.act("settings", "settings", { default_model: p.id })}><${I} n="star" /></button>`}
-          <button class="btn sm icon ghost" title=${inv.helper ? "Settings: context, thinking, LoRA, chat template" : "Needs the one-time setup"} aria-label=${"Settings: " + p.name}
-            disabled=${b || !inv.helper} onClick=${() => setEdit(p)}><${I} n="sliders-horizontal" /></button>
-          <button class="btn sm icon ghost danger" title=${inv.helper ? "Remove this model" : "Needs the one-time setup"} aria-label=${"Remove " + p.name}
-            disabled=${b || !inv.helper || ["loaded", "loading"].includes(s) || isDef} onClick=${() => remove(p)}><${I} n="trash-2" /></button>
-        </span></div>`;
-    })}</div>
+    <${DataList} id="models" label="Chat models" items=${items} sort="name" rowKey=${p => p.id} rowName=${p => p.name} cols=${[
+        { id: "name", label: "Model", main: true, get: p => p.name, text: p => `${p.name} ${p.id} ${p.quant || ""} ${p.note}`,
+          cell: p => html`<${Name} b=${p.name} data small=${html`<span class="mono" translate="no">${[p.id, p.quant, p.ctx ? Math.round(p.ctx / 1024) + "K" : null, ...p.extra.map(r => "+" + r)].filter(Boolean).join(" · ")}</span>`} />` },
+        { id: "note", label: "Good for", get: p => p.note || null, cell: p => admin ? html`<input class="inp note" dir="auto" translate="no" maxlength="200" value=${p.note} placeholder="What is it good for?" aria-label=${"Note for " + p.name} onChange=${e => saveNote(p, e.currentTarget.value)} />`
+          : html`<span class="sm" translate="no" dir="auto">${p.note}</span>` },
+        { id: "size", label: "Size", num: true, get: p => p.size || null, cell: p => p.size ? GB(p.size) : "–" },
+        { id: "need", label: "Memory needed", num: true, get: p => p.need, cell: p => p.need ? html`<span class=${p.fits ? "" : "warn-t"} title=${p.fits ? "Fits in memory now" : "Does not fit beside what is in memory now"}>${Math.round(p.need / 2 ** 30)} GiB</span>` : "–" },
+        { id: "ctx", label: "Context", num: true, hide: true, get: p => +p.ctx || null, cell: p => p.ctx ? Math.round(p.ctx / 1024) + "K" : "auto" },
+        { id: "used", label: "Last used", num: true, get: p => p.days_ago == null ? null : -p.days_ago, cell: p => usedText(p.days_ago) },
+        { id: "requests", label: "Requests in 30 days", num: true, hide: true, get: p => p.requests_30, cell: p => fmtN(p.requests_30) },
+        { id: "speed", label: "Speed", num: true, get: p => p.speed || p.tested, cell: p => p.speed || p.tested ? html`<span title=${p.speed ? "In real use" : "In a speed test"}>${p.speed || p.tested} tok/s</span>` : "–" },
+        { id: "status", label: "Status", get: p => STATUS[p.st] || p.st, cell: p => html`<span class="tag ${{ loaded: "ok", loading: "warn", sleeping: "acc" }[p.st] || ""}">${STATUS[p.st] || p.st}</span>${p.isDef && html` <span class="tag acc" title="Chat mode loads this model">default</span>`}` }]}
+      filters=${[{ id: "fits", label: "Memory", get: p => p.fits ? "yes" : "no", options: [["yes", "Fits now"]] }, { id: "loaded", label: "Status", get: p => LIVE.includes(p.st) ? "yes" : "no", options: [["yes", "Loaded"]] }]}
+      acts=${p => [
+        p.st === "unloaded" ? { label: "Load", text: true, disabled: p.busy, run: () => ui.act("model:" + p.id, "model", { model: p.id, action: "load" }, live ? { title: `Load ${p.name}?`, text: `This unloads ${mname(live)}.`, yes: "Load" } : null) }
+          : LIVE.includes(p.st) ? { label: "Unload", text: true, disabled: p.busy, run: () => ui.act("model:" + p.id, "model", { model: p.id, action: "unload" }) } : null,
+        { label: "Settings", icon: "sliders-horizontal", title: inv.helper ? "Settings: context, thinking, LoRA, chat template" : "Needs the one-time setup", disabled: p.busy || !inv.helper, run: () => setEdit(p) },
+        !p.isDef && { label: "Make default", icon: "star", title: "Make this the model Chat mode loads", run: () => ui.act("settings", "settings", { default_model: p.id }) },
+        { label: "Remove", icon: "trash-2", danger: true, title: inv.helper ? "Remove this model" : "Needs the one-time setup", disabled: p.busy || !inv.helper || ["loaded", "loading"].includes(p.st) || p.isDef, run: () => remove(p) }]} />
     ${rm && html`<${RemoveModel} p=${rm.p} onDone=${rm.res} />`}
     ${edit && html`<${ModelSettings} p=${edit} inv=${inv} onDone=${async (body) => {
       const p = edit; setEdit(null);
@@ -164,23 +174,12 @@ export function ChatPresets({ S, inv, ui, reload }) {
   <//>`;
 }
 
-/* what each chat model is for and how much it is used, with a line of the owner's own words, and what could go */
-export function LibraryPanel({ S, ui }) {
-  const [L, reload] = useJSON("library", [], 60000);
-  if (!L) return null;
-  const admin = S.me?.role === "admin", t = L.tidy;
-  const when = (m) => m.days_ago == null ? "never used" : m.days_ago === 0 ? "used today" : m.days_ago === 1 ? "used yesterday" : `used ${m.days_ago} days ago`;
-  const facts = (m) => [when(m), m.requests_30 ? `${fmtN(m.requests_30)} requests in 30 days` : null,
-    m.speed ? `${m.speed} tok/s` : m.tested ? `${m.tested} tok/s in a test` : null].filter(Boolean).join(" · ");
-  const save = (m, note) => { if (note.trim() !== m.note) ui.act("note:" + m.id, "model-note", { id: m.id, note }).then(reload); };
-  return html`<${Panel} id="m-lib" span=${12} title="Which model for what" icon="list-ordered">
-    <p class="pnote">Your own note for each model, with how recently and how much it is used. Most recently used first.</p>
-    <div class="lib">${L.models.map(m => html`<div class="librow" key=${m.id}>
-      <div class="nm"><b translate="no">${m.name}</b><small>${facts(m)}</small></div>
-      ${admin ? html`<input class="inp" dir="auto" translate="no" maxlength="200" value=${m.note} placeholder="What is it good for?" aria-label=${"Note for " + m.name}
-          onChange=${e => save(m, e.currentTarget.value)} />`
-        : html`<span class="muted" translate="no" dir="auto">${m.note}</span>`}</div>`)}</div>
-    ${(t.stale.length > 0 || t.unused_files.n > 0 || t.staging > 1e9) && html`<div class="side-sub pad">Could be tidied away</div><div class="rows libtidy">
+/* what could go: models and files nobody has used for a while */
+export function TidyPanel() {
+  const [L] = useJSON("library", [], 60000), t = L?.tidy;
+  if (!t || !(t.stale.length > 0 || t.unused_files.n > 0 || t.staging > 1e9)) return null;
+  return html`<${Panel} id="m-lib" span=${12} title="Could be tidied away" icon="eraser">
+    <${Rows}>
       ${t.stale.length > 0 && html`<div><div class="nm"><b>${`Models not used for ${t.stale_days} days or more`}</b>
         <small class="wrap" translate="no">${t.stale.map(x => `${x.name} (${GB(x.frees)})`).join(", ")}</small></div>
         <span class="num">${GB(t.stale.reduce((a, x) => a + x.frees, 0))}</span></div>`}
@@ -188,38 +187,37 @@ export function LibraryPanel({ S, ui }) {
         <span class="num">${GB(t.unused_files.bytes)}</span></div>`}
       ${t.staging > 1e9 && html`<div><div class="nm"><b>Downloads that were never installed</b>
         <small class="wrap">Unfinished or leftover files in the staging folder. Clean them up on the System page when no download is running.</small></div>
-        <span class="num">${GB(t.staging)}</span></div>`}</div>`}
+        <span class="num">${GB(t.staging)}</span></div>`}<//>
   <//>`;
 }
 
 export function Files({ inv, ui, reload }) {
-  const [only, setOnly] = useState(false), [open, setOpen] = useState(null);
-  const unused = inv.chat_files.filter(f => !f.used_by.length);
-  const list = only ? unused : inv.chat_files;
-  const delChat = async (f) => { await ui.act("del:" + f.path, "chat-files-delete", { paths: [f.path] },
-    { title: `Delete ${f.rel}?`, text: `No chat model uses this file. Deleting frees ${GB(f.size)} and cannot be undone.`, yes: "Delete", danger: true }); reload(); };
-  const delComfy = async (f) => { await ui.act("del:" + f.path, "comfy-model-delete", { paths: [f.path] },
-    { title: `Delete ${f.rel}?`, text: `${f.link ? "This removes the link only; the file it points to stays." : `Frees ${GB(f.size)}. Workflows that use it stop working.`} This cannot be undone.`, yes: "Delete", danger: true }); reload(); };
-  return html`<${Panel} id="m-files" span=${12} title="Files on disk" icon="hard-drive"
-      acts=${html`<span class="muted sm">${GB(inv.disk.free)} free of ${GB(inv.disk.total)}</span>
-        <div class="seg"><button aria-pressed=${String(!only)} onClick=${() => setOnly(false)}>All</button><button aria-pressed=${String(only)} onClick=${() => setOnly(true)}>Unused ${unused.length ? `(${unused.length})` : ""}</button></div>`}>
-    <div class="side-sub pad">Chat server · /var/lib/llama/models</div>
-    ${list.length ? html`<div class="table files">${list.map(f => html`<div class="tr" key=${f.path}>
-      <span class="nm"><b class="mono">${f.rel}</b></span><span class="num">${GB(f.size)}</span>
-      <span class="used">${f.used_by.length ? f.used_by.map(u => html`<span class="tag">${u}</span>`) : html`<span class="tag warn">unused</span>`}</span>
-      <span class="end">${!f.used_by.length && html`<button class="btn sm icon ghost danger" disabled=${!inv.helper || ui.busy.has("del:" + f.path)} title=${inv.helper ? "Delete" : "Needs the one-time setup"} aria-label=${"Delete " + f.rel} onClick=${() => delChat(f)}><${I} n="trash-2" /></button>`}</span>
-    </div>`)}</div>` : html`<div class="quiet mx">Every chat model file is in use.</div>`}
-    <div class="side-sub pad">ComfyUI · ~/AI/ComfyUI/models</div>
-    <div class="folders">${inv.comfy.map(c => html`<div class="fold" key=${c.folder}>
-      <button class="fh" aria-expanded=${String(open === c.folder)} onClick=${() => setOpen(open === c.folder ? null : c.folder)}>
-        <${I} n=${open === c.folder ? "chevron-down" : "chevron-right"} /><b>${c.folder}</b><span class="muted sm">${c.files.length} file${c.files.length > 1 ? "s" : ""}</span><span class="grow"></span><span class="num">${GB(c.size)}</span></button>
-      ${open === c.folder && html`<div class="table files">${c.files.map(f => html`<div class="tr" key=${f.path}>
-        <span class="nm"><b class="mono">${f.rel.split("/").slice(1).join("/")}</b>${f.link && html`<small> link</small>`}</span><span class="num">${GB(f.size)}</span><span></span>
-        <span class="end"><button class="btn sm icon ghost danger" disabled=${ui.busy.has("del:" + f.path)} title="Delete" aria-label=${"Delete " + f.rel} onClick=${() => delComfy(f)}><${I} n="trash-2" /></button></span></div>`)}</div>`}
-    </div>`)}</div>
-  <//>`;
+  const items = [...inv.chat_files.map(f => ({ ...f, kind: "Chat models", name: f.rel, chat: true })),
+    ...inv.comfy.flatMap(c => c.files.map(f => ({ ...f, kind: "ComfyUI: " + c.folder, name: f.rel.split("/").slice(1).join("/"), used_by: [] })))];
+  const can = (f) => f.chat ? !f.used_by.length && inv.helper : true;
+  const del = async (fs) => {
+    const chat = fs.filter(f => f.chat), comfy = fs.filter(f => !f.chat), one = fs.length === 1, links = comfy.filter(f => f.link);
+    const sure = await ui.ask({ title: one ? `Delete ${fs[0].rel}?` : `Delete ${fs.length} files?`, yes: "Delete", danger: true,
+      text: `${!one ? fs.map(f => f.rel).join(", ").slice(0, 400) + ". " : ""}${one && links.length ? "This removes the link only; the file it points to stays." : `Frees ${GB(fs.reduce((a, f) => a + (f.link ? 0 : f.size), 0))}.`}${chat.length ? " No chat model uses " + (chat.length > 1 ? "the chat model files." : one ? "this file." : "the chat model file.") : ""}${comfy.length && !(one && links.length) ? " ComfyUI workflows that use a deleted file stop working." : ""} This cannot be undone.` });
+    if (!sure) return false;
+    if (chat.length) await ui.act("del-files", "chat-files-delete", { paths: chat.map(f => f.path) });
+    if (comfy.length) await ui.act("del-files", "comfy-model-delete", { paths: comfy.map(f => f.path) });
+    reload();
+  };
+  const busy = ui.busy.has("del-files");
+  return html`<${Panel} id="m-files" span=${12} title="Files on disk" icon="hard-drive" acts=${html`<span class="muted sm">${GB(inv.disk.free)} free of ${GB(inv.disk.total)}</span>`}>
+    <${DataList} id="files" label="Files on disk" items=${items} sort="-size" rowKey=${f => f.path} rowName=${f => f.rel} cols=${[
+        { id: "name", label: "File", main: true, get: f => f.name, text: f => f.rel, cell: f => html`<${Name} b=${f.name} mono data title=${f.path}>${f.link && html` <span class="tag" title="A link: the file itself is somewhere else">link</span>`}<//>` },
+        { id: "kind", label: "Kind", get: f => f.kind, cell: f => html`<span class="sm">${f.kind}</span>` },
+        { id: "size", label: "Size", num: true, get: f => f.size, cell: f => GB(f.size) },
+        { id: "used", label: "Used by", get: f => f.chat ? f.used_by.join(" ") || "unused" : null, cell: f => !f.chat ? html`<span class="faint" title="Hikma cannot tell which workflows use a file">–</span>` : html`<span class="tagrow">${f.used_by.length ? f.used_by.map(u => html`<span class="tag" key=${u} translate="no">${u}</span>`) : html`<span class="tag warn">unused</span>`}</span>` },
+        { id: "changed", label: "Changed", num: true, get: f => f.mtime, cell: f => html`<${When} t=${f.mtime} />` }]}
+      filters=${[{ id: "unused", label: "Use", get: f => f.chat && !f.used_by.length ? "yes" : "no", options: [["yes", "Unused"]] }, { id: "kind", label: "Kind", get: f => f.kind }]}
+      acts=${f => f.chat && f.used_by.length ? [] : [{ label: "Delete", icon: "trash-2", danger: true, title: can(f) ? "Delete" : "Needs the one-time setup", disabled: !can(f) || busy, run: () => del([f]) }]}
+      batch=${[{ label: "Delete", icon: "trash-2", danger: true, can, disabled: busy, run: del }]} /><//>`;
 }
 
+const FITS = { fits: "fits", tight: "tight fit", "too big": "too big" }, ROLE = { vision: "vision add-on (mmproj)", draft: "speed-up draft model" };
 export function GetModels({ S, inv, ui, want }) {
   const [q, setQ] = useState(""), [kind, setKind] = useState("gguf"), [res, setRes] = useState(null), [busy, setBusy] = useState(false);
   const [repo, setRepo] = useState(null), [pick, setPick] = useState(new Set()), [target, setTarget] = useState("chat");
@@ -259,10 +257,11 @@ export function GetModels({ S, inv, ui, want }) {
     ${repo ? html`<div class="repo">
         <div class="repo-h"><button class="btn sm ghost" onClick=${() => setRepo(null)}><${I} n="arrow-left" />Results</button>
           <b class="mono">${repo.repo}</b><a class="btn sm ghost" href=${"https://huggingface.co/" + repo.repo} target="_blank" rel="noopener noreferrer"><${I} n="external-link" />Model card</a></div>
-        ${repo.groups.length ? html`<div class="table pickt">${repo.groups.map(g => html`<label class="tr" key=${g.key}>
-            <span><input type="checkbox" checked=${pick.has(g.key)} onChange=${() => setPick(p => { const n = new Set(p); n.has(g.key) ? n.delete(g.key) : n.add(g.key); return n; })} /></span>
-            <span class="nm"><b class="mono">${g.key}</b><small>${g.fit && g.fit !== "unknown" && html`<span class=${"fit " + g.fit.replace(" ", "-")} title="Rough estimate: weights + context + buffers against this machine's GPU memory">${{ fits: "fits", tight: "tight fit", "too big": "too big" }[g.fit]}</span> `}${[g.parts > 1 ? `${g.parts} parts` : null, g.role !== "model" ? { vision: "vision add-on (mmproj)", draft: "speed-up draft model" }[g.role] : null].filter(Boolean).join(" · ")}</small></span>
-            <span class="num">${GB(g.size)}</span></label>`)}</div>` : html`<div class="quiet mx">No model files in this repository.</div>`}
+        ${repo.groups.length ? html`<${DataList} key=${repo.repo} id="repo" label="Files in this repository" items=${repo.groups} sort="name" rowKey=${g => g.key} rowName=${g => g.key} choice=${[pick, setPick]} cols=${[
+            { id: "name", label: "File", main: true, get: g => g.key, cell: g => html`<${Name} b=${g.key} mono data small=${[g.parts > 1 ? `${g.parts} parts` : null, ROLE[g.role]].filter(Boolean).join(" · ")} />` },
+            { id: "fit", label: "Memory", get: g => ["fits", "tight", "too big"].indexOf(g.fit) + 1 || null, text: g => FITS[g.fit], cell: g => FITS[g.fit] ? html`<span class=${"fit " + g.fit.replace(" ", "-")} title="Rough estimate: weights + context + buffers against this machine's GPU memory">${FITS[g.fit]}</span>` : "–" },
+            { id: "size", label: "Size", num: true, get: g => g.size, cell: g => GB(g.size) }]}
+          filters=${[{ id: "fit", label: "Memory", get: g => g.fit === "unknown" ? null : g.fit, options: [["fits", "fits"], ["tight", "tight fit"], ["too big", "too big"]] }]} />` : html`<div class="quiet mx">No model files in this repository.</div>`}
         ${chosen.length > 0 && html`<div class="dlbar">
           <label class="field"><span>Install for</span><select class="sel" value=${target} onChange=${e => setTarget(e.currentTarget.value)}>
             <option value="chat" disabled=${!chosen.every(g => g.gguf)}>Chat server${!inv.helper ? " (needs setup)" : ""}</option>
@@ -274,9 +273,12 @@ export function GetModels({ S, inv, ui, want }) {
           <button class="btn primary" disabled=${ui.busy.has("download") || (target === "chat" && !inv.helper) || total + 20e9 > inv.disk.free} onClick=${start}><${I} n="download" />Download</button>
         </div>`}
       </div>`
-    : res && (res.length ? html`<div class="table results">${res.map(m => html`<button class="tr" key=${m.id} onClick=${() => openRepo(m.id)}>
-          <span class="nm"><b class="mono">${m.id}</b><small>${[m.updated && "updated " + m.updated, ...m.tags].filter(Boolean).join(" · ")}</small></span>
-          <span class="num">${fmtN(m.downloads)}<small> dl</small></span><span>${m.gated && html`<span class="tag warn" title="Needs a Hugging Face login and accepted terms">gated</span>`}</span><${I} n="chevron-right" /></button>`)}</div>`
+    : res && (res.length ? html`<${DataList} id="found" label="Search results" items=${res} sort="-downloads" rowKey=${m => m.id} rowName=${m => m.id} cols=${[
+            { id: "name", label: "Model", main: true, get: m => m.id, text: m => `${m.id} ${m.tags.join(" ")}`, cell: m => html`<button type="button" class="rowlink" onClick=${() => openRepo(m.id)}><${Name} b=${m.id} mono data small=${html`<span translate="no">${m.tags.join(" · ")}</span>`}>${m.gated && html` <span class="tag warn" title="Needs a Hugging Face login and accepted terms">gated</span>`}<//></button>` },
+            { id: "downloads", label: "Downloads", num: true, get: m => m.downloads, cell: m => fmtN(m.downloads) },
+            { id: "updated", label: "Updated", num: true, get: m => m.updated, cell: m => m.updated || "–" }]}
+          filters=${[{ id: "gated", label: "Access", get: m => m.gated ? "gated" : "open", options: [["open", "Free to download"], ["gated", "Needs a login"]] }]}
+          acts=${m => [{ label: "Files", text: true, run: () => openRepo(m.id) }, { label: "Model card", icon: "external-link", href: "https://huggingface.co/" + m.id }]} />`
       : html`<div class="quiet mx">Nothing found.</div>`)}
     ${!res && !repo && html`<p class="pnote">Downloads run on the server, resume after a dropped connection, and are checked against Hugging Face's checksums before they are installed. Chat models can be added to the model list in the same step.</p>`}
   <//>`;
@@ -295,9 +297,9 @@ export function ModelsPage({ S, ui }) {
     <${NewerPanel} S=${S} ui=${ui} onFiles=${(repo) => setWant({ repo })} />
     <${BesidePanel} S=${S} ui=${ui} />
     <${GetModels} S=${S} inv=${inv} ui=${ui} want=${want} />
-    <${Panel} id="m-tasks" span=${12} title="Downloads" icon="hourglass" acts=${(S.tasks || []).some(t => t.status !== "running") && html`<button class="btn sm ghost" onClick=${() => ui.act("task-clear", "task-clear", {})}>Clear finished</button>`}>
-      <div class="padded"><${TaskList} tasks=${S.tasks} ui=${ui} kinds=${["download"]} /></div><//>
-    <${LibraryPanel} S=${S} ui=${ui} />
+    <${Panel} id="m-tasks" span=${12} title="Downloads" icon="hourglass">
+      <${TaskList} tasks=${S.tasks} ui=${ui} kinds=${["download"]} /><//>
+    <${TidyPanel} />
     <${PlannerPanel} S=${S} />
     <${Files} inv=${inv} ui=${ui} reload=${reload} />
   </div>`;
@@ -321,15 +323,18 @@ export function AccessPanel({ S, ui }) {
   return html`<${Panel} id="s-access" span=${6} title="Access" icon="shield">
     <p class="pnote">You (the machine owner) are always an admin. Other people use their own Tailscale account; scripts use tokens.</p>
     <div class="side-sub pad">People</div>
-    <div class="rows">
+    <${Rows}>
       <div><div class="nm"><b>This machine and your Tailscale account</b><small>admin · ${ROLE_TEXT.admin}</small></div></div>
       ${users.map(([login, r]) => html`<div key=${login}><div class="nm"><b class="mono">${login}</b><small>${r} · ${ROLE_TEXT[r] || "unknown role"}</small></div></div>`)}
       <div><small class="muted">To add a person, share this machine with them in Tailscale, then add <code>"their@login" = "viewer"</code> under <code>[access] users</code> in the config file and restart Hikma.</small></div>
-    </div>
+    <//>
     <div class="side-sub pad">API tokens</div>
-    <div class="rows">${A.tokens.map(t => html`<div key=${t.id}><span class="led ok"></span><div class="nm"><b>${t.name}</b><small>${t.role} · made ${ago(t.created)} · ${t.last_used ? "used " + ago(t.last_used) : "never used"}</small></div>
-        <button class="btn sm ghost danger" disabled=${ui.busy.has("tok:" + t.id)} onClick=${() => revoke(t)}>Revoke</button></div>`)}
-      ${!A.tokens.length && html`<div><small class="muted">No tokens yet. Make one for Home Assistant, Prometheus or a script.</small></div>`}</div>
+    <${DataList} id="tokens" label="API tokens" items=${A.tokens} sort="name" rowKey=${t => t.id} rowName=${t => t.name} empty="No tokens yet. Make one for Home Assistant, Prometheus or a script." cols=${[
+        { id: "name", label: "Name", main: true, get: t => t.name, cell: t => html`<${Name} b=${t.name} data />` },
+        { id: "role", label: "Role", get: t => t.role, cell: t => html`<span class="tag" title=${ROLE_TEXT[t.role]}>${t.role}</span>` },
+        { id: "made", label: "Made", num: true, hide: true, get: t => t.created, cell: t => html`<${When} t=${t.created} />` },
+        { id: "used", label: "Last used", num: true, get: t => t.last_used, cell: t => t.last_used ? html`<${When} t=${t.last_used} />` : html`<span class="muted">never</span>` }]}
+      acts=${t => [{ label: "Revoke", icon: "trash-2", danger: true, disabled: ui.busy.has("tok:" + t.id), run: () => revoke(t) }]} />
     ${made ? html`<div class="padded"><div class="tokenbox"><b>Copy the token for "${made.name}" now: it won't be shown again.</b>
         <div class="copyline"><code>${made.token}</code><button class="btn sm" onClick=${() => { navigator.clipboard?.writeText(made.token); ui.toast("Token copied"); }}><${I} n="copy" />Copy</button></div>
         <small class="muted">Use it as <code>Authorization: Bearer …</code></small>
@@ -365,7 +370,10 @@ export function SystemPage({ S, ui }) {
           ${sys.updates?.reboot && html`<div class="alert warn inl"><${I} n="triangle-alert" /><span>A restart is needed to finish earlier updates.</span></div>`}
           ${upd ? html`<div class="task"><div class="t1"><${I} n="loader-circle" /><b>${upd.title}</b></div><small class="mono muted">${upd.detail}</small></div>`
           : up.checked ? html`<p class="pnote nopad">${up.items.length ? `${up.items.length} update${up.items.length > 1 ? "s" : ""} available` : "Everything is up to date"} · checked ${ago(up.checked)}</p>
-            ${up.items.length > 0 && html`<div class="table upd">${up.items.slice(0, 60).map(x => html`<div class="tr" key=${x.name}><span class="mono">${x.name}</span><span class="mono muted">${x.old} → ${x.new}</span></div>`)}</div>
+            ${up.items.length > 0 && html`<${DataList} id="updates" label="System updates" items=${up.items} size=${25} sort="name" rowKey=${x => x.name} rowName=${x => x.name} cls="flush" cols=${[
+                { id: "name", label: "Package", main: true, get: x => x.name, cell: x => html`<${Name} b=${x.name} mono data />` },
+                { id: "old", label: "Now", get: x => x.old, cell: x => html`<span class="mono sm muted" translate="no">${x.old}</span>` },
+                { id: "new", label: "New", get: x => x.new, cell: x => html`<span class="mono sm" translate="no">${x.new}</span>` }]} />
               <div class="jc-acts"><button class="btn primary" disabled=${ui.busy.has("upd")} onClick=${() => ui.act("upd", "updates-install", {},
                 { title: `Install ${up.items.length} update${up.items.length > 1 ? "s" : ""}?`, text: "Packages are upgraded, never removed. Services keep running; some updates take effect after a restart.", yes: "Install" }).then(reload)}>Install updates</button></div>`}`
           : html`<p class="pnote nopad">${sys.helper ? "Not checked yet." : "Needs the one-time setup."}</p>`}
@@ -381,14 +389,14 @@ export function SystemPage({ S, ui }) {
         <${VersionRow} />${row("Operating system", sys.os)}${row("Kernel", sys.kernel)}${row("llama.cpp", sys.llama)}${row("ComfyUI", sys.comfyui)}${row("Open WebUI image", sys.openwebui)}${row("Docker", sys.docker)}
         ${row("Root helper", sys.helper ? "installed" : "not installed")}<//>
       <${Panel} id="s-clean" span=${6} title="Free up space" icon="eraser">
-        <div class="rows">
+        <${Rows}>
           ${[["docker", "Unused Docker images", "Old container images and build cache", "Removes images no container uses. Open WebUI and ntfy keep theirs."],
              ["journal", "System logs", sys.cleanup?.journal ? `${sys.cleanup.journal} now; trims to 1 GB` : "Trims to 1 GB", "Older log entries are deleted.", true],
              ["comfy-temp", "ComfyUI temp files", sys.cleanup?.["comfy-temp"] ? GB(sys.cleanup["comfy-temp"]) : "empty", "Preview images from past jobs are deleted. Saved outputs stay."],
              ["staging", "Partial downloads", sys.cleanup?.staging ? GB(sys.cleanup.staging) : "empty", "Unfinished downloads are deleted and would start from zero."]].map(([k, t, d, txt, root]) => html`<div key=${k}>
             <div class="nm"><b>${t}</b><small>${d}</small></div>
             <div class="end"><button class="btn sm" disabled=${ui.busy.has("clean:" + k) || (root && !sys.helper)} onClick=${() => clean(k, "Clean up " + t.toLowerCase(), txt)}>Clean</button></div></div>`)}
-        </div><//>
+        <//><//>
     </div></div>
     <div class="duo"><div class="col"><${SessionsPanel} /><${AccessPanel} S=${S} ui=${ui} /><${ChatKeysPanel} S=${S} ui=${ui} /></div><div class="col"><${AlertRulesPanel} ui=${ui} /><${SetupPanel} /></div></div>
     <${Services} S=${S} ui=${ui} span=${12} />

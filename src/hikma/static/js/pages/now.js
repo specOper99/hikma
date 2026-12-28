@@ -1,6 +1,7 @@
 /* Hikma dashboard · pages/now.js: everything that is running, in one place, with what it cost and when it should end */
 import { html, useState, useEffect } from "../preact.js";
 import { Panel, Seg, Toggle, chip, useJSON } from "../components.js";
+import { DataList, Name, Rows, When } from "../list.js";
 import { GiB, I, KIND_ICON, clock, dur, fmtN } from "../lib.js";
 
 const cost = (v, price) => v != null && price && v / 1000 * price >= 0.01 ? ` · ≈ ${(v / 1000 * price).toFixed(2)}` : "";
@@ -91,16 +92,22 @@ function ChatCard({ j }) {
     </div></div>`;
 }
 
-const DONE = { true: ["circle-check", "ok"], false: ["circle-x", "bad"] };
+const DONE = { done: ["circle-check", "ok", "finished"], failed: ["circle-x", "bad", "failed"], stopped: ["octagon-x", "warn", "stopped"] };
+const endOf = (r) => ["cancelled", "interrupted"].includes(r.status) ? "stopped" : r.ok ? "done" : "failed";
+const kindOf = (r) => r.kind === "tool" ? "tool" : r.what || "job";
 export function Ledger({ rows, price }) {
-  if (!rows?.length) return html`<div class="quiet mx">Nothing has finished yet. Each finished job and tool run is kept here with its time, memory and energy.</div>`;
-  return html`<div class="table ledger"><div class="tr th"><span>Finished</span><span>Took</span><span>Peak memory</span><span>Energy</span></div>
-    ${rows.map(r => { const [ic, cls] = r.status === "cancelled" || r.status === "interrupted" ? ["octagon-x", "warn"] : DONE[!!r.ok];
-      return html`<div class="tr" key=${r.t + r.name}><span class="nm"><b><svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=10#" + ic} /></svg> <span translate="no">${r.label || r.name}</span></b>
-        <small>${clock(r.t)} · ${r.kind === "tool" ? "tool" : r.what || "job"}${r.step_of ? " · step of a tool" : ""}</small></span>
-        <span class="num">${dur(r.took || 0)}</span><span class="num">${r.peak ? GiB(r.peak) + " GiB" : "–"}</span><span class="num">${energy(r.wh) || "–"}${cost(r.wh, price) && html`<small class="cost">${cost(r.wh, price)}</small>`}</span></div>`; })}</div>`;
+  return html`<${DataList} id="done" label="Finished lately" items=${rows} sort="-time" size=${25} rowKey=${r => r.t + r.name} rowName=${r => r.label || r.name}
+    empty="Nothing has finished yet. Each finished job and tool run is kept here with its time, memory and energy." cols=${[
+      { id: "name", label: "What", main: true, get: r => r.label || r.name, cell: r => { const [ic, cls, word] = DONE[endOf(r)]; return html`<${Name} pre=${html`<${I} n=${ic} c=${cls} label=${word} />`} b=${r.label || r.name} data small=${r.step_of ? "step of a tool" : null} />`; } },
+      { id: "kind", label: "Kind", get: kindOf, cell: r => html`<span class="sm">${kindOf(r)}</span>` },
+      { id: "time", label: "Finished", num: true, get: r => r.t, cell: r => html`<${When} t=${r.t} />` },
+      { id: "took", label: "Took", num: true, get: r => r.took || 0, cell: r => dur(r.took || 0) },
+      { id: "peak", label: "Peak memory", num: true, get: r => r.peak, cell: r => r.peak ? GiB(r.peak) + " GiB" : "–" },
+      { id: "energy", label: "Energy", num: true, get: r => r.wh, cell: r => html`${energy(r.wh) || "–"}${cost(r.wh, price) && html` <small class="cost muted">${cost(r.wh, price)}</small>`}` }]}
+    filters=${[{ id: "kind", label: "Kind", get: kindOf }, { id: "end", label: "How it ended", get: endOf, options: [["done", "finished"], ["failed", "failed"], ["stopped", "stopped"]] }]} />`;
 }
 
+const waitText = (w) => w.kind === "held" ? `held until ${clock(w.due)}` : w.kind === "tool" ? (w.at ? `not before ${clock(w.at)}` : w.after ? "after the step before it" : "in the queue") : "in the queue";
 export function NowPage({ S, ui }) {
   const [D, reload] = useJSON("now", [], 3000);
   if (!D) return html`<div class="pagemsg">Loading…</div>`;
@@ -109,7 +116,7 @@ export function NowPage({ S, ui }) {
     <div class="pagehead"><h1>Now</h1><p class="muted">Everything that is running, what it has used so far and when it should end. Looking here takes nothing from the work: every figure is one Hikma already keeps.</p></div>
     <${Booking} g=${D.gpu} ui=${ui} reload=${reload} />
     ${D.slow.length > 0 && html`<section class="panel" data-span="12"><div class="ph"><h2><${I} n="gauge" />Why it is slow</h2></div>
-      <div class="rows">${D.slow.map(r => html`<div key=${r.key}><${I} n="triangle-alert" /><div class="nm"><span>${r.text}</span></div></div>`)}</div></section>`}
+      <${Rows}>${D.slow.map(r => html`<div key=${r.key}><${I} n="triangle-alert" /><div class="nm"><span>${r.text}</span></div></div>`)}<//></section>`}
     <section class="panel" data-span="12"><div class="ph"><h2><${I} n="activity" />Running now</h2>
         <div class="acts"><label class="row sm" title="Shows the picture forming, for jobs queued from Create. Each step takes a little longer, so it is off unless you turn it on.">
             <${Toggle} checked=${D.preview?.on} disabled=${ui.busy.has("live-preview")} onChange=${v => ui.act("live-preview", "live-preview", { on: v }).then(reload)} label="Live preview" />Live preview</label>
@@ -126,8 +133,12 @@ export function NowPage({ S, ui }) {
           ${t.detail && html`<div class="steps-line"><span translate="no">${t.detail}</span></div>`}</div>`)}
       </div></section>
     ${D.waiting.length > 0 && html`<${Panel} id="now-wait" span=${12} title="Waiting" icon="hourglass">
-      <div class="rows">${D.waiting.map((w, i) => html`<div key=${w.kind + w.id}><span class="qn mono">${i + 1}</span><div class="nm"><b translate="no">${w.label}</b>
-        <small>${w.kind === "held" ? `held until ${clock(w.due)}` : w.kind === "tool" ? (w.at ? `tool, not before ${clock(w.at)}` : w.after ? "tool, after the step before it" : "tool, in the queue") : "ComfyUI job, in the queue"}</small></div></div>`)}</div><//>`}
+      <${DataList} id="waiting" label="Waiting" items=${D.waiting.map((w, i) => ({ ...w, n: i + 1 }))} sort="order" rowKey=${w => w.kind + w.id} rowName=${w => w.label} cols=${[
+        { id: "name", label: "What", main: true, get: w => w.label, cell: w => html`<${Name} b=${w.label} data />` },
+        { id: "order", label: "Order", num: true, get: w => w.n },
+        { id: "kind", label: "Kind", get: w => w.kind === "tool" ? "tool" : "ComfyUI job", cell: w => html`<span class="sm">${w.kind === "tool" ? "tool" : "ComfyUI job"}</span>` },
+        { id: "when", label: "When", get: w => w.due || w.at, text: waitText, cell: w => html`<span class="sm">${waitText(w)}</span>` }]}
+      filters=${[{ id: "kind", label: "Kind", get: w => w.kind === "tool" ? "tool" : "ComfyUI job" }]} /><//>`}
     <${Panel} id="now-done" span=${12} title="Finished lately" icon="history"><${Ledger} rows=${D.recent} price=${D.price} /><//>
   </div>`;
 }

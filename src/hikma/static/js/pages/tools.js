@@ -1,6 +1,7 @@
 /* Hikma dashboard · pages/tools.js: the owner's own programs, with a form, progress and results */
 import { html, useState, useEffect } from "../preact.js";
 import { Modal, NumberInput, Seg, TextModal, Toggle, useJSON } from "../components.js";
+import { DataList, Name, When } from "../list.js";
 import { GB, I, KINDS, KIND_ICON, Kind, ago, api, clock, dur, kindOf, lsGet, lsSet, now, riskText } from "../lib.js";
 import { usualText } from "./now.js";
 
@@ -188,34 +189,46 @@ function Ask({ r, ui, reload, open }) {
   </div>`;
 }
 
-function Run({ r, ui, reload, onLog }) {
-  const [icon, tone] = STATE[r.status] || STATE.running, live = r.status === "running", waits = r.status === "queued";
-  const said = Object.entries(r.shown || {}).map(([k, v]) => v === true ? k : String(v)).join(" · ");
-  const act = (name, confirm) => ui.act("tool:" + r.id, name, { id: r.id }, confirm).then(reload);
-  const open = (x) => ["image", "video", "3d", "audio"].includes(x.type) ? ui.setMedia({ path: x.rel, name: x.name, size: x.size || 0, mtime: x.mtime || now(), type: x.type }) : window.open("/api/output?f=" + encodeURIComponent(x.rel), "_blank", "noopener");
-  return html`<div class=${"task " + r.status}>
-    <div class="t1 wraps"><svg class=${"i " + tone} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=10#" + icon} /></svg>
-      <b translate="no">${r.label}</b><span class="grow"></span>
-      ${live && r.progress != null && html`<span class="num">${r.progress}%</span>`}
-      ${!live && !waits && r.ended && html`<span class="muted sm">${ago(r.ended)}</span>`}
-      ${live && html`<button class="btn sm ghost" disabled=${ui.busy.has("tool:" + r.id)} onClick=${() => act("tool-cancel", { title: "Stop this tool?", text: r.label + ". What it has made so far is kept.", yes: "Stop", danger: true })}>Stop</button>`}
-      ${r.can_resume && html`<button class="btn sm" disabled=${ui.busy.has("tool:" + r.id)} title="Start again from the work it kept" onClick=${() => act("tool-resume")}><${I} n="play" />Carry on</button>`}
-      ${waits && html`<button class="btn sm ghost" disabled=${ui.busy.has("tool:" + r.id)} onClick=${() => act("tool-cancel")}>Take off the queue</button>`}
-      ${!waits && html`<button class="btn sm icon ghost" title="What it printed" aria-label="Log" onClick=${() => onLog(r)}><${I} n="file-text" /></button>`}
-      ${!live && !waits && r.status !== "cancelling" && html`<button class="btn sm icon ghost" title="Remove from this list (its files stay)" aria-label="Remove from this list" onClick=${() => act("tool-forget")}><${I} n="x" /></button>`}</div>
+/* what a run was asked to do, in the person's own words */
+const saidOf = (r) => Object.entries(r.shown || {}).map(([k, v]) => v === true ? k : String(v)).join(" · ");
+const RUN_WORD = { running: "running", queued: "waiting", cancelling: "stopping", done: "finished", failed: "failed", interrupted: "cut off", cancelled: "stopped" };
+const over = (r) => !["running", "cancelling", "queued"].includes(r.status);
+/* one line on how it goes, or on why it did not */
+const statusText = (r) => r.status === "running" ? html`<span translate="no">${r.text || ""}</span>${r.text && r.ask ? " · " : ""}${r.ask ? "Waits for your answer" : null}`
+  : r.status === "failed" ? html`<span class="bad-t">Failed: <span translate="no">${r.detail}</span></span>`
+  : r.status === "interrupted" ? (r.can_resume ? "It was cut off. It can carry on from the work it kept." : "It was cut off.")
+  : r.status === "queued" ? (r.after ? "Waits for the step before it." : r.at ? `Waits until ${clock(r.at)}.` : "Waits in the queue.")
+  : r.status === "cancelled" ? (!r.detail || r.detail === "you stopped it" ? "You stopped it." : `Not started: ${r.detail}`) : null;
+
+function RunMore({ r, ui, reload, open }) {
+  const said = statusText(r), live = r.status === "running";
+  return html`<div class="runmore">
     ${live && r.progress != null && html`<div class="track"><i style=${{ width: r.progress + "%" }}></i></div>`}
-    ${said && html`<small class="muted runsaid" translate="no" dir="auto">${said}</small>`}
+    ${said && html`<small class="muted">${said}</small>`}
     ${live && r.ask && html`<${Ask} key=${r.ask.id} r=${r} ui=${ui} reload=${reload} open=${open} />`}
-    <small class=${r.status === "failed" ? "bad-t" : "muted"}>${live ? html`<span translate="no">${r.text || ""}</span>${r.text ? " · " : ""}${r.ask ? "Waits for your answer" : `Running for ${dur(now() - r.started)}`}`
-      : r.status === "done" ? `Finished in ${dur(r.ended - r.started)}`
-      : r.status === "failed" ? html`Failed: <span translate="no">${r.detail}</span>`
-      : r.status === "interrupted" ? (r.can_resume ? "It was cut off. It can carry on from the work it kept." : "It was cut off.")
-      : waits ? (r.after ? "Waits for the step before it." : r.at ? `Waits until ${clock(r.at)}.` : "Waits in the queue.")
-      : r.status === "cancelling" ? "Stopping…" : !r.detail || r.detail === "you stopped it" ? "You stopped it." : `Not started: ${r.detail}`}${r.resumes > 0 ? ` · carried on ${r.resumes}×` : ""}</small>
     ${r.results.length > 0 && html`<div class="chips">${r.results.map(x => x.rel && !x.missing
       ? html`<button class="chip link" key=${x.path} translate="no" title=${x.rel} onClick=${() => open(x)}><${I} n=${KIND_ICON[x.type] || "file-text"} />${x.name}</button>`
-      : html`<span class="chip" key=${x.path} translate="no" title=${x.path}><${I} n="file-text" />${x.name}</span>`)}</div>`}
-  </div>`;
+      : html`<span class="chip" key=${x.path} translate="no" title=${x.path}><${I} n="file-text" />${x.name}</span>`)}</div>`}</div>`;
+}
+function Runs({ T, ui, reload, onLog }) {
+  const open = (x) => ["image", "video", "3d", "audio"].includes(x.type) ? ui.setMedia({ path: x.rel, name: x.name, size: x.size || 0, mtime: x.mtime || now(), type: x.type }) : window.open("/api/output?f=" + encodeURIComponent(x.rel), "_blank", "noopener");
+  const act = (r, name, confirm) => ui.act("tool:" + r.id, name, { id: r.id }, confirm).then(reload), busy = (r) => ui.busy.has("tool:" + r.id);
+  const took = (r) => r.started && !["queued"].includes(r.status) ? (r.ended || now()) - r.started : null;
+  return html`<${DataList} id="runs" label="Runs" cls="runs" items=${T.runs} sort="-when" size=${25} rowKey=${r => r.id} rowName=${r => r.label} rowCls=${r => "run " + r.status} empty="Nothing has run yet." cols=${[
+      { id: "name", label: "Tool", main: true, get: r => r.label, text: r => `${r.label} ${saidOf(r)}`, cell: r => { const [icon, tone] = STATE[r.status] || STATE.running, said = saidOf(r);
+        return html`<${Name} pre=${html`<${I} n=${icon} c=${tone} />`} b=${r.label} data small=${said && html`<span class="runsaid" translate="no" dir="auto">${said}</span>`} title=${said} />`; } },
+      { id: "status", label: "Status", get: r => RUN_WORD[r.status], cell: r => html`<span class="tag ${(STATE[r.status] || STATE.running)[1]}">${RUN_WORD[r.status] || r.status}</span>${r.status === "running" && r.progress != null && html` <span class="num">${r.progress}%</span>`}` },
+      { id: "when", label: "Started", num: true, get: r => r.status === "queued" ? 9e12 : r.started, text: () => "", cell: r => r.status === "queued" ? "–" : html`<${When} t=${r.started} />` },
+      { id: "took", label: "Took", num: true, get: took, cell: r => took(r) == null ? "–" : html`<span title=${r.resumes > 0 ? `carried on ${r.resumes}×` : null}>${dur(took(r))}</span>` }]}
+    filters=${[{ id: "status", label: "Status", get: r => r.status, name: x => RUN_WORD[x] || x }, { id: "tool", label: "Tool", get: r => r.label }]}
+    under=${r => (statusText(r) || r.results.length > 0 || r.status === "running") && html`<${RunMore} r=${r} ui=${ui} reload=${reload} open=${open} />`}
+    acts=${r => [
+      r.status === "running" && { label: "Stop", text: true, disabled: busy(r), run: () => act(r, "tool-cancel", { title: "Stop this tool?", text: r.label + ". What it has made so far is kept.", yes: "Stop", danger: true }) },
+      r.can_resume && { label: "Carry on", text: true, title: "Start again from the work it kept", disabled: busy(r), run: () => act(r, "tool-resume") },
+      r.status === "queued" && { label: "Take off the queue", text: true, disabled: busy(r), run: () => act(r, "tool-cancel") },
+      r.status !== "queued" && { label: "Log", icon: "file-text", title: "What it printed", run: () => onLog(r) },
+      over(r) && { label: "Remove", icon: "x", title: "Remove from this list (its files stay)", run: () => act(r, "tool-forget") }]}
+    batch=${[{ label: "Take off the list", icon: "eraser", can: over, run: async (rs) => { await ui.act("tool-forget", "tool-forget", { ids: rs.map(r => r.id) }); reload(); } }]} />`;
 }
 
 /* a field of a tool, in the form that adds or changes one */
@@ -354,7 +367,6 @@ export function ToolsPage({ S, ui }) {
     setChain([]); setAt("");
     reload();
   };
-  const finished = T.runs.filter(r => !["running", "cancelling", "queued"].includes(r.status)).length;
   /* where the list of tools fills the screen (a phone), choosing one brings its form into view */
   const pick = (name) => { setSel(name); requestAnimationFrame(() => { const f = document.getElementById("tool-form"); if (f && f.getBoundingClientRect().top > innerHeight * 0.6) f.scrollIntoView({ behavior: "smooth", block: "start" }); }); };
   return html`<div class="grid page">
@@ -390,9 +402,8 @@ export function ToolsPage({ S, ui }) {
       </div>
     </section>`}
     ${(T.runs.length > 0 || T.tools.length > 0) && html`<section class="panel" data-span="12">
-      <div class="ph"><h2><${I} n="history" />Runs</h2>${finished > 0 && html`<div class="acts"><button class="btn sm ghost" onClick=${() => ui.act("tool-forget", "tool-forget", {}, { title: "Clear the finished runs?", text: "They leave this list. The files they made stay where they are.", yes: "Clear" }).then(reload)}><${I} n="eraser" />Clear finished</button></div>`}</div>
-      ${!T.runs.length ? html`<div class="empty"><${I} n="info" /><span>Nothing has run yet.</span></div>`
-        : html`<div class="hist runs">${T.runs.map(r => html`<${Run} key=${r.id} r=${r} ui=${ui} reload=${reload} onLog=${setLog} />`)}</div>`}
+      <div class="ph"><h2><${I} n="history" />Runs</h2></div>
+      <${Runs} T=${T} ui=${ui} reload=${reload} onLog=${setLog} />
       ${!T.survives_restart && T.tools.length > 0 && html`<p class="pnote">${T.tools.some(x => x.resume) ? "On this machine a running tool stops when the dashboard restarts. Those that can carry on do so afterwards."
         : "On this machine a running tool stops when the dashboard restarts."}</p>`}
     </section>`}

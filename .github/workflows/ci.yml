@@ -53,7 +53,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Open every page in a real browser, against the demo
-        run: node scripts/browser-test.mjs
+        run: scripts/browser-test.sh
 
   package:
     runs-on: ubuntu-latest

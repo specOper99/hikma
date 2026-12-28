@@ -45,6 +45,7 @@ export function filterRows(rows, cols, filters, view) {
 }
 /* The choices of a filter with how many rows each has: the ones it names, or whatever the rows hold */
 export function choices(f, rows) {
+  if (f.choices) return f.choices;  // counted by the server
   const n = new Map();
   for (const r of rows) for (const v of list(f.get(r))) if (!none(v)) n.set(String(v), (n.get(String(v)) || 0) + 1);
   if (f.options) return f.options.map(([v, t]) => [String(v), t, n.get(String(v)) || 0]);

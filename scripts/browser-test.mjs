@@ -4,6 +4,7 @@
    It also presses the main buttons: chat, model settings, Create, and a mode switch.
 
      node scripts/browser-test.mjs                 run the checks
+     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools or lists (each on ports of its own, so they can run together)
      node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
      node scripts/browser-test.mjs --site <url>    check a built browser demo (scripts/build-demo-site.py) at that address
 
@@ -19,7 +20,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
-const PORT = +(process.env.HIKMA_DEMO_PORT || 8097), CDP = +(process.env.HIKMA_CDP_PORT || 9334);
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists"], part = (p) => !only || only === p;
+if (only && !PARTS.includes(only)) { console.error(`--only takes one of: ${PARTS.join(", ")}`); process.exit(2); }
+const step = only ? PARTS.indexOf(only) * 100 + 100 : 0;
+const PORT = +(process.env.HIKMA_DEMO_PORT || 8097 + step), CDP = +(process.env.HIKMA_CDP_PORT || 9334 + step);
 const base = site || `http://127.0.0.1:${PORT}`;
 const PAGES = ["overview", "chat", "create", "gallery", "tools", "now", "models", "schedule", "system", "health", "stats", "processes", "hardware", "logs", "activity", "setup", "access"];
 const SIZES = [{ name: "desktop", w: 1280, h: 800, mobile: false }, { name: "phone", w: 390, h: 800, mobile: true }];
@@ -116,7 +120,7 @@ async function pressTheButtons() {
   await until(`document.querySelectorAll("main .alts .ans").length === 2`, "the saved chat opened again");
 
   await evaluate(`location.hash = "#models"`);
-  await until(`!!document.querySelector("#p-m-chat .tr:not(.th)")`, "the model list");
+  await until(`!!document.querySelector("#p-m-chat [data-list=models] tbody tr")`, "the model list");
   if (!await click("Settings: Cedar")) fail(where, "no Settings button on a model");
   await until(`!!document.querySelector("dialog[open] textarea, dialog[open] select")`, "the model settings dialog");
   const dialog = await evaluate(`document.querySelector("dialog[open]").innerText`);
@@ -134,28 +138,36 @@ async function pressTheButtons() {
   await until(`!!document.querySelector("main .laterbar input[type=time]")`, "the time to start at");
   await type("main .laterbar input[type=time]", "07:30");
   await click("Hold until then");
-  await until(`!!document.querySelector("#p-cr-held .rows > div")`, "the held job in the waiting list");
+  await until(`!!document.querySelector("#p-cr-held [data-list=held] tbody tr")`, "the held job in the waiting list");
   await click("Cancel", `document.querySelector("#p-cr-held")`);
   await until(`!document.querySelector("#p-cr-held")`, "the waiting list empty again after Cancel");
 
   await click("Upscale video");  /* a template that needs more memory than is free next to the chat model */
   await until(`!!document.querySelector("main .memwarn")`, "the memory warning on Create");
 
+  for (const e of errors) fail(where, e);
+}
+
+async function useTheTools() {
+  const where = "tools";
+  await open({ lang: "en", scheme: "dark" }, SIZES[0]);
+  errors.length = 0;
+
   /* a tool of the owner's: fill in its form, start it, stop it, carry on, and see what it made */
-  const film = (state) => `[...document.querySelectorAll("main .runs .task.${state}")].find(t => t.querySelector("b").innerText === "Idea to film")`;
+  const film = (state) => `[...document.querySelectorAll("main [data-list=runs] tr.run.${state}:not(.under)")].find(t => t.querySelector("b").innerText === "Idea to film")`;
   await evaluate(`location.hash = "#tools"`);
   await until(`!!document.querySelector("main .createform textarea")`, "the form of a tool");
   if (await evaluate(`!document.querySelector("main .gobar .btn.primary").disabled`)) fail(where, "a tool can be started with a needed field empty");
   await type("main .createform textarea", "A fox crosses a frozen lake");
   if (!await click("Start")) fail(where, "no Start button on Tools");
   await until(`!!${film("running")}`, "the started tool among the runs");
-  if (await evaluate(`${film("running")}.querySelector("small.runsaid").getAttribute("translate")`) !== "no") fail(where, "what a person typed into a tool is not marked as text to leave untranslated");
+  if (await evaluate(`${film("running")}.querySelector(".runsaid").getAttribute("translate")`) !== "no") fail(where, "what a person typed into a tool is not marked as text to leave untranslated");
   await click("Stop", film("running"));
   await click("Stop", `document.querySelector("dialog[open]")`);
   await until(`!!${film("cancelled")}`, "the stopped run");
   if (!await click("Carry on", film("cancelled"))) fail(where, "no Carry on button on a stopped run");
-  await until(`[...document.querySelectorAll("main .runs .task.done")].filter(t => t.querySelector("b").innerText === "Idea to film").length === 2`, "the tool finished after carrying on", 40000);
-  if (!await evaluate(`!!${film("done")}.querySelector(".chip.link")`)) fail(where, "a finished run shows no result");
+  await until(`[...document.querySelectorAll("main [data-list=runs] tr.run.done:not(.under)")].filter(t => t.querySelector("b").innerText === "Idea to film").length === 2`, "the tool finished after carrying on", 40000);
+  if (!await evaluate(`!!${film("done")}.nextElementSibling?.querySelector(".chip.link")`)) fail(where, "a finished run shows no result");
   await click("Log", film("done"));
   await until(`(document.querySelector("dialog[open] pre") || {}).innerText?.includes("Job folder")`, "the log of a run");
   await click("Close", `document.querySelector("dialog[open]")`);
@@ -178,13 +190,13 @@ async function pressTheButtons() {
   await until(`!!document.querySelector("main .altf .opt[aria-checked=true]") && document.querySelectorAll("main .pks .pk[aria-pressed=true]").length === 1`, "a voice and a tone chosen without typing");
   await type("main .createform textarea", "Good morning");
   await click("Start");
-  await until(`[...document.querySelectorAll("main .runs .task")].some(t => t.querySelector("b").innerText === "Text to voice" && t.innerText.includes("Idris") && t.innerText.includes("calm"))`, "the run with the chosen voice and tone");
-  await until(`[...document.querySelectorAll("main .runs .task.done")].some(t => t.querySelector("b").innerText === "Text to voice")`, "the voice tool finished", 40000);  /* one GPU tool at a time */
+  await until(`[...document.querySelectorAll("main [data-list=runs] tr.run:not(.under)")].some(t => t.querySelector("b").innerText === "Text to voice" && t.innerText.includes("Idris") && t.innerText.includes("calm"))`, "the run with the chosen voice and tone");
+  await until(`[...document.querySelectorAll("main [data-list=runs] tr.run.done:not(.under)")].some(t => t.querySelector("b").innerText === "Text to voice")`, "the voice tool finished", 40000);  /* one GPU tool at a time */
   await click("Idea to film");
   await until(`!document.querySelector("main .createform .altf")`, "the first tool's form again");
 
   /* a tool that asks before it goes on: mark a picture, change its words, have it made again, then approve */
-  const ask = `document.querySelector("main .runs .ask")`;
+  const ask = `document.querySelector("main [data-list=runs] .ask")`;
   await type("main .createform textarea", "A keeper finds a letter in a bottle");
   await evaluate(`document.querySelector('main .createform input[aria-label="Let me approve the pictures first"]').click()`);
   await click("Start");
@@ -195,13 +207,13 @@ async function pressTheButtons() {
   await evaluate(`(() => { const el = ${ask}.querySelector(".ask-it.on textarea");
     Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, "The keeper reads the letter by lamplight"); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await click("Make the marked pictures again", ask);
-  await until(`!${ask} && document.querySelector("main .runs").innerText.includes("Making the marked pictures again")`, "the tool working on the answer");
+  await until(`!${ask} && document.querySelector("main [data-list=runs]").innerText.includes("Making the marked pictures again")`, "the tool working on the answer");
   await until(`(${ask}?.innerText || "").includes("The keeper reads the letter by lamplight")`, "the question asked again with the changed words", 15000);
   await evaluate(`location.hash = "#now"`);
   await until(`!!document.querySelector("main .nowlist .asknote")`, "the waiting tool on the Now page");
   await evaluate(`location.hash = "#tools"`);
   await click("Make the clips", ask);
-  await until(`[...document.querySelectorAll("main .runs .task.done")].filter(t => t.querySelector("b").innerText === "Idea to film").length === 3`, "the tool finished after its question was answered", 40000);
+  await until(`[...document.querySelectorAll("main [data-list=runs] tr.run.done:not(.under)")].filter(t => t.querySelector("b").innerText === "Idea to film").length === 3`, "the tool finished after its question was answered", 40000);
   await evaluate(`document.querySelector('main .createform input[aria-label="Let me approve the pictures first"]')?.click()`);
   await click("Recording to minutes");
   await until(`!!document.querySelector("main .createform .drop")`, "the file field of a tool");
@@ -217,9 +229,9 @@ async function pressTheButtons() {
   await click("The result of the step before");
   await until(`document.querySelector("main .drop").innerText.includes("The result of the step before")`, "a file field that takes the step before");
   if (!await click("Add to queue")) fail(where, "a chain cannot be added to the queue");
-  await until(`!!document.querySelector("main .runs .task.queued")`, "a waiting run among the runs");
-  await click("Take off the queue", `document.querySelector("main .runs .task.queued")`);
-  await until(`!document.querySelector("main .runs .task.queued")`, "the waiting run taken off the queue");
+  await until(`!!document.querySelector("main [data-list=runs] tr.run.queued:not(.under)")`, "a waiting run among the runs");
+  await click("Take off the queue", `document.querySelector("main [data-list=runs] tr.run.queued:not(.under)")`);
+  await until(`!document.querySelector("main [data-list=runs] tr.run.queued:not(.under)")`, "the waiting run taken off the queue");
   await click("Add a tool");
   await until(`!!document.querySelector("dialog.tooled .createform")`, "the form that adds a tool");
   await click("Add a field", `document.querySelector("dialog[open]")`);
@@ -228,7 +240,7 @@ async function pressTheButtons() {
 
   /* the Now page: what runs and what it cost; booking the GPU and what a booking does to a button elsewhere */
   await evaluate(`location.hash = "#now"`);
-  await until(`!!document.querySelector("main .booking") && !!document.querySelector("main .table.ledger .tr:not(.th)")`, "the Now page");
+  await until(`!!document.querySelector("main .booking") && !!document.querySelector("main [data-list=done] tbody tr")`, "the Now page");
   if (!await evaluate(`!!document.querySelector("main .nowlist .jobcard")`)) fail(where, "the Now page shows nothing running while a tool runs");
   await click("Book the GPU");
   await type("main .bk-form input.inp", "speed tests");
@@ -240,6 +252,14 @@ async function pressTheButtons() {
   await evaluate(`document.querySelector("main .ph .tog input").click()`);
   await until(`document.querySelector("main .ph .tog input").checked`, "live preview turned on");
   await evaluate(`document.querySelector("main .ph .tog input").click()`);
+
+  for (const e of errors) fail(where, e);
+}
+
+async function pressMoreButtons() {
+  const where = "more buttons";
+  await open({ lang: "en", scheme: "dark" }, SIZES[0]);
+  errors.length = 0;
 
   /* Video mode says what it will do with the chat model before it does it */
   await evaluate(`location.hash = "#overview"`);
@@ -325,7 +345,7 @@ async function pressTheButtons() {
   await until(`document.querySelectorAll("#p-m-newer .chip.link").length > 2`, "the Newer models panel");
   await evaluate(`[...document.querySelectorAll("#p-m-newer .chip.link")].find(b => b.innerText.includes("Cedar-2")).click()`);
   await until(`(document.querySelector("#p-m-get .repo-h")?.innerText || "").includes("Cedar-2-27B-Instruct-GGUF")`, "a newer model's files under Get models");
-  await evaluate(`document.querySelector('#p-m-newer [aria-label^="Hide inkwell"]').click()`);
+  await evaluate(`document.querySelector('#p-m-newer [aria-label^="Hide: inkwell"]').click()`);
   await until(`(document.querySelector("#p-m-newer .newer-foot")?.innerText || "").includes("1 hidden by you")`, "a hidden finding counted in the panel's last lines");
   await fetch(base + "/api/model-updates-hide", { method: "POST", headers: { "X-Hikma": "1" }, body: JSON.stringify({ key: "look:inkwell/Inkwell-2", on: false }) });
 
@@ -345,7 +365,7 @@ async function pressTheButtons() {
   await evaluate(`${panel}.querySelector(".sbs-form .chk input").click()`);
   await click("Run", `${panel}.querySelector(".sbs-form")`);
   await click("Run", `document.querySelector("dialog[open]")`);
-  await until(`${panel}.querySelectorAll(".sbs-run").length === 2`, "the new run");
+  await until(`${panel}.querySelectorAll("[data-list=beside] tbody tr:not(.under)").length === 2 && ${panel}.querySelectorAll(".sbs-run").length === 1`, "the new run, open, above the older one");
   const blind = await evaluate(`[...${panel}.querySelector(".sbs-run").querySelectorAll(".sbs-facts, .sbs-row")].map(e => e.innerText).join(" ")`);  // the heading names both models; nothing under it may
   if (!blind.includes("First answer") || !blind.includes("Second answer") || /tokens\/s|Atlas|Cedar/.test(blind)) fail(where, "a blind run shows which model wrote an answer before a pick");
   await evaluate(`${panel}.querySelector(".sbs-run .sbs-row .sbs-a .btn").click()`);
@@ -359,7 +379,7 @@ async function pressTheButtons() {
   const keys = `document.querySelector("#p-s-chatkeys")`, typeIn = (el, text) => evaluate(`(() => { const el = ${el};
     Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await evaluate(`location.hash = "#system"`);
-  await until(`${keys}?.querySelectorAll(".keyrow").length === 3 && ${keys}.innerText.includes("/v1")`, "the chat API keys with the address they open");
+  await until(`${keys}?.querySelectorAll("[data-list=keys] tbody tr:not(.under)").length === 3 && ${keys}.innerText.includes("/v1")`, "the chat API keys with the address they open");
   await typeIn(`${keys}.querySelector(".tokenform input")`, "kitchen tablet");
   const pick = (el, value) => evaluate(`(() => { const el = ${el}; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   if (await evaluate(`!!${keys}.querySelector(".tokenform input[type=number]")`)) fail(where, "the daily limit of a new key is a box to type in before Other is chosen");
@@ -367,25 +387,25 @@ async function pressTheButtons() {
   await until(`!!${keys}.querySelector(".tokenform input[type=number]")`, "the box for a limit of one's own");
   await typeIn(`${keys}.querySelector(".tokenform input[type=number]")`, "30000");
   await click("Make key", keys);
-  await until(`${keys}.querySelector(".tokenbox code")?.innerText.startsWith("hkc_") && ${keys}.querySelectorAll(".keyrow").length === 4`, "the new key, shown once");
+  await until(`${keys}.querySelector(".tokenbox code")?.innerText.startsWith("hkc_") && ${keys}.querySelectorAll("[data-list=keys] tbody tr:not(.under)").length === 4`, "the new key, shown once");
   await click("Done", keys);
-  const row = `[...${keys}.querySelectorAll(".keyrow")].pop()`;
-  await until(`!${keys}.querySelector(".tokenbox") && ${row}.innerText.includes("0 of 30k tokens today")`, "the new key's row with its limit");
+  const row = `[...${keys}.querySelectorAll("[data-list=keys] tbody tr:not(.under)")].find(r => r.innerText.includes("kitchen tablet"))`;
+  await until(`!${keys}.querySelector(".tokenbox") && ${row}.innerText.includes("30k")`, "the new key's row with its limit");
   if ((await evaluate(`${keys}.innerText`)).includes("hkc_")) fail(where, "a chat key is still on the page after Done");
   await click("Limit", row);
-  await until(`${row}.querySelector(".keylimit select")?.value === "own" && ${row}.querySelector(".keylimit input").value === "30000"`, "the limit of a key as it is, ready to change");
-  await pick(`${row}.querySelector(".keylimit select")`, "0");
-  await click("Save", row);
-  await until(`${row}.innerText.includes("no limit") && !${row}.querySelector(".keylimit")`, "a key with its limit taken off");
+  await until(`${keys}.querySelector(".keylimit select")?.value === "own" && ${keys}.querySelector(".keylimit input").value === "30000"`, "the limit of a key as it is, ready to change");
+  await pick(`${keys}.querySelector(".keylimit select")`, "0");
+  await click("Save", `${keys}.querySelector(".keylimit")`);
+  await until(`${row}.innerText.includes("no limit") && !${keys}.querySelector(".keylimit")`, "a key with its limit taken off");
   await evaluate(`${row}.querySelector(".switch, [role=switch], input[type=checkbox]").click()`);
-  await until(`${row}.innerText.includes("switched off")`, "a key switched off");
+  await until(`${row}.classList.contains("off")`, "a key switched off");
   await evaluate(`location.hash = "#stats"`);
-  await until(`document.querySelector("#p-st-keys")?.querySelectorAll(".tr").length === 5 && document.querySelector("#p-st-keys").innerText.includes("kitchen tablet")`, "each key's use on the Stats page");
+  await until(`document.querySelector("#p-st-keys")?.querySelectorAll("tbody tr").length === 4 && document.querySelector("#p-st-keys").innerText.includes("kitchen tablet")`, "each key's use on the Stats page");
   await evaluate(`location.hash = "#system"`);
-  await until(`${keys}?.querySelectorAll(".keyrow").length === 4`, "the keys again");
+  await until(`${keys}?.querySelectorAll("[data-list=keys] tbody tr:not(.under)").length === 4`, "the keys again");
   await click("Remove", row);
   await click("Remove", `document.querySelector("dialog[open]")`);
-  await until(`${keys}.querySelectorAll(".keyrow").length === 3`, "the key removed");
+  await until(`${keys}.querySelectorAll("[data-list=keys] tbody tr:not(.under)").length === 3`, "the key removed");
 
   await evaluate(`location.hash = "#overview"`);
   await until(`!!document.querySelector("main .panel")`, "the Overview page");
@@ -421,6 +441,101 @@ async function reviewATranslation() {
   await until(`document.querySelector("nav.sidenav").innerText.includes("صفحة البداية")`, "the corrected word in the menu");
   await evaluate(`localStorage.removeItem("hikma.tr.ar")`);
   for (const e of errors) fail(where, e);
+}
+
+/* Every list of the dashboard, by page. Each one must sort by every header, filter, and come back the same after a reload. */
+const LISTS = { overview: ["tailnet"], models: ["models", "newer", "beside", "downloads", "files"], system: ["logins", "devices", "keys", "setup"], now: ["done"], health: ["checks", "outages"],
+  stats: ["usage", "keyuse", "made"], processes: ["proc"], hardware: ["stops", "temps", "parts", "net", "boots"], logs: ["lines"], activity: ["events"], tools: ["runs"] };
+async function sortEveryList() {
+  await open({ lang: "en", scheme: "dark" }, { w: 1440, h: 900, mobile: false });
+  const of = (id) => `document.querySelector('[data-list="${id}"]')`;
+  const state = (id) => evaluate(`(() => { const d = ${of(id)}; if (!d) return null; const th = [...d.querySelectorAll("thead th")];
+    return { sorted: th.filter(t => t.hasAttribute("aria-sort")).map(t => t.innerText.trim() + " " + t.getAttribute("aria-sort")), count: d.querySelectorAll("tbody tr:not(.under)").length,
+      on: [...d.querySelectorAll(".fchip[aria-pressed=true] span")].map(x => x.innerText) }; })()`);
+  for (const [page, ids] of Object.entries(LISTS)) {
+    errors.length = 0;
+    await evaluate(`location.hash = "#${page}"`);
+    const before = {};
+    for (const id of ids) {
+      const where = `list ${page}/${id}`;
+      if (!await until(`!!${of(id)}?.querySelector("tbody tr")`, `${where}: rows`)) continue;
+      const first = await state(id);
+      if (first.sorted.length !== 1) fail(where, `${first.sorted.length} headers say how the list is sorted, not one`);
+      /* press each header twice: ascending, then descending, with the rows really in that order (read from the first and last cell) */
+      const wrong = await evaluate(`(async () => { const bad = [], d = ${of(id)}, wait = () => new Promise(r => setTimeout(r, 30));
+        const heads = () => [...d.querySelectorAll("thead th")], cells = (i) => [...d.querySelectorAll("tbody tr:not(.under)")].map(r => r.children[i].innerText.trim());
+        for (let i = 0; i < heads().length; i++) { const b = heads()[i].querySelector("button"); if (!b) continue; const name = b.innerText.trim();
+          const seen = [];
+          for (const want of ["ascending", "descending"]) { if (want === "ascending" && heads()[i].getAttribute("aria-sort") === want) { seen.push(cells(i)); continue; }
+            heads()[i].querySelector("button").click(); await wait();
+            if (heads()[i].getAttribute("aria-sort") !== want) bad.push(name + ": not " + want + " after a click");
+            if (heads().filter(t => t.hasAttribute("aria-sort")).length !== 1) bad.push(name + ": more than one header is marked");
+            seen.push(cells(i)); }
+          const some = (c) => c.filter(x => x && x !== "–"), up = some(seen[0]), down = some(seen[1]);
+          if (new Set(up).size > 1 && up.length === seen[0].length && up[0] === down[0] && up[up.length - 1] === down[down.length - 1]) bad.push(name + ": the rows stay as they are"); }
+        return bad; })()`);
+      for (const w of wrong) fail(where, w);
+      /* a filter: as many rows as its chip says */
+      const chip = await evaluate(`(async () => { const d = ${of(id)}, c = [...d.querySelectorAll(".fchip:not(:disabled)")].find(x => x.innerText.trim()); if (!c) return null;
+        const n = +c.querySelector("i").innerText; c.click(); await new Promise(r => setTimeout(r, 60)); return { n, name: c.querySelector("span").innerText }; })()`);
+      before[id] = await state(id);
+      if (chip && before[id].count !== Math.min(chip.n, 100) && before[id].count !== Math.min(chip.n, 50)) fail(where, `the filter "${chip.name}" says ${chip.n} and shows ${before[id].count}`);
+    }
+    await send("Page.reload"); await sleep(400);
+    for (const id of ids) {
+      if (!before[id]) continue;
+      if (!await until(`!!${of(id)}?.querySelector("tbody tr")`, `list ${page}/${id}: rows after a reload`)) continue;
+      const after = await state(id);
+      for (const k of ["sorted", "on"]) if (String(after[k]) !== String(before[id][k])) fail(`list ${page}/${id}`, `after a reload it is "${after[k]}" and was "${before[id][k]}"`);
+    }
+    for (const e of errors) fail(`lists on ${page}`, e);
+    await evaluate(`localStorage.removeItem("hikma.lists")`);
+  }
+
+  /* search, "no matches", the way back, a second column with Ctrl, a hidden column that the View button counts, and the address as a link */
+  const P = of("proc"), where = "list processes";
+  await evaluate(`location.hash = "#overview"`); await send("Page.reload"); await sleep(500);
+  await evaluate(`location.hash = "#processes"`);
+  await until(`${P}?.querySelectorAll("tbody tr").length === 50`, "a page of fifty processes");
+  await evaluate(`${P}.querySelector('button[aria-label="Next page"]').click()`);
+  await until(`${P}.querySelector(".lpage .num").innerText.startsWith("2 /")`, "the second page of processes");
+  await type(`[data-list=proc] input[type=search]`, "no such program");
+  await until(`${P}.innerText.includes("No matches")`, "a search that finds nothing said as such");
+  await click("Clear filters", P);
+  await until(`${P}.querySelectorAll("tbody tr").length === 50`, "every process again");
+  await evaluate(`[...${P}.querySelectorAll("thead button")].find(b => b.innerText.includes("Memory")).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }))`);
+  await until(`${P}.querySelectorAll("thead sub").length === 2`, "two numbered sort columns after Ctrl+click");
+  if (await evaluate(`${P}.querySelectorAll("th[aria-sort]").length`) !== 1) fail(where, "a second sort column is marked aria-sort too");
+  await evaluate(`[...${P}.querySelectorAll(".lvc:not(:disabled)")][0].click()`);
+  await until(`!!${P}.querySelector('button[aria-label*="(1 hidden)"], button[aria-label*="hidden)"]')`, "the View button saying that a column is hidden");
+  await click("Reset view", P); await evaluate(`[...${P}.querySelectorAll("button")].find(b => b.innerText.includes("Reset view")).click()`);
+  await until(`${P}.querySelectorAll("thead sub").length === 0`, "the list as it was after Reset view");
+  await evaluate(`localStorage.removeItem("hikma.lists"); location.hash = "#processes?proc.sort=mem"`); await send("Page.reload"); await sleep(400);
+  await until(`${P}?.querySelector("th[aria-sort=ascending]")?.innerText.includes("Memory")`, "a sort order taken from the address");
+
+  /* the Gallery is sorted and filtered by the server */
+  await evaluate(`localStorage.removeItem("hikma.lists"); location.hash = "#gallery"`);
+  await until(`document.querySelectorAll("main .cards > *").length === 13`, "the Gallery's files");
+  await click("Videos", `document.querySelector("main .gal")`);
+  await until(`document.querySelectorAll("main .cards > *").length === 3`, "only the videos");
+  await send("Page.reload"); await sleep(400);
+  await until(`document.querySelectorAll("main .cards > *").length === 3 && !!document.querySelector("main .gal .fchip[aria-pressed=true]")`, "only the videos after a reload");
+  await click("Clear filters", `document.querySelector("main .gal")`);
+  await until(`document.querySelectorAll("main .cards > *").length === 13`, "every file again");
+
+  /* a fault in one panel stays in that panel, says so, and is written to the activity log */
+  await evaluate(`(() => { const real = window.fetch; window.__real = real;
+    window.fetch = (u, o) => String(u).includes("api/crashes") ? Promise.resolve(new Response('{"reports": [{"id": 1}], "boots": 3, "count": 1}', { headers: { "Content-Type": "application/json" } })) : real(u, o); })()`);
+  await evaluate(`location.hash = "#hardware"`);
+  await until(`document.querySelectorAll("main .oops").length === 1`, "a broken panel saying so");
+  if (await evaluate(`document.querySelectorAll("main .panel").length`) < 4) fail("fault", "one broken panel took others with it");
+  const said = (await (await fetch(base + "/api/events?n=20")).json());
+  if (!(said.events || said).some(e => e.kind === "error")) fail("fault", "the fault is not in the activity log");
+  await evaluate(`window.fetch = window.__real; location.hash = "#overview"`); await sleep(300);
+  await evaluate(`location.hash = "#hardware"`);
+  await until(`!document.querySelector("main .oops") && !!${of("stops")}?.querySelector("tbody tr")`, "the panel whole again");
+  errors.length = 0;
+  await evaluate(`localStorage.removeItem("hikma.lists")`);
 }
 
 const SHOTS = [
@@ -475,20 +590,21 @@ try {
   });
   await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
 
-  let visits = 0, english = null;
-  const runs = [...["en", "ar"].flatMap(lang => SIZES.map(size => [lang, size])), ...OTHER.map(lang => [lang, SIZES[1]])];
+  let visits = 0;
+  const runs = [...(part("pages") ? ["en", "ar"].flatMap(lang => SIZES.map(size => [lang, size])) : []), ...(part("languages") ? OTHER.map(lang => [lang, SIZES[1]]) : [])];
   for (const [lang, size] of runs) {
     await open({ lang, scheme: "dark" }, size);
     const dir = await evaluate(`document.documentElement.dir`);
     if (dir !== (RTL.includes(lang) ? "rtl" : "ltr")) fail(`${lang} ${size.name}`, `the page direction is ${dir}`);
     for (const page of PAGES) { await visit(page, `${lang} ${size.name} ${page}`); visits++; }
     const menu = await evaluate(`document.querySelector("nav, aside").innerText`);
-    if (lang === "en") english = english || menu;
-    else if (menu === english) fail(`${lang} ${size.name}`, "the menu is still in English");
+    if (lang !== "en" && menu.startsWith("Overview")) fail(`${lang} ${size.name}`, "the menu is still in English");
     if (RTL.includes(lang) && !/[\u0600-\u06FF]/.test(menu)) fail(`${lang} ${size.name}`, "the menu is not in Arabic script");
   }
-  if (!site) { await pressTheButtons(); await reviewATranslation(); }  // those need the demo whose buttons work
-  else {
+  if (!site && part("buttons")) { await pressTheButtons(); await pressMoreButtons(); await reviewATranslation(); }  // those need the demo whose buttons work
+  if (!site && part("tools")) await useTheTools();
+  if (!site && part("lists")) await sortEveryList();
+  if (site) {
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
     errors.length = 0;
     await evaluate(`location.hash = "#chat"`);
@@ -507,7 +623,7 @@ try {
   }
   if (shotsDir) await takeShots(shotsDir);
   if (failures.length) { console.error(`${failures.length} problem${failures.length > 1 ? "s" : ""}:`); for (const f of [...new Set(failures)]) console.error("  " + f); }
-  else console.log(`${visits} page views in ${OTHER.length + 2} languages${site ? " of the browser demo" : ", and the main buttons"}: no errors`);
+  else console.log(`${only ? only + ": " : ""}${visits ? `${visits} page views in ${new Set(runs.map(r => r[0])).size} languages, ` : ""}no errors`);
   code = failures.length ? 1 : 0;
 } catch (e) {
   console.error("browser test failed to run:", e.message);

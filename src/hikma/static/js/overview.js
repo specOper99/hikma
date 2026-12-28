@@ -1,6 +1,7 @@
 /* Hikma dashboard · overview.js */
 import { html, useState, useEffect, useRef, useMemo } from "./preact.js";
 import { Panel, Toggle, chip } from "./components.js";
+import { DataList, Name, Rows, When } from "./list.js";
 import { ago, api, cap, clock, dur, EV, fmtN, GB, GiB, hasService, I, liveModel, loc, METRICS, mname, modeConfirm, modesFor, now, rgb, svcState, upFor, uptime } from "./lib.js";
 
 /* ---------------- console (hero) ---------------- */
@@ -218,7 +219,7 @@ export function VideoSide({ S, ui }) {
         <button class="btn sm icon ghost" title="Remove from the queue" aria-label="Remove from the queue" onClick=${() => stop(j)}><${I} n="trash-2" /></button></div>`)}</div>`}
     <div class="side-sub">Recent jobs</div>
     ${done.length ? html`<div class="hist">${done.slice(0, 6).map(j => html`<div class="hrow" key=${j.id}>
-        <svg class=${"i " + (j.status === "success" ? "ok" : j.status === "interrupted" ? "warn" : "bad")} width="16" height="16" aria-label=${j.status}><use href=${"/static/icons.svg?v=10#" + (j.status === "success" ? "circle-check" : j.status === "interrupted" ? "octagon-x" : "circle-x")} /></svg>
+        <${I} c=${j.status === "success" ? "ok" : j.status === "interrupted" ? "warn" : "bad"} n=${j.status === "success" ? "circle-check" : j.status === "interrupted" ? "octagon-x" : "circle-x"} label=${j.status} />
         <time>${j.t ? clock(j.t) : ""}</time>
         <span class="hn" title=${(j.prompt || "") + "\n" + j.models.join(", ")}>${j.models[0] || j.kind}</span>
         <span class="mono muted io">${j.took ? dur(j.took) : ""}</span>
@@ -240,7 +241,7 @@ export function Models({ S, ui, span }) {
   const live = S.models && liveModel(S);
   return html`<${Panel} id="models" span=${span} title="Chat models" icon="message-square" acts=${html`<span class="tag ${live ? "ok" : ""}">${!S.models ? "server stopped" : live ? mname(live) : "none loaded"}</span>`}>
     <p class="pnote">One at a time. Idle models sleep after 30 min and wake on the next message.</p>
-    ${!S.models ? html`<div class="empty">Start the chat server to manage models.</div>` : html`<div class="rows">
+    ${!S.models ? html`<div class="empty">Start the chat server to manage models.</div>` : html`<${Rows}>
       ${S.models.map(x => {
         const st = x.status, b = ui.busy.has("model:" + x.id);
         const cls = { loaded: "ok", loading: "warn", sleeping: "acc" }[st] || "";
@@ -260,7 +261,7 @@ export function Models({ S, ui, span }) {
             : html`<button class="btn sm danger" disabled=${b} onClick=${() => ui.act("model:" + x.id, "model", { model: x.id, action: "unload" })} aria-label=${"Unload " + mname(x)}>Unload</button>`}
           </div>
         </div>`;
-      })}</div>`}
+      })}<//>`}
   <//>`;
 }
 
@@ -270,7 +271,7 @@ export function Services({ S, ui, span }) {
   const acts = html`<button class="btn sm" disabled=${allBusy} onClick=${() => ui.act("svc:all", "service", { name: "all", action: "start" })}><${I} n="play" />Start all</button>
     <button class="btn sm danger" disabled=${allBusy} onClick=${() => ui.act("svc:all", "service", { name: "all", action: "stop" }, modeConfirm(S, "off"))}><${I} n="circle-stop" />Stop all</button>`;
   return html`<${Panel} id="services" span=${span} title="Services" icon="layers" acts=${acts}>
-    <div class="rows">${S.services.map(v => {
+    <${Rows}>${S.services.map(v => {
       const [cls, word, pulsing] = svcState(v);
       const running = v.active === "active" || v.active === "activating";
       const b = ui.busy.has("svc:" + v.name) || allBusy;
@@ -289,7 +290,7 @@ export function Services({ S, ui, span }) {
             : html`<button class="btn sm primary" disabled=${b} onClick=${() => ui.act("svc:" + v.name, "service", { name: v.name, action: "start" })}><${I} n="play" />${timer ? "Turn on" : "Start"}</button>`}
           <button class="btn sm icon ghost" title="Logs" aria-label=${v.label + " logs"} onClick=${() => ui.openLogs(v.name)}><${I} n="file-text" /></button>
         </div></div>`;
-    })}</div>
+    })}<//>
   <//>`;
 }
 
@@ -300,7 +301,7 @@ export function Activity({ S, span }) {
     ${evs.length ? html`<div class="feed">${evs.map(e => {
       const [cls, icon] = EV[e.kind] || ["", "info"];
       return html`<div class="ev" key=${e.t + e.text}><time datetime=${new Date(e.t * 1000).toISOString()} title=${new Date(e.t * 1000).toLocaleString(loc())}>${now() - e.t > 86400 ? ago(e.t) : clock(e.t)}</time>
-        <svg class=${"i " + cls} width="16" height="16" aria-hidden="true"><use href=${"/static/icons.svg?v=10#" + icon} /></svg>
+        <${I} c=${cls} n=${icon} />
         <div>${e.text}<small>${e.source === "detected" ? "noticed by the dashboard" : e.source}</small></div></div>`;
     })}</div>` : html`<div class="empty">Nothing yet. Actions and jobs will show up here.</div>`}
   <//>`;
@@ -311,7 +312,7 @@ export const OS_ICON = { windows: "laptop", macOS: "laptop", android: "smartphon
 export function Network({ S, ui, span }) {
   return html`<${Panel} id="network" span=${span} title="Sharing & devices" icon="network">
     <p class="pnote">Only your own Tailscale devices can open these.</p>
-    <div class="rows">
+    <${Rows}>
       ${S.shares.map(sh => html`<div key=${sh.name}>
         <div class="nm"><b>${sh.label}</b><small class="mono">${sh.on && sh.url ? html`<a href=${sh.url} target="_blank" rel="noopener">${sh.url.replace("https://", "")}</a>` : "not shared"}</small></div>
         <div class="end">${sh.locked ? html`<span class="tag" title="Change with: hikma share dashboard on|off">always on</span>`
@@ -320,12 +321,12 @@ export function Network({ S, ui, span }) {
       <div><div class="nm"><b>Tailscale SSH</b><small class="mono">ssh ${S.host ? S.host.split(".")[0] : ""}</small></div>
         <div class="end"><${Toggle} checked=${S.ssh} disabled=${ui.busy.has("ssh")} label="Tailscale SSH"
           onChange=${(on) => ui.act("ssh", "ssh", { on }, on ? null : { title: "Turn off Tailscale SSH?", text: "You won't be able to log in to this machine from your other devices.", yes: "Turn off", danger: true })} /></div></div>
-    </div>
+    <//>
     <div class="sub">Your devices</div>
-    <div class="rows">${(S.devices || []).map(d => html`<div key=${d.name}>
-      <span class="led ${d.online ? "ok" : ""}"></span><${I} n=${OS_ICON[d.os] || "monitor"} />
-      <div class="nm"><b>${d.name}</b><small>${d.os}</small></div>
-      <span class="tag ${d.online ? "ok" : ""}">${d.online ? "online" : Date.parse(d.last_seen) > 0 ? "seen " + ago(Date.parse(d.last_seen) / 1000) : "offline"}</span></div>`)}</div>
+    <${DataList} id="tailnet" label="Your devices" items=${S.devices || []} sort="-seen" rowKey=${d => d.name} rowName=${d => d.name} cols=${[
+      { id: "name", label: "Device", main: true, get: d => d.name, text: d => `${d.name} ${d.os}`, cell: d => html`<${Name} pre=${html`<${I} n=${OS_ICON[d.os] || "monitor"} />`} b=${d.name} data small=${d.os} />` },
+      { id: "seen", label: "Last seen", num: true, get: d => d.online ? 9e12 : Date.parse(d.last_seen) > 0 ? Date.parse(d.last_seen) / 1000 : null, text: d => d.online ? "online" : "",
+        cell: d => d.online ? html`<span class="tag ok">online</span>` : Date.parse(d.last_seen) > 0 ? html`<${When} t=${Date.parse(d.last_seen) / 1000} />` : html`<span class="muted">offline</span>` }]} />
   <//>`;
 }
 
@@ -339,7 +340,7 @@ export function Alerts({ S, ui, span }) {
   return html`<${Panel} id="alerts" span=${span} title="Phone alerts" icon="bell"
       acts=${html`<span class="tag ${!n.server_up ? "bad" : n.enabled ? "ok" : ""}">${!n.server_up ? "server stopped" : n.enabled ? "on" : "off"}</span>`}>
     <p class="pnote">Pushes to the ntfy app on your Android phone, privately over Tailscale.</p>
-    <div class="rows">
+    <${Rows}>
       <div><div class="nm"><b>Send alerts</b></div><${Toggle} checked=${n.enabled} disabled=${b} label="Phone alerts on" onChange=${(on) => ui.act("notify", "notify", { enabled: on })} /></div>
       ${Object.entries(n.kind_labels).map(([k, label]) => html`<div key=${k}><div class="nm">${label}</div>
         <${Toggle} checked=${n.kinds[k]} disabled=${b || !n.enabled} label=${label} onChange=${(on) => ui.act("notify", "notify", { kinds: { [k]: on } })} /></div>`)}
@@ -348,7 +349,7 @@ export function Alerts({ S, ui, span }) {
           onChange=${(e) => ui.act("notify", "notify", { min_job_seconds: Number(e.currentTarget.value) })}>
           ${[[0, "no limit"], [60, "1 minute"], [300, "5 minutes"], [900, "15 minutes"]].map(([v, t]) => html`<option value=${v} selected=${n.min_job_seconds === v}>${t}</option>`)}
         </select></div>
-    </div>
+    <//>
     <details class="setup" open=${!localStorage.ntfySetupDone}>
       <summary><${I} n="chevron-down" />Set up your phone</summary>
       <ol class="steps">
@@ -359,10 +360,10 @@ export function Alerts({ S, ui, span }) {
       <div class="kv"><span>Server</span><code>${n.server}</code><button class="btn sm ghost" onClick=${() => copy(n.server, "Server address")}><${I} n="copy" />Copy</button></div>
       <div class="kv"><span>Topic</span><code title="Acts as a password">${n.topic}</code><button class="btn sm ghost" onClick=${() => copy(n.topic, "Topic")}><${I} n="copy" />Copy</button></div>
     </details>
-    <div class="rows"><div style="justify-content:flex-end">
+    <${Rows}><div style="justify-content:flex-end">
       ${onPhone && html`<a class="btn sm primary" href=${n.deep_link} onClick=${() => { localStorage.ntfySetupDone = "1"; }}>Subscribe on this phone</a>`}
       <button class="btn sm" disabled=${ui.busy.has("notify-test") || !n.server_up} onClick=${() => { localStorage.ntfySetupDone = "1"; ui.act("notify-test", "notify-test", {}); }}><${I} n="bell" />Send test</button>
-    </div></div>
+    </div><//>
   <//>`;
 }
 

@@ -1,12 +1,13 @@
 /* Hikma dashboard · pages/studio.js */
-import { tr } from "../i18n.js";
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Modal, NumberInput, Panel, Seg, Stat, bar, useJSON } from "../components.js";
+import { DataList, ListBar, ListState, Name, Pager, When, serverPages, useView } from "../list.js";
+import { active } from "../listcore.js";
 import { Compare } from "./compare.js";
 import { KeyUsagePanel } from "./keys.js";
 import { Model3D } from "../viewer3d.js";
 import { usualText } from "./now.js";
-import { ago, api, cap, dur, GB, go, I, KIND_ICON, Kind, liveModel, loc, lsGet, lsSet, mname, modeConfirm, riskText, now, takeGoto } from "../lib.js";
+import { ago, api, cap, clock, dur, GB, go, I, KIND_ICON, Kind, liveModel, loc, lsGet, lsSet, mname, modeConfirm, riskText, now, takeGoto } from "../lib.js";
 
 /* ---------------- studio pages: chat, create, gallery, stats ---------------- */
 /* message text: paragraphs and ``` code blocks, no HTML injection */
@@ -75,7 +76,7 @@ export function ChatPage({ S, ui }) {
   const model = (cfg.model && ms.find(m => m.id === cfg.model)) ? cfg.model : (loaded[0]?.id || ms[0]?.id);
   const mObj = ms.find(m => m.id === model);
   const ready = mObj && ["loaded", "sleeping"].includes(mObj.status);
-  const [T, reloadT] = useJSON("speedtests", [], 0);
+  const [T, reloadT, terr] = useJSON("speedtests", [], 0);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.length, live?.text?.length, chat.id]);
   useEffect(() => { if (!mObj?.vision) setPic(null); }, [model]);  // a picture chosen for a model that can see does not follow to one that cannot
 
@@ -235,10 +236,13 @@ export function ChatPage({ S, ui }) {
     <${Panel} id="c-speed" span=${12} title="Speed tests" icon="gauge" acts=${html`<button class="btn sm" disabled=${!ready || busy || ui.busy.has("speedtest")} onClick=${speed}>
         <${I} n="zap" />${ui.busy.has("speedtest") ? "Testing…" : `Test ${mObj ? mname(mObj) : ""}`}</button>`}>
       <p class="pnote">The same 300-token answer each time, so results compare across models and days. Run it while nothing else uses the GPU.</p>
-      ${T && T.length ? html`<div class="table speed"><div class="tr th"><span>Model</span><span>Writing</span><span>Reading</span><span>Draft hits</span><span>When</span></div>
-        ${T.slice(0, 15).map(t => html`<div class="tr" key=${t.t}><span class="nm"><b>${t.name}</b>${t.busy && html`<small>while a video job ran</small>`}</span>
-          <span class="num">${bar(Math.min(100, t.gen_tps))}${t.gen_tps} tok/s</span><span class="num">${t.prompt_tps} tok/s</span><span class="num">${t.draft != null ? t.draft + "%" : "–"}</span><span class="num muted">${ago(t.t)}</span></div>`)}</div>`
-        : html`<div class="quiet mx">No speed tests yet.</div>`}
+      <${DataList} id="speed" label="Speed tests" items=${T} error=${terr} retry=${reloadT} sort="-when" size=${25} rowKey=${t => t.t} rowName=${t => t.name} empty="No speed tests yet." cols=${[
+          { id: "name", label: "Model", main: true, get: t => t.name, cell: t => html`<${Name} b=${t.name} data small=${t.busy ? "while a video job ran" : null} />` },
+          { id: "writing", label: "Writing", num: true, get: t => t.gen_tps, cell: t => html`${bar(Math.min(100, t.gen_tps))}${t.gen_tps} tok/s` },
+          { id: "reading", label: "Reading", num: true, get: t => t.prompt_tps, cell: t => `${t.prompt_tps} tok/s` },
+          { id: "draft", label: "Draft hits", num: true, hide: true, get: t => t.draft, cell: t => t.draft != null ? t.draft + "%" : "–" },
+          { id: "when", label: "When", num: true, get: t => t.t, cell: t => html`<${When} t=${t.t} />` }]}
+        filters=${[{ id: "model", label: "Model", get: t => t.name }]} />
     <//>
   </div>`;
 }
@@ -346,12 +350,17 @@ export function CreatePage({ S, ui }) {
           <button class="btn" disabled=${!/^\d\d:\d\d$/.test(at) || ui.busy.has("create")} onClick=${() => submit(at)}><${I} n="hourglass" />Hold until then</button></div>`}
       </div></section>`}
     ${H && H.length > 0 && html`<${Panel} id="cr-held" span=${12} title="Waiting for their time" icon="hourglass">
-      <div class="rows">${H.map(h => html`<div key=${h.id}><span class="led"></span><div class="nm"><b translate="no">${h.title}</b>
-          <small>${`starts at ${new Date(h.due * 1000).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit", hour12: false })}`}${h.count > 1 ? ` · ${h.count} jobs` : ""}</small></div>
-        <button class="btn sm ghost" disabled=${ui.busy.has("held:" + h.id)} onClick=${() => ui.act("held:" + h.id, "held-cancel", { id: h.id }).then(reloadH)}>Cancel</button></div>`)}</div><//>`}
+      <${DataList} id="held" label="Waiting for their time" items=${H} sort="time" rowKey=${h => h.id} rowName=${h => h.title} cols=${[
+          { id: "name", label: "What", main: true, get: h => h.title, cell: h => html`<${Name} b=${h.title} data />` },
+          { id: "count", label: "Jobs", num: true, get: h => h.count },
+          { id: "time", label: "Starts", num: true, get: h => h.due, cell: h => `at ${clock(h.due)}` }]}
+        acts=${h => [{ label: "Cancel", text: true, disabled: ui.busy.has("held:" + h.id), run: () => ui.act("held:" + h.id, "held-cancel", { id: h.id }).then(reloadH) }]} /><//>`}
     ${jobs.length > 0 && html`<${Panel} id="cr-q" span=${12} title="In progress" icon="loader-circle">
-      <div class="rows">${jobs.map(j => html`<div key=${j.id}><span class="led ${j.state === "running" ? "warn blink" : ""}"></span><div class="nm"><b>${j.models[0] || "Workflow"}</b><small>${j.prompt || ""}</small></div>
-        ${j.state === "running" && S.comfy.progress ? html`<span class="num">${Math.round(S.comfy.progress.step / S.comfy.progress.total * 100)}%</span>` : html`<span class="tag">${j.state}</span>`}</div>`)}</div><//>`}
+      <${DataList} id="queue" label="In progress" items=${jobs.map((j, i) => ({ ...j, n: i }))} sort="order" rowKey=${j => j.id} rowName=${j => j.models[0] || "Workflow"} cols=${[
+          { id: "name", label: "What", main: true, get: j => j.models[0] || "Workflow", text: j => `${j.models[0] || ""} ${j.prompt || ""}`, cell: j => html`<${Name} pre=${html`<span class="led ${j.state === "running" ? "warn blink" : ""}"></span>`} b=${j.models[0] || "Workflow"} small=${j.prompt && html`<span translate="no" dir="auto">${j.prompt}</span>`} title=${j.prompt} />` },
+          { id: "order", label: "Order", num: true, get: j => j.n, text: () => "", cell: j => j.n + 1 },
+          { id: "status", label: "Status", get: j => j.state, cell: j => j.state === "running" && S.comfy.progress ? html`<span class="num">${Math.round(S.comfy.progress.step / S.comfy.progress.total * 100)}%</span>` : html`<span class="tag">${j.state}</span>` }]}
+        filters=${[{ id: "status", label: "Status", get: j => j.state }]} /><//>`}
     <${Recent} ui=${ui} />
   </div>`;
 }
@@ -413,12 +422,24 @@ export function Viewer({ it, ui, onClose, onChanged }) {
   <//>`;
 }
 
+const GCOLS = [["time", "Date"], ["name", "Name"], ["size", "Size"], ["length", "Length"]].map(([id, label]) => ({ id, label, get: () => null }));
+const AGES = [["day", "Last day"], ["week", "Last week"], ["month", "Last month"], ["year", "Last year"]];
 export function GalleryPage({ ui }) {
-  const [type, setType] = useState("all"), [q, setQ] = useState(""), [qq, setQQ] = useState(""), [lim, setLim] = useState(60);
+  /* the server sorts, filters and cuts to a page, because there can be thousands: the list's bar only sets the view */
+  const shape = { cols: GCOLS, sort: "-time", size: 50, filters: [{ id: "type" }, { id: "model" }, { id: "when" }] };
+  const [view, change, base] = useView("gallery", shape), [page, setPage] = useState(0), [qq, setQQ] = useState(view.q);
   const [selecting, setSelecting] = useState(false), [sel, setSel] = useState(new Set()), [cmp, setCmp] = useState(null), [pics, setPics] = useState({});
-  const path = "gallery?" + new URLSearchParams({ type, q: qq, limit: lim });
-  const [G, reload] = useJSON(path, [path], 30000);
-  useEffect(() => { const t = setTimeout(() => setQQ(q), 300); return () => clearTimeout(t); }, [q]);
+  const f = (id) => (view.f[id] || []), [by, down] = view.sort[0];
+  const path = "gallery?" + new URLSearchParams({ type: f("type").join(","), model: f("model").map(encodeURIComponent).join(","), when: f("when").join(","), q: qq, sort: by, order: down ? "down" : "up", offset: page * view.size, limit: view.size });
+  const [G, reload, err] = useJSON(path, [path], 30000);
+  const move = (x) => { setPage(0); change(x); };
+  const filters = [
+    { id: "type", label: "Type", choices: [["image", "Images"], ["video", "Videos"], ["3d", "3D"], ["audio", "Sound"]].map(([k, t]) => [k, t, G?.counts[k] || 0]) },
+    { id: "model", label: "Made by", few: 0, choices: (G?.models || []).map(([m, n]) => [m, m, n]) },
+    { id: "when", label: "When", few: 0, choices: AGES.map(([k, t]) => [k, t, G?.ages?.[k] || 0]) }];
+  const p = G ? serverPages(G.count, page, view.size) : null;
+  useEffect(() => { if (p && page > p.page) setPage(p.page); }, [p?.pages]);
+  useEffect(() => { const t = setTimeout(() => setQQ(view.q), 300); return () => clearTimeout(t); }, [view.q]);
   const del = () => ui.act("bulkdel", "output-delete", { files: [...sel] }, { title: `Move ${sel.size} file${sel.size > 1 ? "s" : ""} to the trash?`,
     text: "They go to the server's Trash, where they can be restored.", yes: "Move to trash", danger: true }).then(() => { setSel(new Set()); setSelecting(false); reload(); });
   const picked = (G?.items || []).filter(it => sel.has(it.rel));
@@ -426,17 +447,15 @@ export function GalleryPage({ ui }) {
   return html`<div class="grid page">
     <div class="pagehead"><h1>Gallery</h1><p class="muted">${G ? `${G.count} file${G.count === 1 ? "" : "s"} · ${GB(G.bytes)} in ~/Pictures/AI` : "Everything ComfyUI has made."}</p></div>
     <section class="panel" data-span="12">
-      <div class="filters">
-        <${Seg} label="Type" value=${type} onChange=${setType} options=${[["all", "All"], ["image", `Images${G ? " " + G.counts.image : ""}`], ["video", `Videos${G ? " " + G.counts.video : ""}`], ["3d", "3D"]]} />
-        <div class="inp-i grow"><${I} n="search" /><input class="inp" placeholder="Search prompts, models, file names" value=${q} onInput=${e => setQ(e.currentTarget.value)} aria-label="Search the gallery" /></div>
-        ${selecting ? html`<button class="btn" disabled=${!two} title="Choose two pictures or two videos to see them one over the other" onClick=${() => setCmp(two)}><${I} n="columns-2" />Compare</button>
-          <button class="btn danger" disabled=${!sel.size} onClick=${del}><${I} n="trash-2" />Delete ${sel.size || ""}</button><button class="btn ghost" onClick=${() => { setSelecting(false); setSel(new Set()); }}>Done</button>`
-          : html`<button class="btn ghost" onClick=${() => setSelecting(true)}><${I} n="circle-check" />Select</button>`}
-      </div>
-      ${!G ? html`<div class="quiet mx">Loading…</div>` : G.items.length ? html`<div class="cards">${G.items.map(it => html`<${Card} key=${it.rel} it=${it} selecting=${selecting} selected=${sel.has(it.rel)}
-          onSelect=${() => setSel(s => { const n = new Set(s); n.has(it.rel) ? n.delete(it.rel) : n.add(it.rel); return n; })} v=${pics[it.rel]} onOpen=${() => ui.setMedia2({ ...it, _reload: reload, _pictured: () => setPics(p => ({ ...p, [it.rel]: Date.now() })) })} />`)}</div>
-        ${G.count > G.items.length && html`<div class="padded"><button class="btn" onClick=${() => setLim(lim + 60)}>Show more (${G.count - G.items.length} left)</button></div>`}`
-        : html`<div class="quiet mx">${qq || type !== "all" ? "Nothing matches." : "Nothing made yet."}</div>`}
+      <div class="dl gal">
+        <${ListBar} label="Gallery" rows=${[]} cols=${GCOLS} filters=${filters} view=${view} change=${move} base=${base} always cards>
+          ${selecting ? html`<button type="button" class="btn sm" disabled=${!two} title="Choose two pictures or two videos to see them one over the other" onClick=${() => setCmp(two)}><${I} n="columns-2" />Compare</button>
+            <button type="button" class="btn sm danger" disabled=${!sel.size} onClick=${del}><${I} n="trash-2" />Delete ${sel.size || ""}</button><button type="button" class="btn sm ghost" onClick=${() => { setSelecting(false); setSel(new Set()); }}>Done</button>`
+            : html`<button type="button" class="btn sm ghost" onClick=${() => setSelecting(true)}><${I} n="circle-check" />Select</button>`}<//>
+        ${ListState({ items: G && (G.all ?? G.count) ? G.items.length || active(view) ? [1] : [] : G ? [] : null, shown: G?.items.length, error: err, retry: reload, view, change: move, empty: "Nothing made yet." })
+          || html`<div class="cards">${G.items.map(it => html`<${Card} key=${it.rel} it=${it} selecting=${selecting} selected=${sel.has(it.rel)}
+            onSelect=${() => setSel(s => { const n = new Set(s); n.has(it.rel) ? n.delete(it.rel) : n.add(it.rel); return n; })} v=${pics[it.rel]} onOpen=${() => ui.setMedia2({ ...it, _reload: reload, _pictured: () => setPics(p => ({ ...p, [it.rel]: Date.now() })) })} />`)}</div>`}
+        ${p && html`<${Pager} p=${p} total=${G.count} view=${view} change=${move} setPage=${setPage} label="Gallery" />`}</div>
     </section>
     ${cmp && html`<${Compare} items=${cmp} onClose=${() => setCmp(null)} />`}
   </div>`;
@@ -479,16 +498,21 @@ export function StatsPage({ S, ui }) {
       </div></section>
     <div class="duo"><div class="col">
       <${Panel} id="st-models" span=${6} title="Chat models" icon="message-square">
-        ${D.models.length ? html`<div class="table mstat"><div class="tr th"><span>Model</span><span>Requests</span><span>Written</span><span>Speed</span></div>
-          ${D.models.map(m => html`<div class="tr" key=${m.model}><span class="nm"><b>${m.name}</b><small class="mono">${m.model} · ${fmtTok(m.in)} read</small></span>
-            <span class="num">${m.req.toLocaleString(loc())}</span><span class="num">${fmtTok(m.out)}</span><span class="num">${m.tps ? m.tps + " tok/s" : "–"}</span></div>`)}</div>`
-          : html`<div class="quiet mx">No chat requests in this range.</div>`}<//>
+        <${DataList} id="usage" label="Chat models" items=${D.models} sort="-out" rowKey=${m => m.model} rowName=${m => m.name} empty="No chat requests in this range." cols=${[
+          { id: "name", label: "Model", main: true, get: m => m.name, text: m => `${m.name} ${m.model}`, cell: m => html`<${Name} b=${m.name} data small=${html`<span class="mono" translate="no">${m.model}</span>`} />` },
+          { id: "requests", label: "Requests", num: true, get: m => m.req, cell: m => m.req.toLocaleString(loc()) },
+          { id: "out", label: "Written", num: true, get: m => m.out, cell: m => fmtTok(m.out) },
+          { id: "in", label: "Read", num: true, get: m => m.in, cell: m => fmtTok(m.in) },
+          { id: "speed", label: "Speed", num: true, get: m => m.tps, cell: m => m.tps ? m.tps + " tok/s" : "–" }]} /><//>
       ${S?.me?.role === "admin" && html`<${KeyUsagePanel} days=${days} />`}
     </div><div class="col">
       <${Panel} id="st-kinds" span=${6} title="Images & videos" icon="film">
-        ${D.kinds.length ? html`<div class="rows">${D.kinds.map(k => html`<div key=${k.kind}><${Kind} k=${k.kind} /><div class="nm"><b>${cap(k.kind)}</b>
-          <small>${k.n} made · ${Math.round(k.secs / 60)} min${k.n ? ` · about ${dur(k.secs / k.n)} each` : ""}${k.failed ? ` · ${k.failed} failed` : ""}</small></div></div>`)}</div>`
-          : html`<div class="quiet mx">No jobs in this range.</div>`}<//>
+        <${DataList} id="made" label="Images & videos" items=${D.kinds} sort="-n" rowKey=${k => k.kind} rowName=${k => cap(k.kind)} empty="No jobs in this range." cols=${[
+          { id: "name", label: "Kind", main: true, get: k => cap(k.kind), cell: k => html`<${Name} pre=${html`<${Kind} k=${k.kind} />`} b=${cap(k.kind)} />` },
+          { id: "n", label: "Made", num: true, get: k => k.n },
+          { id: "each", label: "Each", num: true, get: k => k.n ? k.secs / k.n : null, cell: k => k.n ? dur(k.secs / k.n) : "–" },
+          { id: "total", label: "In all", num: true, get: k => k.secs, cell: k => dur(k.secs) },
+          { id: "failed", label: "Failed", num: true, get: k => k.failed || 0, cell: k => k.failed || 0 }]} /><//>
       <${Panel} id="st-price" span=${6} title="Electricity price" icon="zap">
         <div class="padded"><div class="days"><input class="inp num-in" type="number" step="0.01" min="0" placeholder="0.00" value=${price} onInput=${e => setPrice(e.currentTarget.value)} aria-label="Price per kWh" />
           <span class="muted sm">per kWh, in your currency</span><span class="grow"></span>

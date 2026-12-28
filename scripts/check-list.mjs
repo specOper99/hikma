@@ -1,5 +1,7 @@
 // Tests of the list logic (src/hikma/static/js/listcore.js): sorting, filters, paging, and views kept in an address.
+// Also fails when a page builds a list by hand: every list comes from js/list.js, so all of them sort and filter.
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import * as L from "../src/hikma/static/js/listcore.js";
 
 let n = 0;
@@ -66,5 +68,10 @@ test("pages", () => {
   assert.deepEqual([p.page, p.pages, p.from, p.to, p.rows.length], [2, 3, 101, 120, 20]);
   assert.equal(L.pageOf(many, 9, 50).page, 2);
   assert.deepEqual(L.pageOf([], 0, 50), { rows: [], page: 0, pages: 1, from: 0, to: 0 });
+});
+/* a matrix (what fits in memory) is not a list: it may keep its own table */
+const JS = "src/hikma/static/js/", files = ["", "pages/"].flatMap(d => readdirSync(JS + d).filter(f => f.endsWith(".js") && f !== "list.js").map(f => d + f));
+for (const f of files) readFileSync(JS + f, "utf8").split("\n").forEach((line, i) => {
+  if (/class="(rows|table)[ "]|<table(?! class="plan")/.test(line)) { console.error(`${f}:${i + 1} builds a list by hand: use DataList or Rows from list.js`); process.exitCode = 1; }
 });
 if (!process.exitCode) console.log(`list logic: ${n} checks passed`);
