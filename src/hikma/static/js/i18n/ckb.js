@@ -2273,4 +2273,5 @@ export default {
   "This device keeps a theme of its own.": "ئەم ئامێرە ڕووکاری تایبەتی خۆی هەیە.",
   "Your theme is saved with your login, so every device you use shows it.": "ڕووکارەکەت لەگەڵ هەژمارەکەت هەڵدەگیرێت، بۆیە هەموو ئامێرێک کە بەکاری دەهێنیت پیشانی دەدات.",
   "The theme, and the layout, charts and pins of this device, go back to the defaults.": "ڕووکارەکە، و ڕیزبەندی، هێڵکاری و کردارە چەسپاوەکانی ئەم ئامێرە، دەگەڕێنەوە بۆ بنەڕەت.",
+  "Hikma hit an error of its own ({a} in {b}). The log has the details under {c}.": "هەڵەیەک لە خودی حیکمەدا ڕوویدا ({a} لە {b}). وردەکارییەکان لە تۆماردا لەژێر {c} دان.",
 };

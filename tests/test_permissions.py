@@ -3,7 +3,6 @@ a new one is covered the moment it exists. No real action runs: each is replaced
 
 import http.client
 import json
-import re
 import threading
 from pathlib import Path
 
@@ -14,7 +13,7 @@ from hikma import access, actions, chatkeys, metrics, server, services, status, 
 TS = {"dns": "box.tail1234.ts.net", "owner": "owner@example.com"}
 PEOPLE = {"viewer": "friend@example.com", "operator": "helper@example.com", "admin": TS["owner"]}
 SOURCE = Path(server.__file__).read_text()
-GETS = sorted(set(actions.GET_ROUTES) | set(re.findall(r'path == "(/(?:api/[\w/-]+|metrics))"', SOURCE)))
+GETS = sorted(set(actions.GET_ROUTES) | {p for p in server.OWN_ROUTES if p.startswith("/api/") or p == "/metrics"})
 POSTS = sorted({*actions.ACTIONS, "chat-stream", "tool-upload", "prefs"})
 PAGES = [
     "/",

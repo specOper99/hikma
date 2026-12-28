@@ -74,8 +74,10 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from . import (
     admin,
@@ -100,10 +102,10 @@ from . import (
     ups,
 )
 from .config import DASH_PORT, DASH_UNIT, SERVICES
-from .util import HikmaError, http, human_bytes
+from .util import NET_ERRORS, HikmaError, http, human_bytes
 
 
-def print_fit(plans, as_json=False):
+def print_fit(plans, as_json=False) -> None:
     if as_json:
         return print(json.dumps(plans, indent=1))
     if not plans:
@@ -119,7 +121,7 @@ def print_fit(plans, as_json=False):
         print(f"  {p['model']:<20} needs {p['need'] / llm.GIB:5.1f} GiB (KV cache {(p.get('kv_cache') or 0) / llm.GIB:4.1f})  {after}")
 
 
-def print_status(s):
+def print_status(s) -> None:
     m = s["machine"]
     g = m.get("gpu", {})
     print(f"AI server  {s['host'] or ''}   mode: {s.get('mode') or 'mixed'}")
@@ -162,13 +164,13 @@ def print_status(s):
     print(f"  ssh        {'on' if s['ssh'] else 'off'}")
 
 
-def print_events(evs):
+def print_events(evs) -> None:
     for e in reversed(evs):
         t = datetime.fromtimestamp(e["t"]).strftime("%m-%d %H:%M:%S")
         print(f"{t}  {e['text']:<60}  {e.get('source', '')}")
 
 
-def onoff(v):
+def onoff(v) -> bool:
     if v not in ("on", "off"):
         raise HikmaError("expected on or off")
     return v == "on"
@@ -179,7 +181,7 @@ def model_set_body(args: list[str]) -> dict:
     usage = "usage: hikma model-set <id> [--ctx N|auto] [--thinking N|off|default] [--lora <file>|none] [--template <file>|none]"
     if not args or args[0].startswith("--") or len(args) < 3 or len(args) % 2 == 0:
         raise HikmaError(usage)
-    body = {"id": args[0]}
+    body: dict = {"id": args[0]}
     for flag, value in zip(args[1::2], args[2::2], strict=True):
         if flag == "--ctx":
             body["ctx"] = None if value == "auto" else value
@@ -263,7 +265,7 @@ def gpu_command(args: list[str], src: str) -> int:
     return 0
 
 
-def dash_post(action, body, whole=False):
+def dash_post(action, body, whole=False) -> Any:
     """Long jobs run inside the dashboard service, so they outlive this command."""
     body = {**body, **ALLOW}
     req = urllib.request.Request(
@@ -276,16 +278,412 @@ def dash_post(action, body, whole=False):
             d = json.loads(r.read())
     except urllib.error.HTTPError as e:
         d = json.loads(e.read() or b"{}")
-    except Exception as e:
+    except NET_ERRORS as e:
         raise HikmaError(f"the dashboard service is not reachable ({e}); start it with: systemctl --user start {DASH_UNIT}") from None
     if not d.get("ok"):
         raise HikmaError(d.get("error", "failed"))
     return d if whole else d["message"]
 
 
-def main(argv):
+COMMANDS: dict = {}
+
+
+def command(*names: str) -> Callable:
+    """Register a function as the command of these names. It gets the name used, its arguments and who asks, prints
+    its answer, and returns an exit code or nothing."""
+
+    def add(fn) -> Callable:
+        COMMANDS.update(dict.fromkeys(names, fn))
+        return fn
+
+    return add
+
+
+@command("gpu")
+def do_gpu(cmd: str, args: list[str], src: str) -> int | None:
+    return gpu_command(args, src)
+
+
+@command("mcp")
+def do_mcp(cmd: str, args: list[str], src: str) -> int | None:
+    from . import mcp
+
+    return mcp.serve()
+
+
+@command("status")
+def do_status(cmd: str, args: list[str], src: str) -> int | None:
+    s = status.status()
+    print(json.dumps(s, indent=1)) if "--json" in args else print_status(s)
+
+
+@command("mode")
+def do_mode(cmd: str, args: list[str], src: str) -> int | None:
+    unload = "--unload" in args
+    print(modes.mode(next((a for a in args if a != "--unload"), ""), src, unload))
+
+
+@command("start", "stop", "restart")
+def do_start(cmd: str, args: list[str], src: str) -> int | None:
+    if not args:
+        raise HikmaError(f"usage: hikma {cmd} <{'|'.join(SERVICES)}|all>")
+    print(services.service_action(args[0], cmd, src))
+
+
+@command("boot")
+def do_boot(cmd: str, args: list[str], src: str) -> int | None:
+    print(services.boot_action(args[0], onoff(args[1]), src))
+
+
+@command("models")
+def do_models(cmd: str, args: list[str], src: str) -> int | None:
+    ms = llm.models()
+    if ms is None:
+        raise HikmaError("the chat server is not running")
+    for mdl in ms:
+        print(f"{mdl['id']:<20} {mdl['status']:<10} {mdl['name']}" + (f"  {mdl['quant']}" if mdl.get("quant") else ""))
+
+
+@command("load", "unload")
+def do_load(cmd: str, args: list[str], src: str) -> int | None:
+    names = [a for a in args if not a.startswith("-")]
+    if not names:
+        raise HikmaError(f"usage: hikma {cmd} <model>" + (" [--force]" if cmd == "load" else ""))
+    print(llm.model_action(names[0], cmd, src, force="--force" in args))
+
+
+@command("fit")
+def do_fit(cmd: str, args: list[str], src: str) -> int | None:
+    print_fit(llm.fit_report(), "--json" in args)
+
+
+@command("free-comfy")
+def do_free_comfy(cmd: str, args: list[str], src: str) -> int | None:
+    print(comfy.comfy_free(src))
+
+
+@command("share")
+def do_share(cmd: str, args: list[str], src: str) -> int | None:
+    print(tailscale.share_action(args[0], onoff(args[1]), allow_dashboard=True, source=src))
+
+
+@command("ssh")
+def do_ssh(cmd: str, args: list[str], src: str) -> int | None:
+    print(tailscale.ssh_action(onoff(args[0]), src))
+
+
+@command("power")
+def do_power(cmd: str, args: list[str], src: str) -> int | None:
+    print(system.set_power(args[0]) if args else system.machine()["power_profile"])
+
+
+@command("logs")
+def do_logs(cmd: str, args: list[str], src: str) -> int | None:
+    n = int(args[args.index("-n") + 1]) if "-n" in args else 100
+    print(services.logs(args[0], n))
+
+
+@command("notify")
+def do_notify(cmd: str, args: list[str], src: str) -> int | None:
+    sub = args[0] if args else "status"
+    if sub == "test":
+        print(notify.notify_test(src))
+    elif sub in ("on", "off"):
+        print(notify.notify_set({"enabled": sub == "on"}, src))
+    elif sub == "status":
+        n = notify.notify_status()
+        print(f"Phone alerts: {'on' if n['enabled'] else 'off'}   server: {'up' if n['server_up'] else 'DOWN'}")
+        print(f"Subscribe in the ntfy app: server {n['server']}  topic {n['topic']}")
+        for k, label in notify.NOTIFY_KINDS.items():
+            print(f"  [{'x' if n['kinds'].get(k) else ' '}] {label}")
+        print(f"  jobs shorter than {n['min_job_seconds']} s don't notify")
+    else:
+        raise HikmaError("usage: hikma notify [status|on|off|test]")
+
+
+@command("jobs")
+def do_jobs(cmd: str, args: list[str], src: str) -> int | None:
+    s = status.status(full=True)
+    if "--json" in args:
+        print(json.dumps({k: s[k] for k in ("chat_jobs", "chat_recent", "comfy_jobs")}, indent=1))
+    else:
+        print("Chat requests running now:" + ("" if s["chat_jobs"] else " none"))
+        for j in s["chat_jobs"]:
+            print(
+                f"  {j['name']}: {j['phase']}, prompt {j['prompt_tokens']} tokens, {j['decoded']} written"
+                + (f", {j['speed']} tok/s" if j.get("speed") else "")
+            )
+        cj = s["comfy_jobs"]
+        print("\nComfyUI:" + (" not running" if cj is None else "" if cj["jobs"] else " nothing running or queued"))
+        for j in (cj or {}).get("jobs", []):
+            print(
+                f"  [{j['state']}] {j['id']}  {j['kind']}  {', '.join(j['models']) or '?'}"
+                + (f"  seed {j['seed']}" if j.get("seed") is not None else "")
+            )
+        print("\nRecent chat requests:")
+        for r in s["chat_recent"][:6]:
+            print(
+                f"  {datetime.fromtimestamp(r['t']):%H:%M}  {r['name']:<32} "
+                f"{r.get('prompt_tokens', '?')} in / {r.get('gen_tokens', '?')} out  {r.get('speed', '?')} tok/s"
+            )
+        print("\nRecent ComfyUI jobs:")
+        for r in (cj or {}).get("done", [])[:6]:
+            print(
+                f"  {r['id']}  {r['status']:<11} {r['kind']:<6} {', '.join(r['models'])[:50]}"
+                + (f"  {r['took']} s" if r.get("took") else "")
+            )
+
+
+@command("cancel")
+def do_cancel(cmd: str, args: list[str], src: str) -> int | None:
+    print(comfy.comfy_cancel(args[0] if args else "current", src))
+
+
+@command("clear-queue")
+def do_clear_queue(cmd: str, args: list[str], src: str) -> int | None:
+    print(comfy.comfy_clear(src))
+
+
+@command("rerun")
+def do_rerun(cmd: str, args: list[str], src: str) -> int | None:
+    if not args:
+        raise HikmaError("usage: hikma rerun <job id> [--same-seed]")
+    print(comfy.comfy_rerun(args[0], "--same-seed" not in args, src))
+
+
+@command("default-model")
+def do_default_model(cmd: str, args: list[str], src: str) -> int | None:
+    if args:
+        print(settings.settings_set({"default_model": args[0]}, src))
+    print("Chat mode loads: " + (llm.model_label(settings.default_model()) if settings.default_model() else "no models yet"))
+
+
+@command("inventory")
+def do_inventory(cmd: str, args: list[str], src: str) -> int | None:
+    inv = admin.inventory(fresh=True)
+    print("Chat models:")
+    for pr in inv["presets"]:
+        print(f"  {pr['id']:<20} {pr['name']:<40} {pr['status']}")
+    print("\nChat model files:")
+    for f in inv["chat_files"]:
+        print(f"  {admin.gb(f['size']):>9}  {f['rel']:<70} {', '.join(f['used_by']) or 'UNUSED'}")
+    print("\nComfyUI model folders:")
+    for c in inv["comfy"]:
+        print(f"  {admin.gb(c['size']):>9}  {c['folder']} ({len(c['files'])} files)")
+    print(
+        f"\nDisk: {admin.gb(inv['disk']['free'])} free · root helper "
+        + ("installed" if inv["helper"] else "NOT installed (sudo bash root/install.sh)")
+    )
+
+
+@command("hf-search")
+def do_hf_search(cmd: str, args: list[str], src: str) -> int | None:
+    for m in admin.hf_search(" ".join(a for a in args if a != "--all"), "all" if "--all" in args else "gguf"):
+        print(f"  {m['id']:<60} {m['downloads'] or 0:>10,} downloads  {m['updated']}{'  (gated)' if m['gated'] else ''}")
+
+
+@command("model-updates")
+def do_model_updates(cmd: str, args: list[str], src: str) -> int | None:
+    if args[:1] == ["check"]:
+        print(dash_post("model-updates-check", {"cards": "--cards" in args, "names": "--names" in args}) + " Follow it with: hikma tasks")
+    else:
+        print("\n".join(newer.report(newer.view())))
+
+
+@command("side-by-side")
+def do_side_by_side(cmd: str, args: list[str], src: str) -> int | None:
+    names = [a for a in args if not a.startswith("--")]
+    if len(names) == 2:
+        body = {"a": names[0], "b": names[1], "blind": "--blind" in args}
+        print(dash_post("side-by-side", body) + " Follow it with: hikma tasks")
+    elif names:
+        raise HikmaError("usage: hikma side-by-side [<model> <model> [--blind]]")
+    else:
+        print("\n".join(beside.report()))
+
+
+@command("chat-keys")
+def do_chat_keys(cmd: str, args: list[str], src: str) -> int | None:
+    print("\n".join(chatkeys.report()))
+
+
+@command("chat-key")
+def do_chat_key(cmd: str, args: list[str], src: str) -> int | None:
+    usage = HikmaError("usage: hikma chat-key new <name> [--daily <tokens>] | off|on|remove <name> | limit <name> <tokens>")
+    if len(args) < 2:
+        raise usage
+    daily = take_flag(args, "--daily")
+    what, name = args[0], args[1]
+    if what == "new":
+        made = dash_post("chat-key-create", {"name": name, "daily": daily or 0}, whole=True)
+        print(f"{made['message']}\n\n  {made['key']}\n\nAddress for apps: {chatkeys.view()['address']['local']}")
+    else:
+        key = next((k for k in chatkeys.view()["keys"] if k["name"] == name), None)
+        if not key:
+            raise HikmaError(f"no key is called '{name}'; see: hikma chat-keys")
+        if what in ("off", "on"):
+            print(dash_post("chat-key-set", {"id": key["id"], "on": what == "on"}))
+        elif what == "limit" and len(args) == 3:
+            print(dash_post("chat-key-set", {"id": key["id"], "daily": args[2]}))
+        elif what == "remove":
+            print(dash_post("chat-key-remove", {"id": key["id"]}))
+        else:
+            raise usage
+
+
+@command("hf-files")
+def do_hf_files(cmd: str, args: list[str], src: str) -> int | None:
+    for g in admin.hf_files(args[0])["groups"]:
+        print(
+            f"  {admin.gb(g['size']):>9}  {g['key']}"
+            + (f"  ({g['parts']} parts)" if g["parts"] > 1 else "")
+            + (f"  [{g['role']}]" if g["role"] != "model" else "")
+        )
+
+
+@command("download")
+def do_download(cmd: str, args: list[str], src: str) -> int | None:
+    if len(args) < 2:
+        raise HikmaError("usage: hikma download <owner/name> <file>... [--comfy <folder>] [--as <id>] [--ctx N]")
+    opt = {}
+    rest = []
+    it = iter(args[1:])
+    for a in it:
+        if a in ("--comfy", "--as", "--ctx", "--folder"):
+            opt[a] = next(it, None)
+        else:
+            rest.append(a)
+    groups = {g["key"]: g for g in admin.hf_files(args[0])["groups"]}
+    files = [f["path"] for r in rest for f in (groups[r]["files"] if r in groups else [{"path": r}])]
+    body = {"repo": args[0], "files": files, "target": f"comfy:{opt['--comfy']}" if opt.get("--comfy") else "chat"}
+    if opt.get("--folder"):
+        body["folder"] = opt["--folder"]
+    if opt.get("--as"):
+        body["preset"] = {"id": opt["--as"], "ctx": int(opt["--ctx"]) if opt.get("--ctx") else None}
+    print(dash_post("download", body) + ". Follow it with: hikma tasks")
+
+
+@command("remove-model")
+def do_remove_model(cmd: str, args: list[str], src: str) -> int | None:
+    if not args:
+        raise HikmaError("usage: hikma remove-model <id> [--delete-files]")
+    print(dash_post("preset-remove", {"id": args[0], "delete_files": "--delete-files" in args}))
+
+
+@command("model-set")
+def do_model_set(cmd: str, args: list[str], src: str) -> int | None:
+    print(dash_post("preset-set", model_set_body(args)))
+
+
+@command("tasks")
+def do_tasks(cmd: str, args: list[str], src: str) -> int | None:
+    if args[:1] == ["cancel"] and len(args) > 1:
+        print(dash_post("task-cancel", {"id": args[1]}))
+    else:
+        r = http(f"http://127.0.0.1:{DASH_PORT}/api/tasks", timeout=5)
+        if not isinstance(r, list):
+            raise HikmaError("the dashboard service is not reachable")
+        for t in r or []:
+            pct = f"{t['progress']:.0f}%" if t.get("progress") is not None else ""
+            print(f"  {t['id']}  {t['status']:<9} {pct:>5}  {t['title']}\n      {t['detail']}")
+        if not r:
+            print("No background tasks.")
+
+
+@command("updates")
+def do_updates(cmd: str, args: list[str], src: str) -> int | None:
+    if args[:1] == ["install"]:
+        print(dash_post("updates-install", {}) + " Follow it with: hikma tasks")
+    else:
+        print(dash_post("updates-check", {}) + " Then: hikma tasks")
+
+
+@command("doctor")
+def do_doctor(cmd: str, args: list[str], src: str) -> int | None:
+    rep = doctor.report()
+    group = None
+    for i in rep["items"]:
+        if i["group"] != group:
+            group = i["group"]
+            print(f"\n{group}")
+        print(f"  {'✓' if i['ok'] else '–' if i['ok'] is None else '✗'} {i['name']}: {i['detail']}")
+        if i["fix"]:
+            print(f"      → {i['fix']}")
+    t = rep["summary"]
+    print(f"\n{t['ok']} ready, {t['missing']} missing, {t['optional']} optional")
+    return 1 if t["missing"] else 0
+
+
+@command("crashes")
+def do_crashes(cmd: str, args: list[str], src: str) -> int | None:
+    c = blackbox.crashes()
+    for r in c["reports"]:
+        x = r["last"]
+        print(f"{datetime.fromtimestamp(r['ended']):%b %d %H:%M:%S}  {r['verdict']['title']}  (kernel {r['kernel']})")
+        if x:
+            print(f"    last reading: GPU {x['gpu']}% {x['gpu_c']}°C {x['watts']} W, {x['free_gib']} GiB free")
+    print(c["pattern"] or ("No sudden stops." if not c["reports"] else ""))
+    cal = blackbox.power_calendar()
+    if cal["total"]:
+        busy = sorted(range(24), key=lambda h: -cal["hours"][h])[:3]
+        when = ", ".join(f"{h:02d}:00 ({cal['hours'][h]})" for h in sorted(busy) if cal["hours"][h])
+        off = f"; the power usually stayed off for about {int(cal['off_median'])} s" if cal["off_median"] is not None else ""
+        print(f"Power cuts in the last {cal['days']} days: {cal['total']} ({cal['last7']} in the last 7). Most often at {when}{off}.")
+
+
+@command("cut-off")
+def do_cut_off(cmd: str, args: list[str], src: str) -> int | None:
+    if args and args[0] in ("run", "dismiss"):
+        print(dash_post("jobs-rerun" if args[0] == "run" else "jobs-dismiss", {}))
+    else:
+        p = recovery.pending()
+        for j in (p or {}).get("jobs", []):
+            print(f"  {j['kind']:6} {j['state']:8} {(j.get('prompt') or '')[:70]}")
+        print("Run them again: hikma cut-off run" if p else "No jobs were cut off.")
+
+
+@command("backup")
+def do_backup(cmd: str, args: list[str], src: str) -> int | None:
+    print(dash_post("backup-now", {}))
+
+
+@command("cleanup")
+def do_cleanup(cmd: str, args: list[str], src: str) -> int | None:
+    print(dash_post("cleanup", {"kind": args[0] if args else ""}))
+
+
+@command("reboot")
+def do_reboot(cmd: str, args: list[str], src: str) -> int | None:
+    print(dash_post("reboot", {"confirm": "restart", "force": "--force" in args}))
+
+
+@command("events")
+def do_events(cmd: str, args: list[str], src: str) -> int | None:
+    print_events(events.events(int(args[args.index("-n") + 1]) if "-n" in args else 30))
+
+
+@command("serve")
+def do_serve(cmd: str, args: list[str], src: str) -> int | None:
+    server.serve(int(args[args.index("--port") + 1]) if "--port" in args else DASH_PORT)
+
+
+@command("install")
+def do_install(cmd: str, args: list[str], src: str) -> int | None:
+    from . import install  # only here: nothing else needs it
+
+    print("\n".join(install.install(start="--no-start" not in args)))
+
+
+@command("demo")
+def do_demo(cmd: str, args: list[str], src: str) -> int | None:
+    from . import demo  # only here: the demo never runs inside the real dashboard
+
+    demo.serve(int(args[args.index("--port") + 1]) if "--port" in args else 8099)
+
+
+def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help", "help"):
-        print(__doc__.strip())
+        print((__doc__ or "").strip())
         return 0
     cmd, args = argv[0], argv[1:]
     src = events.who_cli()
@@ -299,276 +697,15 @@ def main(argv):
             if claim_id:
                 ALLOW["claim"] = claim_id
             booking.allow(ALLOW.get("over", False), ALLOW.get("claim", ""))
-        if cmd == "gpu":
-            return gpu_command(args, src)
-        if cmd == "mcp":
-            from . import mcp
-
-            return mcp.serve()
-        if cmd == "status":
-            s = status.status()
-            print(json.dumps(s, indent=1)) if "--json" in args else print_status(s)
-        elif cmd == "mode":
-            unload = "--unload" in args
-            print(modes.mode(next((a for a in args if a != "--unload"), ""), src, unload))
-        elif cmd in ("start", "stop", "restart"):
-            if not args:
-                raise HikmaError(f"usage: hikma {cmd} <{'|'.join(SERVICES)}|all>")
-            print(services.service_action(args[0], cmd, src))
-        elif cmd == "boot":
-            print(services.boot_action(args[0], onoff(args[1]), src))
-        elif cmd == "models":
-            ms = llm.models()
-            if ms is None:
-                raise HikmaError("the chat server is not running")
-            for mdl in ms:
-                print(f"{mdl['id']:<20} {mdl['status']:<10} {mdl['name']}" + (f"  {mdl['quant']}" if mdl.get("quant") else ""))
-        elif cmd in ("load", "unload"):
-            names = [a for a in args if not a.startswith("-")]
-            if not names:
-                raise HikmaError(f"usage: hikma {cmd} <model>" + (" [--force]" if cmd == "load" else ""))
-            print(llm.model_action(names[0], cmd, src, force="--force" in args))
-        elif cmd == "fit":
-            print_fit(llm.fit_report(), "--json" in args)
-        elif cmd == "free-comfy":
-            print(comfy.comfy_free(src))
-        elif cmd == "share":
-            print(tailscale.share_action(args[0], onoff(args[1]), allow_dashboard=True, source=src))
-        elif cmd == "ssh":
-            print(tailscale.ssh_action(onoff(args[0]), src))
-        elif cmd == "power":
-            print(system.set_power(args[0]) if args else system.machine()["power_profile"])
-        elif cmd == "logs":
-            n = int(args[args.index("-n") + 1]) if "-n" in args else 100
-            print(services.logs(args[0], n))
-        elif cmd == "notify":
-            sub = args[0] if args else "status"
-            if sub == "test":
-                print(notify.notify_test(src))
-            elif sub in ("on", "off"):
-                print(notify.notify_set({"enabled": sub == "on"}, src))
-            elif sub == "status":
-                n = notify.notify_status()
-                print(f"Phone alerts: {'on' if n['enabled'] else 'off'}   server: {'up' if n['server_up'] else 'DOWN'}")
-                print(f"Subscribe in the ntfy app: server {n['server']}  topic {n['topic']}")
-                for k, label in notify.NOTIFY_KINDS.items():
-                    print(f"  [{'x' if n['kinds'].get(k) else ' '}] {label}")
-                print(f"  jobs shorter than {n['min_job_seconds']} s don't notify")
-            else:
-                raise HikmaError("usage: hikma notify [status|on|off|test]")
-        elif cmd == "jobs":
-            s = status.status(full=True)
-            if "--json" in args:
-                print(json.dumps({k: s[k] for k in ("chat_jobs", "chat_recent", "comfy_jobs")}, indent=1))
-            else:
-                print("Chat requests running now:" + ("" if s["chat_jobs"] else " none"))
-                for j in s["chat_jobs"]:
-                    print(
-                        f"  {j['name']}: {j['phase']}, prompt {j['prompt_tokens']} tokens, {j['decoded']} written"
-                        + (f", {j['speed']} tok/s" if j.get("speed") else "")
-                    )
-                cj = s["comfy_jobs"]
-                print("\nComfyUI:" + (" not running" if cj is None else "" if cj["jobs"] else " nothing running or queued"))
-                for j in (cj or {}).get("jobs", []):
-                    print(
-                        f"  [{j['state']}] {j['id']}  {j['kind']}  {', '.join(j['models']) or '?'}"
-                        + (f"  seed {j['seed']}" if j.get("seed") is not None else "")
-                    )
-                print("\nRecent chat requests:")
-                for r in s["chat_recent"][:6]:
-                    print(
-                        f"  {datetime.fromtimestamp(r['t']):%H:%M}  {r['name']:<32} "
-                        f"{r.get('prompt_tokens', '?')} in / {r.get('gen_tokens', '?')} out  {r.get('speed', '?')} tok/s"
-                    )
-                print("\nRecent ComfyUI jobs:")
-                for r in (cj or {}).get("done", [])[:6]:
-                    print(
-                        f"  {r['id']}  {r['status']:<11} {r['kind']:<6} {', '.join(r['models'])[:50]}"
-                        + (f"  {r['took']} s" if r.get("took") else "")
-                    )
-        elif cmd == "cancel":
-            print(comfy.comfy_cancel(args[0] if args else "current", src))
-        elif cmd == "clear-queue":
-            print(comfy.comfy_clear(src))
-        elif cmd == "rerun":
-            if not args:
-                raise HikmaError("usage: hikma rerun <job id> [--same-seed]")
-            print(comfy.comfy_rerun(args[0], "--same-seed" not in args, src))
-        elif cmd == "default-model":
-            if args:
-                print(settings.settings_set({"default_model": args[0]}, src))
-            print("Chat mode loads: " + (llm.model_label(settings.default_model()) if settings.default_model() else "no models yet"))
-        elif cmd == "inventory":
-            inv = admin.inventory(fresh=True)
-            print("Chat models:")
-            for pr in inv["presets"]:
-                print(f"  {pr['id']:<20} {pr['name']:<40} {pr['status']}")
-            print("\nChat model files:")
-            for f in inv["chat_files"]:
-                print(f"  {admin.gb(f['size']):>9}  {f['rel']:<70} {', '.join(f['used_by']) or 'UNUSED'}")
-            print("\nComfyUI model folders:")
-            for c in inv["comfy"]:
-                print(f"  {admin.gb(c['size']):>9}  {c['folder']} ({len(c['files'])} files)")
-            print(
-                f"\nDisk: {admin.gb(inv['disk']['free'])} free · root helper "
-                + ("installed" if inv["helper"] else "NOT installed (sudo bash root/install.sh)")
-            )
-        elif cmd == "hf-search":
-            for m in admin.hf_search(" ".join(a for a in args if a != "--all"), "all" if "--all" in args else "gguf"):
-                print(f"  {m['id']:<60} {m['downloads'] or 0:>10,} downloads  {m['updated']}{'  (gated)' if m['gated'] else ''}")
-        elif cmd == "model-updates":
-            if args[:1] == ["check"]:
-                print(
-                    dash_post("model-updates-check", {"cards": "--cards" in args, "names": "--names" in args})
-                    + " Follow it with: hikma tasks"
-                )
-            else:
-                print("\n".join(newer.report(newer.view())))
-        elif cmd == "side-by-side":
-            names = [a for a in args if not a.startswith("--")]
-            if len(names) == 2:
-                body = {"a": names[0], "b": names[1], "blind": "--blind" in args}
-                print(dash_post("side-by-side", body) + " Follow it with: hikma tasks")
-            elif names:
-                raise HikmaError("usage: hikma side-by-side [<model> <model> [--blind]]")
-            else:
-                print("\n".join(beside.report()))
-        elif cmd == "chat-keys":
-            print("\n".join(chatkeys.report()))
-        elif cmd == "chat-key":
-            usage = HikmaError("usage: hikma chat-key new <name> [--daily <tokens>] | off|on|remove <name> | limit <name> <tokens>")
-            if len(args) < 2:
-                raise usage
-            daily = take_flag(args, "--daily")
-            what, name = args[0], args[1]
-            if what == "new":
-                made = dash_post("chat-key-create", {"name": name, "daily": daily or 0}, whole=True)
-                print(f"{made['message']}\n\n  {made['key']}\n\nAddress for apps: {chatkeys.view()['address']['local']}")
-            else:
-                key = next((k for k in chatkeys.view()["keys"] if k["name"] == name), None)
-                if not key:
-                    raise HikmaError(f"no key is called '{name}'; see: hikma chat-keys")
-                if what in ("off", "on"):
-                    print(dash_post("chat-key-set", {"id": key["id"], "on": what == "on"}))
-                elif what == "limit" and len(args) == 3:
-                    print(dash_post("chat-key-set", {"id": key["id"], "daily": args[2]}))
-                elif what == "remove":
-                    print(dash_post("chat-key-remove", {"id": key["id"]}))
-                else:
-                    raise usage
-        elif cmd == "hf-files":
-            for g in admin.hf_files(args[0])["groups"]:
-                print(
-                    f"  {admin.gb(g['size']):>9}  {g['key']}"
-                    + (f"  ({g['parts']} parts)" if g["parts"] > 1 else "")
-                    + (f"  [{g['role']}]" if g["role"] != "model" else "")
-                )
-        elif cmd == "download":
-            if len(args) < 2:
-                raise HikmaError("usage: hikma download <owner/name> <file>... [--comfy <folder>] [--as <id>] [--ctx N]")
-            opt = {}
-            rest = []
-            it = iter(args[1:])
-            for a in it:
-                if a in ("--comfy", "--as", "--ctx", "--folder"):
-                    opt[a] = next(it, None)
-                else:
-                    rest.append(a)
-            groups = {g["key"]: g for g in admin.hf_files(args[0])["groups"]}
-            files = [f["path"] for r in rest for f in (groups[r]["files"] if r in groups else [{"path": r}])]
-            body = {"repo": args[0], "files": files, "target": f"comfy:{opt['--comfy']}" if opt.get("--comfy") else "chat"}
-            if opt.get("--folder"):
-                body["folder"] = opt["--folder"]
-            if opt.get("--as"):
-                body["preset"] = {"id": opt["--as"], "ctx": int(opt["--ctx"]) if opt.get("--ctx") else None}
-            print(dash_post("download", body) + ". Follow it with: hikma tasks")
-        elif cmd == "remove-model":
-            if not args:
-                raise HikmaError("usage: hikma remove-model <id> [--delete-files]")
-            print(dash_post("preset-remove", {"id": args[0], "delete_files": "--delete-files" in args}))
-        elif cmd == "model-set":
-            print(dash_post("preset-set", model_set_body(args)))
-        elif cmd == "tasks":
-            if args[:1] == ["cancel"] and len(args) > 1:
-                print(dash_post("task-cancel", {"id": args[1]}))
-            else:
-                r = http(f"http://127.0.0.1:{DASH_PORT}/api/tasks", timeout=5)
-                if not isinstance(r, list):
-                    raise HikmaError("the dashboard service is not reachable")
-                for t in r or []:
-                    pct = f"{t['progress']:.0f}%" if t.get("progress") is not None else ""
-                    print(f"  {t['id']}  {t['status']:<9} {pct:>5}  {t['title']}\n      {t['detail']}")
-                if not r:
-                    print("No background tasks.")
-        elif cmd == "updates":
-            if args[:1] == ["install"]:
-                print(dash_post("updates-install", {}) + " Follow it with: hikma tasks")
-            else:
-                print(dash_post("updates-check", {}) + " Then: hikma tasks")
-        elif cmd == "doctor":
-            rep = doctor.report()
-            group = None
-            for i in rep["items"]:
-                if i["group"] != group:
-                    group = i["group"]
-                    print(f"\n{group}")
-                print(f"  {'✓' if i['ok'] else '–' if i['ok'] is None else '✗'} {i['name']}: {i['detail']}")
-                if i["fix"]:
-                    print(f"      → {i['fix']}")
-            t = rep["summary"]
-            print(f"\n{t['ok']} ready, {t['missing']} missing, {t['optional']} optional")
-            return 1 if t["missing"] else 0
-        elif cmd == "crashes":
-            c = blackbox.crashes()
-            for r in c["reports"]:
-                x = r["last"]
-                print(f"{datetime.fromtimestamp(r['ended']):%b %d %H:%M:%S}  {r['verdict']['title']}  (kernel {r['kernel']})")
-                if x:
-                    print(f"    last reading: GPU {x['gpu']}% {x['gpu_c']}°C {x['watts']} W, {x['free_gib']} GiB free")
-            print(c["pattern"] or ("No sudden stops." if not c["reports"] else ""))
-            cal = blackbox.power_calendar()
-            if cal["total"]:
-                busy = sorted(range(24), key=lambda h: -cal["hours"][h])[:3]
-                when = ", ".join(f"{h:02d}:00 ({cal['hours'][h]})" for h in sorted(busy) if cal["hours"][h])
-                off = f"; the power usually stayed off for about {int(cal['off_median'])} s" if cal["off_median"] is not None else ""
-                print(
-                    f"Power cuts in the last {cal['days']} days: {cal['total']} ({cal['last7']} in the last 7). Most often at {when}{off}."
-                )
-        elif cmd == "cut-off":
-            if args and args[0] in ("run", "dismiss"):
-                print(dash_post("jobs-rerun" if args[0] == "run" else "jobs-dismiss", {}))
-            else:
-                p = recovery.pending()
-                for j in (p or {}).get("jobs", []):
-                    print(f"  {j['kind']:6} {j['state']:8} {(j.get('prompt') or '')[:70]}")
-                print("Run them again: hikma cut-off run" if p else "No jobs were cut off.")
-        elif cmd == "backup":
-            print(dash_post("backup-now", {}))
-        elif cmd == "cleanup":
-            print(dash_post("cleanup", {"kind": args[0] if args else ""}))
-        elif cmd == "reboot":
-            print(dash_post("reboot", {"confirm": "restart", "force": "--force" in args}))
-        elif cmd == "events":
-            print_events(events.events(int(args[args.index("-n") + 1]) if "-n" in args else 30))
-        elif cmd == "serve":
-            server.serve(int(args[args.index("--port") + 1]) if "--port" in args else DASH_PORT)
-        elif cmd == "install":
-            from . import install  # only here: nothing else needs it
-
-            print("\n".join(install.install(start="--no-start" not in args)))
-        elif cmd == "demo":
-            from . import demo  # only here: the demo never runs inside the real dashboard
-
-            demo.serve(int(args[args.index("--port") + 1]) if "--port" in args else 8099)
-        else:
+        if cmd not in COMMANDS:
             raise HikmaError(f"unknown command '{cmd}'. Run: hikma help")
+        return COMMANDS[cmd](cmd, args, src) or 0
     except HikmaError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except IndexError:
         print("error: missing argument. Run: hikma help", file=sys.stderr)
         return 2
-    return 0
 
 
 def run() -> None:

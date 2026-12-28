@@ -23,9 +23,11 @@ import threading
 import time
 import urllib.parse
 from http.server import ThreadingHTTPServer
+from typing import Any
 
 from . import __version__, chatkeys, prefs, studio
 from .server import MANIFEST, STATIC, Handler
+from .util import HikmaError
 
 GIB = 2**30
 HOST = "ai-server.example.ts.net"
@@ -99,7 +101,7 @@ def wave(t: float, period: float, low: float, high: float, shift: float = 0.0) -
 class World:
     """The invented machine. It only lives in memory and starts from the same state every time."""
 
-    def __init__(self, now: float | None = None):
+    def __init__(self, now: float | None = None) -> None:
         self.t0 = now or time.time()
         self.loaded = "atlas"
         self.look: dict = {"theme": None, "at": None}  # the visitor's theme (POST /api/prefs)
@@ -208,7 +210,7 @@ class World:
 
     def beside_run(self, a: str, b: str, t: float, picks: list | None = None, prompts: list[str] | None = None) -> dict:
         """One finished Side by side run. With the visitor's own prompts the answers say that this is the demo."""
-        ma, mb = self.model(a), self.model(b)
+        ma, mb = (next(m for m in MODELS if m["id"] == mid) for mid in (a, b))
         answer = lambda m, text, n: {
             "text": text,
             "tps": round(m["speed"] * (0.97 + 0.02 * n), 1),
@@ -275,10 +277,11 @@ class World:
 
     def services(self) -> list[dict]:
         out = []
+        chat = self.model(self.loaded)
         for i, (name, label, kind, url) in enumerate(SERVICES):
             on = name not in self.off
             detail = {
-                "chat": f"llama.cpp · {self.model(self.loaded)['name']}" if self.loaded and on else "llama.cpp · no model loaded",
+                "chat": f"llama.cpp · {chat['name']}" if chat and on else "llama.cpp · no model loaded",
                 "speech": "Transcribe-2 (Q8_0)",
                 "comfyui": "images and video",
                 "openwebui": "chat in the browser, for the family",
@@ -1258,7 +1261,7 @@ class World:
                     "need": need,
                     "available": available,
                     "freed": freed,
-                    "replaces": [cur["id"]] if freed else [],
+                    "replaces": [cur["id"]] if cur and freed else [],
                     "reserve": 12 * GIB,
                     "left": left,
                     "comfy_job": bool(self.job()),
@@ -1286,7 +1289,7 @@ class World:
         ]
         return {"items": items, "truncated": False}
 
-    def get(self, path: str, p: dict):
+    def get(self, path: str, p: dict) -> Any:
         """The answer to a GET route, or None if the demo has no such route."""
         fixed = {
             "/api/alert-rules": {"gpu_mem": 95, "gpu_temp": 95, "cpu_temp": 95, "disk": 90, "ram_free_gib": 6},
@@ -1476,7 +1479,7 @@ class World:
         tool = next(t for t in TOOLS if t["name"] == r["tool"])
         gone = self.now() - r["start"]
         state = r.get("state") or ("queued" if gone < 0 else "done" if gone >= r["secs"] and not r.get("approve") else "running")
-        pct = None if state == "queued" else 100 if state == "done" else r.get("at", int(min(97, 100 * gone / r["secs"])))
+        pct = 0 if state == "queued" else 100 if state == "done" else r.get("at", int(min(97, 100 * gone / r["secs"])))
         steps = TOOL_STEPS[r["tool"]]
         ask, redoing = None, r.get("redo_until", 0) > self.now()
         if r.get("approve") and state == "running" and (pct >= 30 or redoing):  # the pictures are made: it waits before the clips
@@ -1491,7 +1494,7 @@ class World:
             "started": r["start"],
             "ended": None if state in ("running", "queued") else r["start"] + min(gone, r["secs"]) * (pct / 100 if state != "done" else 1),
             "by": "dashboard (phone)",
-            "progress": pct,
+            "progress": None if state == "queued" else pct,
             "text": "" if state == "queued" else "Done" if state == "done" else steps[min(len(steps) - 1, pct * len(steps) // 100)],
             **({"ask": ask} if ask else {"text": "Making the marked pictures again"} if redoing else {}),
             **({"answered": r["answered"]} if r.get("answered") else {}),
@@ -1546,9 +1549,10 @@ class World:
         r = next((r for r in self.tool_runs if r["id"] == b.get("id")), None)
         q = self.tool_run(r).get("ask") if r else None
         choice = next((c for c in q["choices"] if c["id"] == b.get("choice")), None) if q and q["id"] == b.get("ask") else None
-        if not choice:
+        if not r or not q or not choice:
             raise ValueError("that question is no longer open")
-        marks = b.get("marks") if isinstance(b.get("marks"), dict) else {}
+        given = b.get("marks")
+        marks = given if isinstance(given, dict) else {}
         if choice["marks"]:
             if not marks or not set(marks) <= {it["id"] for it in q["items"]}:
                 raise ValueError(f"mark at least one item for “{choice['label']}”")
@@ -1643,9 +1647,8 @@ class World:
 
     def now_view(self) -> dict:
         s, now = self.status(), self.now()
-        c, job = s["comfy"], None
-        if c.get("running"):
-            j = self.job()
+        c, j, job = s["comfy"], self.job(), None
+        if c.get("running") and j:
             t = TEMPLATES[j["tpl"]]
             before = usual(t[5], t[5] * 0.02, t[6], t[5] / 20)
             job = {
@@ -1745,264 +1748,318 @@ class World:
         }
 
     def post(self, name: str, b: dict) -> str | dict:
-        """Carry out an action on the invented machine. Most only say that the demo changes nothing."""
-        if name == "mode":
-            mode = self.chosen = b.get("mode")
-            if mode == "chat":
-                self.off -= {"chat"}
-                self.loaded = self.default_model
-            elif mode == "video":
-                plan = self.mode_plan()
-                self.off -= {"comfyui"}
-                if plan["model"] and not plan["unload"] and not b.get("unload"):
-                    self.say("mode", f"Switched to video mode: {plan['label']} stays loaded, video jobs fit beside it")
-                    return plan["text"]
-                self.loaded = None
-            elif mode == "on":
-                self.off.clear()
-                self.loaded = self.loaded or self.default_model
-            elif mode == "off":
-                self.off |= {"chat", "comfyui", "speech"}
-                self.loaded = None
-            else:
-                raise ValueError("mode must be chat, video, on or off")
-            self.say("mode", f"Switched to {mode} mode")
-            return f"Switched to {mode} mode"
-        if name == "model":
-            m = self.model(b.get("model"))
-            if not m:
-                raise ValueError("no such model")
-            self.loaded = m["id"] if b.get("action") == "load" else None if self.loaded == m["id"] else self.loaded
-            done = "loaded" if b.get("action") == "load" else "unloaded"
-            self.say("model", f"Chat model {m['name']} ({m['id']}) {done}")
-            return f"{m['name']} {done}"
-        if name == "service":
-            svc = b.get("name")
-            if svc not in [s[0] for s in SERVICES]:
-                raise ValueError("no such service")
-            if b.get("action") == "stop":
-                self.off.add(svc)
-                self.loaded = None if svc == "chat" else self.loaded
-            else:
-                self.off.discard(svc)
-            label = next(s[1] for s in SERVICES if s[0] == svc)
-            self.say("service", f"{label} {'stopped' if b.get('action') == 'stop' else 'started'}")
-            return f"{label}: {b.get('action')}"
-        if name == "power":
-            self.power = b.get("profile") if b.get("profile") in ("performance", "balanced", "power-saver") else self.power
-            return f"Power profile: {self.power}"
-        if name == "settings":
-            if b.get("default_model") and self.model(b["default_model"]):
-                self.default_model = b["default_model"]
-            self.recovery = {**self.recovery, **(b.get("recovery") or {})}
-            return "Saved"
-        if name == "notify":
-            self.notify_on = bool(b.get("enabled", self.notify_on))
-            return "Saved"
-        if name == "create":
-            tpl = next((i for i, t in enumerate(TEMPLATES) if t[0] == b.get("template")), None)
-            if tpl is None:
-                raise ValueError("choose a template")
-            if "comfyui" in self.off:
-                raise ValueError("ComfyUI is not running; start it on the System page or switch to Video mode")
-            fit = self.create_fit(b.get("template"))
-            if not fit["fits"] and not b.get("force"):
-                raise ValueError(fit["text"])
-            count = max(1, min(int(b.get("count", 1)), 8))
-            with self.lock:
-                for _ in range(count):
-                    start = max(self.now(), self.jobs[-1]["start"] + self.jobs[-1]["secs"]) if self.jobs else self.now()
-                    self.jobs.append({"id": f"demo{len(self.jobs)}{int(self.now() * 10) % 100000}", "tpl": tpl, "start": start, "secs": 30})
-            self.say("action", f"Queued {count} {TEMPLATES[tpl][2]} job{'s' if count > 1 else ''} from template {TEMPLATES[tpl][1]}")
-            return f"Queued {count} job{'s' if count > 1 else ''}"
-        if name == "create-later":
-            from .studio import due_time  # a pure function: it reads nothing
+        """Carry out an action on the invented machine: do_<action> below. Most only say that the demo changes nothing."""
+        act = getattr(self, "do_" + name.replace("-", "_"), None)
+        return act(b) if act else "This is the demo: nothing was changed."
 
-            tpl = next((t for t in TEMPLATES if t[0] == b.get("template")), None)
-            if not tpl:
-                raise ValueError("choose a template")
-            try:
-                due = due_time(str(b.get("at", "")), self.now())
-            except Exception as e:
-                raise ValueError(str(e)) from e
-            self.held.append(
-                {
-                    "id": f"held{len(self.held)}{int(self.now()) % 10000}",
-                    "title": tpl[1],
-                    "due": due,
-                    "added": self.now(),
-                    "count": max(1, min(int(b.get("count", 1)), 8)),
-                }
-            )
-            return f"It will be queued at {time.strftime('%H:%M', time.localtime(due))}"
-        if name == "held-cancel":
-            if not any(h["id"] == b.get("id") for h in self.held):
-                raise ValueError("that job is no longer waiting")
-            self.held = [h for h in self.held if h["id"] != b.get("id")]
-            return "Cancelled"
-        if name == "model-updates-check":
-            self.newer_checked = self.now()
-            return "Looking for newer models. The list on the Models page fills in when it is done."
-        if name == "model-picture":
-            return "Kept"
-        if name == "chat-key-create":
-            title = str(b.get("name", "")).strip()[:60]
-            if not title or any(k["name"] == title for k in self.chat_keys):
-                raise ValueError("give the key a name that no other key has")
-            self.chat_keys.append(self.chat_key(title, 0, max(0, int(b.get("daily") or 0)), on=True, hours=None, share=0))
-            return {"message": f"Key '{title}' made. Copy it now: it is shown only once.", "key": "hkc_demo-" + "0" * 34}
-        if name in ("chat-key-set", "chat-key-remove"):
-            key = next((k for k in self.chat_keys if k["id"] == b.get("id")), None)
-            if not key:
-                raise ValueError("no such key")
-            if name == "chat-key-remove":
-                self.chat_keys.remove(key)
-                return f"Key '{key['name']}' removed"
-            if "on" in b:
-                key["on"] = bool(b["on"])
-            if "daily" in b:
-                key["daily"] = max(0, int(b["daily"] or 0))
-            return f"Key '{key['name']}' changed"
-        if name == "side-by-side":
-            one, two = str(b.get("a", "")), str(b.get("b", ""))
-            if not self.model(one) or not self.model(two) or one == two:
-                raise ValueError("choose two different models")
-            run = self.beside_run(one, two, self.now(), prompts=self.beside_prompts or None)
-            run["blind"] = b.get("blind") is True
-            self.beside_runs = [run, *self.beside_runs[:19]]
-            return "Started: in the demo the run is finished at once, with made-up answers."
-        if name == "side-by-side-pick":
-            run = next((r for r in self.beside_runs if r["id"] == b.get("id")), None)
-            if not run or not 0 <= int(b.get("row", -1)) < len(run["rows"]) or b.get("pick") not in ("a", "b", "same", "", None):
-                raise ValueError("no such prompt in that run")
-            run["rows"][int(b["row"])]["pick"] = b.get("pick") or None
-            return "Kept"
-        if name == "side-by-side-prompts":
-            self.beside_prompts = [str(p).strip()[:4000] for p in b.get("prompts") or [] if str(p).strip()][:12]
-            return "Saved" if self.beside_prompts else "The example prompts are back"
-        if name == "side-by-side-remove":
-            self.beside_runs = [r for r in self.beside_runs if r["id"] != b.get("id")]
-            return "Removed"
-        if name == "model-updates-hide":
-            key = str(b.get("key", ""))
-            self.newer_hidden = [k for k in self.newer_hidden if k != key] + ([key] if b.get("on", True) else [])
-            return "Hidden" if b.get("on", True) else "Shown again"
-        if name == "model-updates-set":
-            self.newer_words = [w for w in re.split(r"[,\s]+", str(b.get("words", ""))) if w][:8]
-            return "Saved"
-        if name == "model-origin":
-            return "Saved"
-        if name == "model-note":
-            if not self.model(b.get("id")):
-                raise ValueError("no such model")
-            self.notes[b["id"]] = " ".join(str(b.get("note", "")).split())[:200]
-            return "Saved"
-        if name == "gpu-claim":
-            minutes = float(b.get("minutes") or 30)
-            if not 1 <= minutes <= 720:
-                raise ValueError("book the GPU for 1 to 720 minutes")
-            self.claim = {"id": "demo1", "by": "you", "why": " ".join(str(b.get("why", "")).split())[:120], "since": self.now()}
-            self.claim["until"] = self.now() + minutes * 60
-            when = time.strftime("%H:%M", time.localtime(self.claim["until"]))
-            self.say("action", f"GPU booked by you until {when}")
-            return f"The GPU is booked by you until {when}"
-        if name == "gpu-release":
-            self.claim = None
-            return "The GPU is free to book again"
-        if name == "live-preview":
-            self.preview_on = bool(b.get("on"))
-            return (
-                "Live preview is on for the jobs you queue from now on. Each step takes a little longer."
-                if self.preview_on
-                else "Live preview is off"
-            )
-        if name == "tool-run":
-            steps = [b, *(b.get("then") if isinstance(b.get("then"), list) else [])][:6]
-            tools = [next((t for t in TOOLS if t["name"] == x.get("tool")), None) if isinstance(x, dict) else None for x in steps]
-            if not all(tools):
-                raise ValueError("no such tool")
-            tool, wait = tools[0], bool(b.get("queue") or b.get("at"))
-            live = [r for r in self.tools()["runs"] if r["status"] in ("running", "queued")]
-            if not wait and any(r["tool"] == tool["name"] for r in live if r["status"] == "running"):
-                raise ValueError(f"{tool['label']} is already running; wait for it or cancel it")
-            start = max([self.now()] + [r["started"] + TOOL_SECS[r["tool"]] / 45 for r in live]) if wait else self.now()
-            before = None
-            for i, (x, t) in enumerate(zip(steps, tools, strict=True)):
-                values = x.get("values") if isinstance(x.get("values"), dict) else {}
-                into = None
-                if i:
-                    files = [f["name"] for f in t["fields"] if f["kind"] == "file"]
-                    into = x.get("into") if x.get("into") in files else files[0] if len(files) == 1 else None
-                    if not into:
-                        raise ValueError(
-                            f"{t['label']} takes no file"
-                            if not files
-                            else f"{t['label']}: say which of its files is the result of the step before"
-                        )
-                for f in t["fields"]:
-                    if f["required"] and f["name"] != into and values.get(f["name"]) in (None, ""):
-                        raise ValueError(f"{f['label']}: this is needed")
-                shown = {
-                    k: (v.get("name") or v.get("output") or "file")
-                    if isinstance(v, dict)
-                    else v
-                    if v is True
-                    else ", ".join(map(str, v))[:300]
-                    if isinstance(v, list)
-                    else str(v)[:300]
-                    for k, v in values.items()
-                    if v not in (None, "", False, [])
-                }
-                if into:
-                    shown[into] = "the result of the step before"
-                rid = f"run{len(self.tool_runs) + 1}{int(self.now()) % 1000}"
-                run = {"id": rid, "tool": t["name"], "start": start, "secs": 20, "shown": shown, "results": ["video/paper_boat_00002_.mp4"]}
-                if t["name"] == "film" and values.get("approve") is True:
-                    run["approve"] = True  # it stops after its pictures and asks
-                if before:
-                    run["after"] = before
-                self.tool_runs.insert(0, run)
-                before, start = rid, start + 20
-            if wait:
-                self.say("action", f"{tool['label']} added to the queue")
-                return f"{tool['label']} waits in the queue"
-            self.say("job", f"{tool['label']} started")
-            return f"{tool['label']} started"
-        if name == "tool-answer":
-            return self.tool_answer(b)
-        if name == "prefs":
-            self.look = {"theme": prefs.clean(b.get("theme")), "at": round(time.time(), 3)}
-            return dict(self.look)
-        if name == "page-error":
-            self.say("error", f"A part of the page stopped working ({b.get('where')}): {b.get('error')}")
-            return "Noted"
-        if name in ("tool-cancel", "tool-resume", "tool-forget"):
-            r = next((r for r in self.tool_runs if r["id"] == b.get("id")), None)
-            if name == "tool-forget":
-                live = {x["id"] for x in self.tools()["runs"] if x["status"] == "running"}
-                gone = b.get("ids") or ([b["id"]] if b.get("id") else None)
-                self.tool_runs = [x for x in self.tool_runs if x["id"] in live or (gone is not None and x["id"] not in gone)]
-                return "Removed from the list"
-            if not r:
-                raise ValueError("no such run")
-            if name == "tool-cancel":
-                waited = self.tool_run(r)["status"] == "queued"
-                r.update(state="cancelled", at=self.tool_run(r)["progress"] or 0)
-                return "Taken off the queue" if waited else f"{self.tool_run(r)['label']} stopped"
-            done = r.pop("at", 0)
-            r.pop("state", None)
-            r.update(
-                start=self.now() - 20 * done / 100,
-                secs=20,
-                resumes=r.get("resumes", 0) + 1,
-                results=r.get("results") or ["lighthouse_00001_.png"],
-            )
-            return f"{self.tool_run(r)['label']} carries on where it stopped"
-        if name in ("comfy-cancel", "comfy-clear"):
-            with self.lock:
-                self.jobs = [] if name == "comfy-clear" else self.jobs[1:]
-            return "Cancelled"
-        return "This is the demo: nothing was changed."
+    def do_mode(self, b: dict) -> str | dict:
+        mode = self.chosen = b.get("mode")
+        if mode == "chat":
+            self.off -= {"chat"}
+            self.loaded = self.default_model
+        elif mode == "video":
+            plan = self.mode_plan()
+            self.off -= {"comfyui"}
+            if plan["model"] and not plan["unload"] and not b.get("unload"):
+                self.say("mode", f"Switched to video mode: {plan['label']} stays loaded, video jobs fit beside it")
+                return plan["text"]
+            self.loaded = None
+        elif mode == "on":
+            self.off.clear()
+            self.loaded = self.loaded or self.default_model
+        elif mode == "off":
+            self.off |= {"chat", "comfyui", "speech"}
+            self.loaded = None
+        else:
+            raise ValueError("mode must be chat, video, on or off")
+        self.say("mode", f"Switched to {mode} mode")
+        return f"Switched to {mode} mode"
+
+    def do_model(self, b: dict) -> str | dict:
+        m = self.model(b.get("model"))
+        if not m:
+            raise ValueError("no such model")
+        self.loaded = m["id"] if b.get("action") == "load" else None if self.loaded == m["id"] else self.loaded
+        done = "loaded" if b.get("action") == "load" else "unloaded"
+        self.say("model", f"Chat model {m['name']} ({m['id']}) {done}")
+        return f"{m['name']} {done}"
+
+    def do_service(self, b: dict) -> str | dict:
+        svc = str(b.get("name"))
+        if svc not in [s[0] for s in SERVICES]:
+            raise ValueError("no such service")
+        if b.get("action") == "stop":
+            self.off.add(svc)
+            self.loaded = None if svc == "chat" else self.loaded
+        else:
+            self.off.discard(svc)
+        label = next(s[1] for s in SERVICES if s[0] == svc)
+        self.say("service", f"{label} {'stopped' if b.get('action') == 'stop' else 'started'}")
+        return f"{label}: {b.get('action')}"
+
+    def do_power(self, b: dict) -> str | dict:
+        self.power = b.get("profile") if b.get("profile") in ("performance", "balanced", "power-saver") else self.power
+        return f"Power profile: {self.power}"
+
+    def do_settings(self, b: dict) -> str | dict:
+        if b.get("default_model") and self.model(b["default_model"]):
+            self.default_model = b["default_model"]
+        self.recovery = {**self.recovery, **(b.get("recovery") or {})}
+        return "Saved"
+
+    def do_notify(self, b: dict) -> str | dict:
+        self.notify_on = bool(b.get("enabled", self.notify_on))
+        return "Saved"
+
+    def do_create(self, b: dict) -> str | dict:
+        tpl = next((i for i, t in enumerate(TEMPLATES) if t[0] == b.get("template")), None)
+        if tpl is None:
+            raise ValueError("choose a template")
+        if "comfyui" in self.off:
+            raise ValueError("ComfyUI is not running; start it on the System page or switch to Video mode")
+        fit = self.create_fit(b.get("template"))
+        if not fit["fits"] and not b.get("force"):
+            raise ValueError(fit["text"])
+        count = max(1, min(int(b.get("count", 1)), 8))
+        with self.lock:
+            for _ in range(count):
+                start = max(self.now(), self.jobs[-1]["start"] + self.jobs[-1]["secs"]) if self.jobs else self.now()
+                self.jobs.append({"id": f"demo{len(self.jobs)}{int(self.now() * 10) % 100000}", "tpl": tpl, "start": start, "secs": 30})
+        self.say("action", f"Queued {count} {TEMPLATES[tpl][2]} job{'s' if count > 1 else ''} from template {TEMPLATES[tpl][1]}")
+        return f"Queued {count} job{'s' if count > 1 else ''}"
+
+    def do_create_later(self, b: dict) -> str | dict:
+        from .studio import due_time  # a pure function: it reads nothing
+
+        tpl = next((t for t in TEMPLATES if t[0] == b.get("template")), None)
+        if not tpl:
+            raise ValueError("choose a template")
+        try:
+            due = due_time(str(b.get("at", "")), self.now())
+        except (HikmaError, ValueError) as e:
+            raise ValueError(str(e)) from e
+        self.held.append(
+            {
+                "id": f"held{len(self.held)}{int(self.now()) % 10000}",
+                "title": tpl[1],
+                "due": due,
+                "added": self.now(),
+                "count": max(1, min(int(b.get("count", 1)), 8)),
+            }
+        )
+        return f"It will be queued at {time.strftime('%H:%M', time.localtime(due))}"
+
+    def do_held_cancel(self, b: dict) -> str | dict:
+        if not any(h["id"] == b.get("id") for h in self.held):
+            raise ValueError("that job is no longer waiting")
+        self.held = [h for h in self.held if h["id"] != b.get("id")]
+        return "Cancelled"
+
+    def do_model_updates_check(self, b: dict) -> str | dict:
+        self.newer_checked = self.now()
+        return "Looking for newer models. The list on the Models page fills in when it is done."
+
+    def do_model_picture(self, b: dict) -> str | dict:
+        return "Kept"
+
+    def do_chat_key_create(self, b: dict) -> str | dict:
+        title = str(b.get("name", "")).strip()[:60]
+        if not title or any(k["name"] == title for k in self.chat_keys):
+            raise ValueError("give the key a name that no other key has")
+        self.chat_keys.append(self.chat_key(title, 0, max(0, int(b.get("daily") or 0)), on=True, hours=None, share=0))
+        return {"message": f"Key '{title}' made. Copy it now: it is shown only once.", "key": "hkc_demo-" + "0" * 34}
+
+    def _chat_change(self, b: dict, name: str) -> str | dict:
+        key = next((k for k in self.chat_keys if k["id"] == b.get("id")), None)
+        if not key:
+            raise ValueError("no such key")
+        if name == "chat-key-remove":
+            self.chat_keys.remove(key)
+            return f"Key '{key['name']}' removed"
+        if "on" in b:
+            key["on"] = bool(b["on"])
+        if "daily" in b:
+            key["daily"] = max(0, int(b["daily"] or 0))
+        return f"Key '{key['name']}' changed"
+
+    def do_chat_key_set(self, b: dict) -> str | dict:
+        return self._chat_change(b, "chat-key-set")
+
+    def do_chat_key_remove(self, b: dict) -> str | dict:
+        return self._chat_change(b, "chat-key-remove")
+
+    def do_side_by_side(self, b: dict) -> str | dict:
+        one, two = str(b.get("a", "")), str(b.get("b", ""))
+        if not self.model(one) or not self.model(two) or one == two:
+            raise ValueError("choose two different models")
+        run = self.beside_run(one, two, self.now(), prompts=self.beside_prompts or None)
+        run["blind"] = b.get("blind") is True
+        self.beside_runs = [run, *self.beside_runs[:19]]
+        return "Started: in the demo the run is finished at once, with made-up answers."
+
+    def do_side_by_side_pick(self, b: dict) -> str | dict:
+        run = next((r for r in self.beside_runs if r["id"] == b.get("id")), None)
+        if not run or not 0 <= int(b.get("row", -1)) < len(run["rows"]) or b.get("pick") not in ("a", "b", "same", "", None):
+            raise ValueError("no such prompt in that run")
+        run["rows"][int(b["row"])]["pick"] = b.get("pick") or None
+        return "Kept"
+
+    def do_side_by_side_prompts(self, b: dict) -> str | dict:
+        self.beside_prompts = [str(p).strip()[:4000] for p in b.get("prompts") or [] if str(p).strip()][:12]
+        return "Saved" if self.beside_prompts else "The example prompts are back"
+
+    def do_side_by_side_remove(self, b: dict) -> str | dict:
+        self.beside_runs = [r for r in self.beside_runs if r["id"] != b.get("id")]
+        return "Removed"
+
+    def do_model_updates_hide(self, b: dict) -> str | dict:
+        key = str(b.get("key", ""))
+        self.newer_hidden = [k for k in self.newer_hidden if k != key] + ([key] if b.get("on", True) else [])
+        return "Hidden" if b.get("on", True) else "Shown again"
+
+    def do_model_updates_set(self, b: dict) -> str | dict:
+        self.newer_words = [w for w in re.split(r"[,\s]+", str(b.get("words", ""))) if w][:8]
+        return "Saved"
+
+    def do_model_origin(self, b: dict) -> str | dict:
+        return "Saved"
+
+    def do_model_note(self, b: dict) -> str | dict:
+        if not self.model(b.get("id")):
+            raise ValueError("no such model")
+        self.notes[b["id"]] = " ".join(str(b.get("note", "")).split())[:200]
+        return "Saved"
+
+    def do_gpu_claim(self, b: dict) -> str | dict:
+        minutes = float(b.get("minutes") or 30)
+        if not 1 <= minutes <= 720:
+            raise ValueError("book the GPU for 1 to 720 minutes")
+        self.claim = {"id": "demo1", "by": "you", "why": " ".join(str(b.get("why", "")).split())[:120], "since": self.now()}
+        self.claim["until"] = self.now() + minutes * 60
+        when = time.strftime("%H:%M", time.localtime(self.claim["until"]))
+        self.say("action", f"GPU booked by you until {when}")
+        return f"The GPU is booked by you until {when}"
+
+    def do_gpu_release(self, b: dict) -> str | dict:
+        self.claim = None
+        return "The GPU is free to book again"
+
+    def do_live_preview(self, b: dict) -> str | dict:
+        self.preview_on = bool(b.get("on"))
+        return (
+            "Live preview is on for the jobs you queue from now on. Each step takes a little longer."
+            if self.preview_on
+            else "Live preview is off"
+        )
+
+    def do_tool_run(self, b: dict) -> str | dict:
+        then = b.get("then")
+        steps = [x for x in [b, *(then if isinstance(then, list) else [])][:6] if isinstance(x, dict)]
+        tools = [t for x in steps for t in TOOLS if t["name"] == x.get("tool")]
+        if len(tools) != len(steps):
+            raise ValueError("no such tool")
+        tool, wait = tools[0], bool(b.get("queue") or b.get("at"))
+        live = [r for r in self.tools()["runs"] if r["status"] in ("running", "queued")]
+        if not wait and any(r["tool"] == tool["name"] for r in live if r["status"] == "running"):
+            raise ValueError(f"{tool['label']} is already running; wait for it or cancel it")
+        start = max([self.now()] + [r["started"] + TOOL_SECS[r["tool"]] / 45 for r in live]) if wait else self.now()
+        before = None
+        for i, (x, t) in enumerate(zip(steps, tools, strict=True)):
+            values, into = x.get("values"), None
+            if not isinstance(values, dict):
+                values = {}
+            if i:
+                files = [f["name"] for f in t["fields"] if f["kind"] == "file"]
+                into = x.get("into") if x.get("into") in files else files[0] if len(files) == 1 else None
+                if not into:
+                    raise ValueError(
+                        f"{t['label']} takes no file"
+                        if not files
+                        else f"{t['label']}: say which of its files is the result of the step before"
+                    )
+            for f in t["fields"]:
+                if f["required"] and f["name"] != into and values.get(f["name"]) in (None, ""):
+                    raise ValueError(f"{f['label']}: this is needed")
+            shown = {
+                k: (v.get("name") or v.get("output") or "file")
+                if isinstance(v, dict)
+                else v
+                if v is True
+                else ", ".join(map(str, v))[:300]
+                if isinstance(v, list)
+                else str(v)[:300]
+                for k, v in values.items()
+                if v not in (None, "", False, [])
+            }
+            if into:
+                shown[into] = "the result of the step before"
+            rid = f"run{len(self.tool_runs) + 1}{int(self.now()) % 1000}"
+            run = {"id": rid, "tool": t["name"], "start": start, "secs": 20, "shown": shown, "results": ["video/paper_boat_00002_.mp4"]}
+            if t["name"] == "film" and values.get("approve") is True:
+                run["approve"] = True  # it stops after its pictures and asks
+            if before:
+                run["after"] = before
+            self.tool_runs.insert(0, run)
+            before, start = rid, start + 20
+        if wait:
+            self.say("action", f"{tool['label']} added to the queue")
+            return f"{tool['label']} waits in the queue"
+        self.say("job", f"{tool['label']} started")
+        return f"{tool['label']} started"
+
+    def do_tool_answer(self, b: dict) -> str | dict:
+        return self.tool_answer(b)
+
+    def do_prefs(self, b: dict) -> str | dict:
+        self.look = {"theme": prefs.clean(b.get("theme")), "at": round(time.time(), 3)}
+        return dict(self.look)
+
+    def do_page_error(self, b: dict) -> str | dict:
+        self.say("error", f"A part of the page stopped working ({b.get('where')}): {b.get('error')}")
+        return "Noted"
+
+    def _tool_change(self, b: dict, name: str) -> str | dict:
+        r = next((r for r in self.tool_runs if r["id"] == b.get("id")), None)
+        if name == "tool-forget":
+            live = {x["id"] for x in self.tools()["runs"] if x["status"] == "running"}
+            gone = b.get("ids") or ([b["id"]] if b.get("id") else None)
+            self.tool_runs = [x for x in self.tool_runs if x["id"] in live or (gone is not None and x["id"] not in gone)]
+            return "Removed from the list"
+        if not r:
+            raise ValueError("no such run")
+        if name == "tool-cancel":
+            waited = self.tool_run(r)["status"] == "queued"
+            r.update(state="cancelled", at=self.tool_run(r)["progress"] or 0)
+            return "Taken off the queue" if waited else f"{self.tool_run(r)['label']} stopped"
+        done = r.pop("at", 0)
+        r.pop("state", None)
+        r.update(
+            start=self.now() - 20 * done / 100,
+            secs=20,
+            resumes=r.get("resumes", 0) + 1,
+            results=r.get("results") or ["lighthouse_00001_.png"],
+        )
+        return f"{self.tool_run(r)['label']} carries on where it stopped"
+
+    def do_tool_cancel(self, b: dict) -> str | dict:
+        return self._tool_change(b, "tool-cancel")
+
+    def do_tool_resume(self, b: dict) -> str | dict:
+        return self._tool_change(b, "tool-resume")
+
+    def do_tool_forget(self, b: dict) -> str | dict:
+        return self._tool_change(b, "tool-forget")
+
+    def _comfy_change(self, b: dict, name: str) -> str | dict:
+        with self.lock:
+            self.jobs = [] if name == "comfy-clear" else self.jobs[1:]
+        return "Cancelled"
+
+    def do_comfy_cancel(self, b: dict) -> str | dict:
+        return self._comfy_change(b, "comfy-cancel")
+
+    def do_comfy_clear(self, b: dict) -> str | dict:
+        return self._comfy_change(b, "comfy-clear")
 
 
 def _f(name: str, kind: str, label: str, required: bool = False, hint: str = "", **more) -> dict:
@@ -2068,13 +2125,13 @@ TOOLS = [  # what an owner might list in the settings: scripts that chain severa
                 other=False,
                 options=["Amal", "Idris", "Noor"],
                 sounds=["Amal", "Idris", "Noor"],
-                **{"from": "voices"},
                 notes={
                     "Amal": "a young woman, clear and warm",
                     "Idris": "a man in his forties, deep and calm",
                     "Noor": "copied from a recording",
                 },
-            ),
+            )
+            | {"from": "voices"},
             _f(
                 "voice",
                 "text",
@@ -2369,19 +2426,19 @@ class DemoHandler(Handler):
 
     world: World
 
-    def identity(self):
+    def identity(self) -> dict | None:
         host = (self.headers.get("Host") or "").split(":")[0]
         if host not in ("127.0.0.1", "localhost") or self.client_address[0] != "127.0.0.1":
             return None  # the demo is for the computer it runs on
         return {"role": "admin", "who": "demo"}
 
-    def source(self):
+    def source(self) -> str:
         return "dashboard (this computer)"
 
-    def log_message(self, fmt, *args):
+    def log_message(self, format, *args) -> None:
         pass
 
-    def get(self):
+    def get(self) -> Any:
         if not self.allowed():
             return self.send(403, {"error": "forbidden: open the demo from the computer it runs on"})
         parsed = urllib.parse.urlsplit(self.path)
@@ -2411,7 +2468,7 @@ class DemoHandler(Handler):
             return self.send(400, {"error": str(e)})
         return self.send(404, {"error": "not in the demo"}) if body is None else self.send(200, body)
 
-    def post(self):
+    def post(self) -> None:
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")) or not self.demo_origin():
@@ -2433,13 +2490,13 @@ class DemoHandler(Handler):
         except (ValueError, TypeError) as e:
             return self.send(400, {"ok": False, "error": str(e)})
 
-    def demo_origin(self):
+    def demo_origin(self) -> bool:
         site, origin = self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")
         if site and site not in ("same-origin", "none"):
             return False
         return not origin or urllib.parse.urlsplit(origin).hostname in ("127.0.0.1", "localhost")
 
-    def stream(self):
+    def stream(self) -> None:
         """A canned reply, sent the way the chat server streams one."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")

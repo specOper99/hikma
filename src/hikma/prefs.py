@@ -11,10 +11,12 @@ import json
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from . import store, tailscale
 from .config import DATA
+from .shapes import SavedTheme
 from .util import HikmaError
 
 LOOKS = ("instrument", "paper", "terminal")
@@ -35,7 +37,7 @@ _lock = threading.Lock()
 HERE = "this machine"  # what server.py calls a request made on the machine itself
 
 
-def _file():
+def _file() -> Path:
     return DATA / "prefs.json"
 
 
@@ -67,7 +69,7 @@ def clean(theme: Any) -> dict[str, Any]:
     return out
 
 
-def read(ident: dict) -> dict[str, Any]:
+def read(ident: dict) -> SavedTheme:
     """{"theme": the settings or None, "at": when they were saved}"""
     people = store.read_json(_file(), {}).get("people", {})
     who = person(ident)

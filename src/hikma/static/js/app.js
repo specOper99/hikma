@@ -46,21 +46,24 @@ export function App() {
   }, []);
   /* The theme goes with the login: a change here is sent to the server a moment later, and one made on another device
      arrives with the status (me.theme_at says when it was saved). A device with a theme of its own does neither. */
-  const themeAt = useRef(theme.fromPage()?.at || 0), sending = useRef(null);
+  const themeAt = useRef(theme.fromPage()?.at || 0), sending = useRef(null), changes = useRef(0);  // changes: made here, counted
   const sendTheme = useCallback(() => {
     clearTimeout(sending.current);
-    sending.current = setTimeout(async () => {
+    const mine = sending.current = setTimeout(async () => {
       try { const d = await api("prefs", { theme: theme.only(prefsRef.current) }); if (d.at) themeAt.current = d.at; } catch (e) { /* it stays in this browser, and the next change tries again */ }
-      sending.current = null;
+      if (sending.current === mine) sending.current = null;  // unless another change waits already
     }, 400);
   }, []);
   const setPref = useCallback((patch) => {
     const n = { ...prefsRef.current, ...patch };
     prefsRef.current = n; savePrefs(n); setPrefs(n);
-    if (!n.ownTheme && Object.keys(theme.only(patch)).length) sendTheme();
+    if (!Object.keys(theme.only(patch)).length) return;
+    changes.current++;
+    if (!n.ownTheme) sendTheme();
   }, []);
   const takeTheme = useCallback(async () => {
-    const d = await api("prefs").catch(() => null);
+    const before = changes.current, d = await api("prefs").catch(() => null);
+    if (changes.current !== before) return true;  // changed here while the answer was on its way: this change is the newer one
     if (!d || !d.theme) return false;
     themeAt.current = d.at;
     const n = { ...prefsRef.current, ...theme.DEFAULTS, ...theme.only(d.theme) };

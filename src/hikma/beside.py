@@ -16,6 +16,7 @@ import random
 import threading
 import time
 import uuid
+from collections.abc import Mapping, Sequence
 
 from . import admin, booking, comfy, events, llm, store
 from .config import DATA, LLAMA
@@ -102,7 +103,7 @@ def running() -> dict | None:
     return next((t for t in admin.TASKS.values() if t["kind"] == "beside" and t["status"] == "running"), None)
 
 
-def refusal(a: str, b: str, ms: list[dict], comfy_state: dict | None = None) -> str | None:
+def refusal(a: str, b: str, ms: Sequence[Mapping], comfy_state: dict | None = None) -> str | None:
     """Why a run cannot start now, in words, or None."""
     ids = {m["id"] for m in ms}
     for m in (a, b):
@@ -257,11 +258,11 @@ def pick(body: dict, source: str = "hikma") -> str:
     if choice not in (*PICKS, None):
         raise HikmaError("pick must be a, b or same")
     try:
-        i = int(body.get("row"))
+        i = int(body.get("row", ""))
     except (TypeError, ValueError):
         raise HikmaError("row must be a number") from None
 
-    def put(r):
+    def put(r) -> None:
         if not 0 <= i < len(r["rows"]):
             raise HikmaError("no such prompt in that run")
         r["rows"][i]["pick"] = choice

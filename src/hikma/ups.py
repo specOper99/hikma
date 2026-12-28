@@ -11,7 +11,7 @@ import shutil
 import threading
 import time
 
-from . import events, settings, store
+from . import events, log, settings, store
 from .config import DATA
 from .util import HikmaError, read, run
 
@@ -144,8 +144,8 @@ def _loop() -> None:
     while True:
         try:
             step(read_ups(), time.time())
-        except Exception as e:  # a UPS that answers oddly must not stop the watching
-            print(f"ups: {e}", flush=True)
+        except Exception as e:  # noqa: BLE001 - a UPS that answers oddly must not stop the watching
+            log.error("ups", "a reading failed", e)
         time.sleep(10 if _state["v"] else 60)
 
 

@@ -2,7 +2,6 @@
 
 import collections
 import json
-import sys
 import threading
 import time
 
@@ -15,6 +14,7 @@ from . import (
     jobmem,
     ledger,
     llm,
+    log,
     modes,
     notify,
     preview,
@@ -29,10 +29,10 @@ from . import (
     ups,
 )
 from .config import COMFY, DATA, SERVICES
-from .util import http, read
+from .util import BAD_DATA, http, read
 
 
-def alerts(s):
+def alerts(s) -> list:
     a = []
     r = settings.alert_rules()
     g = s["machine"].get("gpu") or {}
@@ -101,7 +101,7 @@ def alerts(s):
     return a
 
 
-def status(full=True):
+def status(full=True) -> dict:
     svcs = [services.service_status(n) for n in SERVICES]
     s = {
         "host": tailscale.tailscale_info().get("dns"),
@@ -151,7 +151,7 @@ HISTORY = collections.deque(maxlen=2160)  # 6 hours at 10 s
 RECENT = DATA / "recent-actions.json"  # shared by the CLI and the dashboard, to avoid double-logging
 
 
-def note_action(key):
+def note_action(key) -> None:
     d = store.read_json(RECENT, {}, backup=False)
     now = time.time()
     d = {k: v for k, v in d.items() if now - v < 300}
@@ -159,14 +159,14 @@ def note_action(key):
     store.write_json(RECENT, d, backup=False)
 
 
-def recently_acted(key, window=45):
+def recently_acted(key, window=45) -> bool:
     try:
         return time.time() - json.loads(read(RECENT, "{}") or "{}").get(key, 0) < window
-    except Exception:
+    except BAD_DATA:
         return False
 
 
-def detect_changes(prev, cur):
+def detect_changes(prev, cur) -> None:
     if not prev:
         return
     ps = {v["name"]: v for v in prev["services"]}
@@ -226,19 +226,19 @@ def detect_changes(prev, cur):
 HISTORY_FILE = DATA / "history.json"
 
 
-def load_history():
+def load_history() -> None:
     try:
         cutoff = time.time() - 21600
         HISTORY.extend(r for r in store.read_json(HISTORY_FILE, []) if r[0] > cutoff)
-    except Exception:
+    except BAD_DATA:
         pass
 
 
-def save_history():
+def save_history() -> None:
     try:
         store.write_json(HISTORY_FILE, list(HISTORY), indent=None)
-    except Exception:
-        pass
+    except OSError as e:
+        log.warning("history", "the chart history could not be saved", e)
 
 
 _alerted = {}  # alert key -> when it was last logged (and pushed)
@@ -249,7 +249,7 @@ ALERT_HOLD = 30  # seconds an alert must last before it is logged and pushed  # 
 LATEST = None  # the sampler's newest snapshot, for the black box
 
 
-def follow(cur):
+def follow(cur) -> None:
     """Tell the ledger what runs now, so that it can add up the time, memory and energy of each job."""
     running = {}
     job = cur["comfy"].get("job_id")
@@ -263,7 +263,7 @@ def follow(cur):
     ledger.tick(running, (m.get("gpu") or {}).get("power"), m["ram"]["total"] - m["ram"]["used"] if m["ram"]["total"] else None)
 
 
-def sampler():
+def sampler() -> None:
     global LATEST
     prev = None
     tick = 0
@@ -314,8 +314,8 @@ def sampler():
             if time.time() - system._storage["t"] > 1800:
                 threading.Thread(target=system.refresh_storage, daemon=True).start()
                 system._storage["t"] = time.time()
-        except Exception as e:
-            sys.stderr.write(f"sampler: {e}\n")
+        except Exception as e:  # noqa: BLE001 - the sampler goes on
+            log.error("sampler", "a reading failed", e)
         tick += 1
         time.sleep(5)
 
@@ -326,7 +326,7 @@ _status_lock = threading.Lock()
 _status_cache = {"t": 0, "v": None}
 
 
-def cached_status():
+def cached_status() -> dict:
     with _status_lock:
         if time.time() - _status_cache["t"] > 2:
             _status_cache["v"] = status()
@@ -334,7 +334,7 @@ def cached_status():
         return _status_cache["v"]
 
 
-def with_gaps(rows, interval=10):
+def with_gaps(rows, interval=10) -> list:
     """Insert an empty row wherever samples stop for more than three intervals (computer or dashboard off)."""
     out = []
     for r in rows:
@@ -344,7 +344,7 @@ def with_gaps(rows, interval=10):
     return out
 
 
-def history(rng):
+def history(rng) -> list:
     """Samples from the last `rng` seconds, averaged into at most 360 points."""
     try:
         rng = max(300, min(int(rng), 21600))

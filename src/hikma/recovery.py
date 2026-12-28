@@ -12,8 +12,10 @@ import json
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
+from typing import Any
 
-from . import blackbox, comfy, events, llm, settings, store, ups
+from . import blackbox, comfy, events, llm, log, settings, store, ups
 from .config import COMFY, DATA, LIVE_MODEL
 from .util import HikmaError, http, read
 
@@ -22,11 +24,11 @@ RESTORE_WINDOW = 900  # restore only in the first minutes after a start: later, 
 KEEP_TRIED = 200
 
 
-def _file(name: str):
+def _file(name: str) -> Path:
     return blackbox.folder() / name
 
 
-def _load(name: str, default=None):
+def _load(name: str, default=None) -> Any:
     return store.read_json(_file(name), default)
 
 
@@ -75,8 +77,8 @@ def _watch(boot: str) -> None:
                 if now != key:
                     _save("state.json", {"boot": boot, "t": round(time.time()), **last})
                     key = now
-        except Exception as e:  # never stop remembering because of one bad answer
-            print(f"recovery: {e}", flush=True)
+        except Exception as e:  # noqa: BLE001 - never stop remembering because of one bad answer
+            log.error("recovery", "what runs could not be noted", e)
         time.sleep(CHECK)
 
 

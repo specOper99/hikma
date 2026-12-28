@@ -22,6 +22,7 @@ import re
 import secrets
 import threading
 import time
+from pathlib import Path
 
 from . import events, store
 from .config import ACCESS_LOCAL, ACCESS_USERS, DATA
@@ -122,7 +123,7 @@ def user_role(login: str, owner: str | None) -> str | None:
 # ---------- API tokens ----------
 
 
-def _file():
+def _file() -> Path:
     return DATA / "tokens.json"
 
 

@@ -22,6 +22,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import log
+
 STALE = 3600  # seconds after which a temporary file belongs to a write that was cut off
 
 
@@ -108,7 +110,7 @@ def read_json(path: Path | str, default: Any = None, *, backup: bool = True) -> 
     before = path.with_name(path.name + ".bak")
     with contextlib.suppress(OSError):
         os.replace(path, path.with_name(path.name + ".damaged"))
-    print(f"store: {path.name} was damaged; it was set aside as {path.name}.damaged", flush=True)
+    log.error("store", f"{path.name} was damaged; it was set aside as {path.name}.damaged")
     if not backup:
         return default
     try:

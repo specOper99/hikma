@@ -108,6 +108,19 @@ export function themeTests({ send, evaluate, until, fail, click, open, visit, sl
     await until(`fetch("/api/prefs").then(r => r.json()).then(d => d.theme?.look === "instrument")`, "Reset to be saved");
     await evaluate(`document.querySelector("dialog.sheet").close()`);
 
+    /* a change made here while the shared theme is on its way is the newer one and stays */
+    await evaluate(`(() => { const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (String(u).endsWith("/prefs") && !o?.body) { window.held = (window.held || 0) + 1; await new Promise(f => setTimeout(f, 1500)); window.fetch = real; } return r; }; })()`);
+    await elsewhere({ look: "terminal", scheme: "dark" });
+    await until("window.held", "the page to ask for the theme changed elsewhere", 10000);
+    await sheet();
+    await choose("Corners", "Round");
+    await sleep(2200);
+    await same("a change made while an older theme was on its way", "r.dataset.corners", "round");
+    await until(`fetch("/api/prefs").then(r => r.json()).then(d => d.theme?.corners === "round")`, "that change to be saved");
+    await evaluate(`document.querySelector("dialog.sheet").close()`);
+    await elsewhere({});
+    await until(`document.documentElement.dataset.look === "instrument"`, "the standard theme again", 10000);
+
     /* what the device asks for */
     const media = (features) => send("Emulation.setEmulatedMedia", { features });
     await media([{ name: "prefers-contrast", value: "more" }, { name: "prefers-color-scheme", value: "light" }]);

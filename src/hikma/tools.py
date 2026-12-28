@@ -31,8 +31,9 @@ import time
 import uuid
 from pathlib import Path
 
-from . import booking, events, ledger, store
+from . import booking, events, ledger, log, store
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
+from .shapes import ToolRun
 from .util import HikmaError, run, tail_text
 
 KINDS = ("text", "number", "choice", "tags", "check", "file")
@@ -211,6 +212,72 @@ def _tool(name: str, it: dict) -> dict:
     }
 
 
+def _number_field(f: dict, name: str) -> dict:
+    lo, hi = f.get("min", 0), f.get("max", 1_000_000)
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (lo, hi)) or lo > hi:
+        raise ValueError(f"{name}: min and max must be numbers")
+    out = {"min": lo, "max": hi, "whole": all(isinstance(x, int) for x in (lo, hi))}
+    step = f.get("step")
+    if step is not None:
+        if isinstance(step, bool) or not isinstance(step, (int, float)) or step <= 0:
+            raise ValueError(f"{name}: step must be a number above zero")
+        out["step"] = step
+        out["whole"] = out["whole"] and isinstance(step, int)
+    return out
+
+
+def _choice_field(f: dict, name: str) -> dict:
+    """The options of a choice or of tags: words written here, or a list of the settings."""
+    out, opts, source, tags = {}, f.get("options"), f.get("from"), f.get("kind") == "tags"
+    if source is not None:
+        if opts is not None or source not in LISTS:
+            raise ValueError(f"{name}: from must name a list of the settings ([tools.lists.{source}]), in place of options")
+        out["from"] = str(source)
+    elif not isinstance(opts, list) or not opts or not all(isinstance(o, str) and o.strip() for o in opts):
+        raise ValueError(f"{name}: give its options as a list of words")
+    else:
+        out["options"] = [o.strip()[:60] for o in opts[:60]]
+        if tags and any("," in o for o in out["options"]):
+            raise ValueError(f"{name}: an option of a tags field has no comma in it")
+    out["other"] = bool(f.get("other"))  # a word of one's own may be typed as well
+    if tags:
+        out["most"] = max(1, min(int(f.get("most", 8)), 20))
+    return out
+
+
+def _file_field(f: dict, name: str) -> dict:
+    accept = f.get("accept") or []
+    if not isinstance(accept, list) or not all(isinstance(a, str) and re.fullmatch(r"\.[a-z0-9]{1,8}", a) for a in accept):
+        raise ValueError(f'{name}: accept must be a list of endings, such as [".mp4", ".mkv"]')
+    return {"accept": accept}
+
+
+def _text_field(f: dict, name: str) -> dict:
+    return {"long": bool(f.get("long")), "max": max(1, min(int(f.get("max", 4000)), 100_000))}
+
+
+FIELD_KINDS = {"text": _text_field, "number": _number_field, "choice": _choice_field, "tags": _choice_field, "file": _file_field}
+
+
+def _field_looks(f: dict, name: str, label: str) -> dict:
+    """Where a field stands in the form: its section, its icon, and the field it can take the place of."""
+    out: dict = {}
+    if f.get("advanced"):
+        out["advanced"] = True  # shown under "More options"
+    if f.get("section"):
+        out["section"] = str(f["section"])[:40]  # a heading above this field and those after it
+    if f.get("icon"):
+        if not re.fullmatch(r"[a-z0-9-]{1,30}", str(f["icon"])):
+            raise ValueError(f"{name}: icon must be the name of an icon")
+        out["icon"] = str(f["icon"])
+    if f.get("alt"):  # one of several fields that stand for one another: the form shows one at a time
+        if f.get("kind") == "check" or f.get("required") or "default" in f:
+            raise ValueError(f"{name}: a field that stands for another is not a check, not required and has no default")
+        out["alt"] = str(f["alt"])[:40]
+        out["alt_as"] = str(f.get("alt_as") or label)[:40]
+    return out
+
+
 def _field(f, seen: set) -> dict:
     if not isinstance(f, dict):
         raise ValueError("each field is a table with a name and a kind")
@@ -234,53 +301,9 @@ def _field(f, seen: set) -> dict:
     }
     if flag:
         out["flag"] = str(flag)
-    if f.get("advanced"):
-        out["advanced"] = True  # shown under "More options"
-    if f.get("section"):
-        out["section"] = str(f["section"])[:40]  # a heading above this field and those after it
-    if f.get("icon"):
-        if not re.fullmatch(r"[a-z0-9-]{1,30}", str(f["icon"])):
-            raise ValueError(f"{name}: icon must be the name of an icon")
-        out["icon"] = str(f["icon"])
-    if f.get("alt"):  # one of several fields that stand for one another: the form shows one at a time
-        if kind == "check" or f.get("required") or "default" in f:
-            raise ValueError(f"{name}: a field that stands for another is not a check, not required and has no default")
-        out["alt"] = str(f["alt"])[:40]
-        out["alt_as"] = str(f.get("alt_as") or out["label"])[:40]
-    if kind == "text":
-        out["long"] = bool(f.get("long"))
-        out["max"] = max(1, min(int(f.get("max", 4000)), 100_000))
-    elif kind == "number":
-        lo, hi = f.get("min", 0), f.get("max", 1_000_000)
-        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (lo, hi)) or lo > hi:
-            raise ValueError(f"{name}: min and max must be numbers")
-        out.update(min=lo, max=hi, whole=all(isinstance(x, int) for x in (lo, hi)))
-        step = f.get("step")
-        if step is not None:
-            if isinstance(step, bool) or not isinstance(step, (int, float)) or step <= 0:
-                raise ValueError(f"{name}: step must be a number above zero")
-            out["step"] = step
-            out["whole"] = out["whole"] and isinstance(step, int)
-    elif kind in ("choice", "tags"):
-        opts, source = f.get("options"), f.get("from")
-        if source is not None:
-            if opts is not None or source not in LISTS:
-                raise ValueError(f"{name}: from must name a list of the settings ([tools.lists.{source}]), in place of options")
-            out["from"] = str(source)
-        elif not isinstance(opts, list) or not opts or not all(isinstance(o, str) and o.strip() for o in opts):
-            raise ValueError(f"{name}: give its options as a list of words")
-        else:
-            out["options"] = [o.strip()[:60] for o in opts[:60]]
-            if kind == "tags" and any("," in o for o in out["options"]):
-                raise ValueError(f"{name}: an option of a tags field has no comma in it")
-        out["other"] = bool(f.get("other"))  # a word of one's own may be typed as well
-        if kind == "tags":
-            out["most"] = max(1, min(int(f.get("most", 8)), 20))
-    elif kind == "file":
-        accept = f.get("accept") or []
-        if not isinstance(accept, list) or not all(isinstance(a, str) and re.fullmatch(r"\.[a-z0-9]{1,8}", a) for a in accept):
-            raise ValueError(f'{name}: accept must be a list of endings, such as [".mp4", ".mkv"]')
-        out["accept"] = accept
+    out |= _field_looks(f, name, out["label"])
+    if kind in FIELD_KINDS:
+        out |= FIELD_KINDS[kind](f, name)
     if "default" in f and kind != "file":
         out["default"] = f["default"]
         try:
@@ -293,59 +316,77 @@ def _field(f, seen: set) -> dict:
 # ---------- from the form to the command ----------
 
 
+def _text_value(f: dict, v) -> str | None:
+    label = f["label"]
+    if not isinstance(v, str):
+        raise HikmaError(f"{label}: this must be text")
+    v = v.strip()
+    if not f["long"]:
+        v = " ".join(v.split())
+    if not v:
+        return _value(f, None)
+    if len(v) > f["max"] or "\x00" in v:
+        raise HikmaError(f"{label}: at most {f['max']} characters")
+    return v
+
+
+def _number_value(f: dict, v) -> str:
+    label = f["label"]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not f["min"] <= v <= f["max"]:
+        raise HikmaError(f"{label}: a number from {f['min']} to {f['max']}")
+    if f["whole"]:
+        if v != int(v):
+            raise HikmaError(f"{label}: a whole number")
+        return str(int(v))
+    return repr(float(v))
+
+
+def _choice_value(f: dict, v) -> str:
+    label = f["label"]
+    opts = _options(f)
+    if v in opts:
+        return v
+    if not f.get("other"):
+        raise HikmaError(f"{label}: choose one of {', '.join(opts[:20]) or 'nothing yet'}")
+    return _own_word(label, v)
+
+
+def _tags_value(f: dict, v) -> str | None:
+    label = f["label"]
+    picked = [x.strip() for x in v.split(",")] if isinstance(v, str) else v
+    if not isinstance(picked, list) or not all(isinstance(x, str) for x in picked):
+        raise HikmaError(f"{label}: this is a list of words")
+    picked = list(dict.fromkeys(x for x in picked if x))
+    if not picked:
+        return _value(f, None)
+    if len(picked) > f["most"]:
+        raise HikmaError(f"{label}: at most {f['most']}")
+    opts = _options(f)
+    for x in picked:
+        if x not in opts:
+            if not f.get("other"):
+                raise HikmaError(f"{label}: choose from {', '.join(opts[:20]) or 'nothing yet'}")
+            if "," in _own_word(label, x):
+                raise HikmaError(f"{label}: a word of your own has no comma in it")
+    return ", ".join(picked)
+
+
+def _file_value(f: dict, v) -> str:
+    return str(file_path(v, f))
+
+
+VALUE_KINDS = {"text": _text_value, "number": _number_value, "choice": _choice_value, "tags": _tags_value, "file": _file_value}
+
+
 def _value(f: dict, v) -> str | None:
     """One field's value as the text given to the program, or None when it is left out."""
-    kind, label = f["kind"], f["label"]
     if v is None or v == "":
         if f["required"]:
-            raise HikmaError(f"{label}: this is needed")
+            raise HikmaError(f"{f['label']}: this is needed")
         return None
-    if kind == "text":
-        if not isinstance(v, str):
-            raise HikmaError(f"{label}: this must be text")
-        v = v.strip()
-        if not f["long"]:
-            v = " ".join(v.split())
-        if not v:
-            return _value(f, None)
-        if len(v) > f["max"] or "\x00" in v:
-            raise HikmaError(f"{label}: at most {f['max']} characters")
-        return v
-    if kind == "number":
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not f["min"] <= v <= f["max"]:
-            raise HikmaError(f"{label}: a number from {f['min']} to {f['max']}")
-        if f["whole"]:
-            if v != int(v):
-                raise HikmaError(f"{label}: a whole number")
-            return str(int(v))
-        return repr(float(v))
-    if kind == "choice":
-        opts = _options(f)
-        if v in opts:
-            return v
-        if not f.get("other"):
-            raise HikmaError(f"{label}: choose one of {', '.join(opts[:20]) or 'nothing yet'}")
-        return _own_word(label, v)
-    if kind == "tags":
-        picked = [x.strip() for x in v.split(",")] if isinstance(v, str) else v
-        if not isinstance(picked, list) or not all(isinstance(x, str) for x in picked):
-            raise HikmaError(f"{label}: this is a list of words")
-        picked = list(dict.fromkeys(x for x in picked if x))
-        if not picked:
-            return _value(f, None)
-        if len(picked) > f["most"]:
-            raise HikmaError(f"{label}: at most {f['most']}")
-        opts = _options(f)
-        for x in picked:
-            if x not in opts:
-                if not f.get("other"):
-                    raise HikmaError(f"{label}: choose from {', '.join(opts[:20]) or 'nothing yet'}")
-                if "," in _own_word(label, x):
-                    raise HikmaError(f"{label}: a word of your own has no comma in it")
-        return ", ".join(picked)
-    if kind == "file":
-        return str(file_path(v, f))
-    raise HikmaError(f"{label}: unknown kind")
+    if f["kind"] not in VALUE_KINDS:
+        raise HikmaError(f"{f['label']}: unknown kind")
+    return VALUE_KINDS[f["kind"]](f, v)
 
 
 def _own_word(label: str, v) -> str:
@@ -500,7 +541,7 @@ def _save() -> None:
 
 def _result(path: str) -> dict:
     p = Path(path)
-    out = {"path": str(p), "name": p.name, "type": OUTPUT_TYPES.get(p.suffix.lower(), "file")}
+    out: dict = {"path": str(p), "name": p.name, "type": OUTPUT_TYPES.get(p.suffix.lower(), "file")}
     try:
         if p.resolve().is_relative_to(OUTPUTS.resolve()):
             out["rel"] = p.resolve().relative_to(OUTPUTS.resolve()).as_posix()
@@ -572,19 +613,34 @@ def _ask_public(q: dict) -> dict:
     }
 
 
-def public(r: dict) -> dict:
+def public(r: dict) -> ToolRun:
     tool = TOOLS.get(r["tool"])
-    return {
-        **({"ask": _ask_public(r["ask"])} if r.get("ask") and r["status"] in LIVE else {}),
-        **({"answered": r["answered"]} if r.get("answered") else {}),
-        **{
-            k: r.get(k)
-            for k in ("id", "tool", "label", "icon", "status", "started", "ended", "by", "progress", "text", "shown", "detail", "resumes")
-        },
-        **{k: r[k] for k in ("at", "after") if r.get(k)},
+    out: ToolRun = {
+        "id": r.get("id"),
+        "tool": r.get("tool"),
+        "label": r.get("label"),
+        "icon": r.get("icon"),
+        "status": r.get("status"),
+        "started": r.get("started"),
+        "ended": r.get("ended"),
+        "by": r.get("by"),
+        "progress": r.get("progress"),
+        "text": r.get("text"),
+        "shown": r.get("shown"),
+        "detail": r.get("detail"),
+        "resumes": r.get("resumes"),
         "results": [_result(p) for p in r.get("results", [])],
         "can_resume": bool(r["status"] in ("interrupted", "failed", "cancelled") and tool and tool["resume"] and r.get("job")),
     }
+    if r.get("ask") and r["status"] in LIVE:
+        out["ask"] = _ask_public(r["ask"])
+    if r.get("answered"):
+        out["answered"] = r["answered"]
+    if r.get("at"):
+        out["at"] = r["at"]
+    if r.get("after"):
+        out["after"] = r["after"]
+    return out
 
 
 def tool_public(t: dict) -> dict:
@@ -630,7 +686,7 @@ def summary() -> dict:
         asks = {r["id"]: r["ask"]["title"] for r in live if r.get("ask")}
         running = [{k: r.get(k) for k in ("id", "tool", "label", "icon", "progress", "text", "started", "by")} for r in live]
         for r in running:
-            r["gpu"] = bool((TOOLS.get(r["tool"]) or {}).get("gpu"))
+            r["gpu"] = bool((TOOLS.get(str(r["tool"])) or {}).get("gpu"))
             if r["id"] in asks:
                 r["ask"] = asks[r["id"]]  # it waits for a person's answer to this question
         waiting = sorted((r for r in RUNS.values() if r["status"] == "queued"), key=lambda r: r["queued"])
@@ -770,7 +826,7 @@ def _read(r: dict) -> None:
         elif line.startswith("@ask "):
             _asked(r, line[5:])
         elif line.startswith("@answered"):  # the tool took an answer, or stopped waiting for one
-            if r.get("ask") and line[9:].strip() in ("", r["ask"]["id"]):
+            if (q := r.get("ask")) and line[9:].strip() in ("", q["id"]):
                 r["ask"] = None
         elif line:
             r["last"] = line[:300]
@@ -798,7 +854,7 @@ def tool_answer(body: dict, source: str = "hikma") -> str:
     with _lock:
         r = RUNS.get(str(body.get("id", "")))
         q = r.get("ask") if r and r["status"] in LIVE else None
-        if not q or q["id"] != str(body.get("ask", "")):
+        if not r or not q or q["id"] != str(body.get("ask", "")):
             raise HikmaError("that question is no longer open")
         choice = next((c for c in q["choices"] if c["id"] == body.get("choice")), None)
         if not choice:
@@ -886,13 +942,13 @@ def _watch() -> None:
             return
         _state["watching"] = True
 
-    def loop():
+    def loop() -> None:
         while True:
             time.sleep(1.5)
             try:
                 tick()
-            except Exception as e:  # a watcher that dies would leave every run "running" for ever
-                print(f"tools: {e}", flush=True)
+            except Exception as e:  # noqa: BLE001 - a watcher that dies would leave every run "running" for ever
+                log.error("tools", "the watcher of the runs failed", e)
 
     threading.Thread(target=loop, daemon=True).start()
 
@@ -1194,13 +1250,13 @@ def start(wait: float = 90) -> None:
         _watch()
     if again:
 
-        def later():
+        def later() -> None:
             time.sleep(wait)  # the services it needs are still starting
             for rid in again:
                 try:
                     tool_resume({"id": rid}, "hikma", auto=True)
                 except HikmaError as e:
-                    print(f"tools: could not carry on {rid}: {e}", flush=True)
+                    log.error("tools", "a run could not be carried on", e, run=rid)
 
         threading.Thread(target=later, daemon=True).start()
 

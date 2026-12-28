@@ -26,7 +26,7 @@ NOT_TEXT = re.compile(
 NUM = re.compile(r"\d+(?:[.,:]\d+)*")
 
 
-def scan(src: str):
+def scan(src: str):  # noqa: C901 - a small reader of JavaScript, clearer in one piece
     """Yield ("html", chunks) for html`…` templates and ("str", text) for other string literals."""
     i, n = 0, len(src)
 

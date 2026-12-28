@@ -36,7 +36,7 @@ def test_a_damaged_file_is_set_aside_and_the_version_before_is_used(tmp_path, ca
     store.write_json(p, {"v": 2})
     p.write_bytes(rubbish)
     assert store.read_json(p, {}) == {"v": 1}
-    assert "x.json was damaged" in capsys.readouterr().out
+    assert "x.json was damaged" in capsys.readouterr().err
     assert p.with_name("x.json.damaged").read_bytes() == rubbish
     assert json.loads(p.read_text()) == {"v": 1}  # put back, so the next read has nothing to repair
     assert [f.name for f in store.damaged(tmp_path)] == ["x.json.damaged"]
@@ -134,7 +134,7 @@ def test_a_thousand_kills_leave_no_damaged_file(tmp_path):
 ELSEWHERE = {
     "admin.py": {
         'open(job / ".lock", "w")',
-        'open(part, "ab" if have else "wb")',
+        'open(part.path, "ab" if start else "wb")',
         "staged.write_text(template)",
         "os.replace(job / name, dest)",
     },

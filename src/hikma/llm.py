@@ -5,10 +5,12 @@ import struct
 import time
 import urllib.parse
 from pathlib import Path
+from typing import Any
 
 from . import booking, comfy, events, status, system
 from .config import CHAT_UNIT, LIVE_MODEL, LLAMA, LLAMA_INI
-from .util import HikmaError, http, read, run
+from .shapes import ChatModel
+from .util import BAD_FILE, HikmaError, http, read, run
 
 _model_meta = {}
 
@@ -16,20 +18,20 @@ _model_meta = {}
 QUANT_RE = re.compile(r"[-_.]((?:I?Q\d(?:_[A-Z0-9]+)*)|MXFP4(?:_MOE)?|BF16|F16|F32)$", re.I)
 
 
-def full_name(path):
+def full_name(path) -> tuple:
     """'.../Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf' -> ('Qwen4-35B-A3B', 'Q8_0')."""
     stem = re.sub(r"-\d{5}-of-\d{5}$", "", Path(path).name.removesuffix(".gguf"))
     m = QUANT_RE.search(stem)
     return (stem[: m.start()], m.group(1)) if m else (stem, None)
 
 
-def model_label(model_id):
+def model_label(model_id) -> str:
     """Full name with the short handle, for messages: 'Qwen4-35B-A3B (qwen4)'."""
     name = model_meta().get(model_id, {}).get("name")
     return f"{name} ({model_id})" if name and name.lower() != model_id.lower() else model_id
 
 
-def model_meta():
+def model_meta() -> dict[str, dict]:
     """Size on disk and context length per model, from /etc/llama/llama.ini (computed once)."""
     if _model_meta:
         return _model_meta
@@ -54,7 +56,7 @@ def model_meta():
         for f in files:
             try:
                 size += f.stat().st_size
-            except Exception:
+            except OSError:
                 pass
         kv["size"] = size
         if model:
@@ -65,7 +67,7 @@ def model_meta():
 _speed = {"t": 0, "by_model": {}}
 
 
-def model_speeds():
+def model_speeds() -> dict:
     """Last generation speed per model, read from the chat server's log (refreshed every 30 s)."""
     if time.time() - _speed["t"] < 30:
         return _speed["by_model"]
@@ -83,7 +85,7 @@ def model_speeds():
     return _speed["by_model"]
 
 
-def models():
+def models() -> list[ChatModel] | None:
     d = http(LLAMA + "/models", timeout=3)
     if not isinstance(d, dict) or "data" not in d:
         return None
@@ -118,7 +120,7 @@ MODEL_OVERHEAD = 2 * GIB  # compute buffers and runtime per model
 _GGUF_SCALAR = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
 
 
-def gguf_meta(path):
+def gguf_meta(path) -> dict:
     """Header key/values of a GGUF file (large arrays such as the vocabulary are skipped)."""
     out = {}
     with open(path, "rb") as f:
@@ -127,11 +129,11 @@ def gguf_meta(path):
         f.read(4)
         _, nkv = struct.unpack("<QQ", f.read(16))
 
-        def rstr():
+        def rstr() -> str:
             (n,) = struct.unpack("<Q", f.read(8))
             return f.read(n).decode("utf-8", "replace")
 
-        def rval(t):
+        def rval(t) -> Any:
             if t in _GGUF_SCALAR:
                 fmt = "<" + _GGUF_SCALAR[t]
                 return struct.unpack(fmt, f.read(struct.calcsize(fmt)))[0]
@@ -160,7 +162,7 @@ def gguf_meta(path):
     return out
 
 
-def kv_cache_bytes(path, ctx, bytes_per_value=2):
+def kv_cache_bytes(path, ctx, bytes_per_value=2) -> int:
     """KV cache size for a context of `ctx` tokens (f16 cache), from the model's GGUF header."""
     m = gguf_meta(path)
     a = m["general.architecture"]
@@ -169,7 +171,7 @@ def kv_cache_bytes(path, ctx, bytes_per_value=2):
     heads = g("attention.head_count") or 1
     heads = max(heads) if isinstance(heads, list) else heads
     kvh = g("attention.head_count_kv", heads)
-    kl = g("attention.key_length") or (g("embedding_length", 4096) // heads)
+    kl = g("attention.key_length") or ((g("embedding_length") or 4096) // heads)
     vl = g("attention.value_length") or kl
     per_layer = kvh if isinstance(kvh, list) else [kvh] * layers
     interval = g("full_attention_interval")  # hybrid models: only every Nth layer keeps a KV cache
@@ -180,7 +182,7 @@ def kv_cache_bytes(path, ctx, bytes_per_value=2):
     return total
 
 
-def model_need(model_id):
+def model_need(model_id) -> int:
     """Estimated memory (bytes) a chat model takes once loaded; cached."""
     kv = model_meta().get(model_id, {})
     if "need" not in kv:
@@ -191,7 +193,7 @@ def model_need(model_id):
                 int(kv.get("ctx-size") or 131072),
                 cache_bytes,
             )
-        except Exception:
+        except BAD_FILE:
             kvc = 8 * GIB  # unknown layout: assume a large cache
         kv["kv_cache"] = int(kvc)
         kv["need"] = int(kv.get("size", 0) + kvc + MODEL_OVERHEAD)
@@ -216,7 +218,7 @@ def plan_row(weights: float, kv_per_token: float, capacity: float, max_ctx: int 
     return out
 
 
-def planner():
+def planner() -> dict:
     """For every chat model: memory at each context length, against what this machine can give it."""
     m = system.machine()
     gpu, ram = (m.get("gpu") or {}).get("mem_total") or 0, m["ram"]["total"]
@@ -229,7 +231,7 @@ def planner():
             g = gguf_meta(path)
             trained = g.get(f"{g['general.architecture']}.context_length")
             row = plan_row(kv.get("size", 0), kv_cache_bytes(path, 1024, cell) / 1024, capacity, trained)
-        except Exception:  # an unreadable or unusual file: show the model without numbers
+        except BAD_FILE:  # an unreadable or unusual file: show the model without numbers
             trained, row = None, []
         rows.append(
             {
@@ -252,7 +254,7 @@ def memory_now() -> dict:
     return {"available": system.meminfo().get("MemAvailable", 0), "job": job, "comfy": held}
 
 
-def memory_plan(model, ms=None, at=None):
+def memory_plan(model, ms=None, at=None) -> dict:
     """Whether loading `model` leaves enough memory free. Returns a dict with the numbers and a verdict.
     `at` is a memory_now() to share between many models."""
     at = at or memory_now()
@@ -297,13 +299,13 @@ def memory_plan(model, ms=None, at=None):
     return p
 
 
-def fit_report():
+def fit_report() -> list:
     ms = models() or []
     at = memory_now()
     return [dict(memory_plan(m["id"], ms, at), status=m["status"], kv_cache=model_meta().get(m["id"], {}).get("kv_cache")) for m in ms]
 
 
-def model_action(model, action, source="hikma", force=False):
+def model_action(model, action, source="hikma", force=False) -> str:
     if action not in ("load", "unload"):
         raise HikmaError("action must be load or unload")
     ms = models()
@@ -339,7 +341,7 @@ def model_action(model, action, source="hikma", force=False):
 _slot_seen = {}  # (model, slot, task) -> (time, tokens decoded), for live speed
 
 
-def chat_jobs(ms):
+def chat_jobs(ms) -> list[dict]:
     """Requests the chat server is answering right now, per loaded model (from /slots)."""
     out, seen = [], set()
     for m in ms or []:
@@ -390,7 +392,7 @@ def chat_jobs(ms):
 _recent_chat = {"t": 0, "items": []}
 
 
-def recent_chat(n=12):
+def recent_chat(n=12) -> list[dict]:
     """Finished chat requests from the chat server's log: when, which model, tokens in/out, speed."""
     if time.time() - _recent_chat["t"] < 10:
         return _recent_chat["items"]

@@ -15,7 +15,7 @@ git clone <your fork> && cd hikma
 python3 -m pytest                      # needs only pytest
 ruff check src tests scripts && ruff format --check src tests scripts
 for c in imports css list i18n size contrast model3d; do node scripts/check-$c.mjs || break; done
-python3 scripts/check-types.py         # needs pyright; no more type errors than scripts/types-baseline.json
+python3 scripts/check-types.py         # needs pyright; no type error is allowed
 scripts/coverage.sh                    # the tests in four processes, and how much they reach (Python 3.14)
 scripts/browser-test.sh                # opens every page in Chrome or Chromium, against the demo
 bin/hikma demo                         # the dashboard on made-up data: http://127.0.0.1:8099

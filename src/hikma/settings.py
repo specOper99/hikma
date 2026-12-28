@@ -7,7 +7,7 @@ from .util import HikmaError
 SETTINGS_FILE = DATA / "settings.json"
 
 
-def settings():
+def settings() -> dict:
     saved = store.read_json(SETTINGS_FILE, {})
     return {"default_model": DEFAULT_MODEL, **(saved if isinstance(saved, dict) else {})}
 
@@ -18,7 +18,7 @@ def default_model() -> str:
     return chosen if chosen in known else (known[0] if known else "")
 
 
-def settings_set(body, source="hikma"):
+def settings_set(body, source="hikma") -> str:
     cur = settings()
     if "default_model" in body:
         known = set(llm.model_meta())
@@ -63,11 +63,11 @@ def ups_minutes() -> int:
 ALERT_DEFAULTS = {"gpu_mem": 90, "gpu_temp": 90, "cpu_temp": 95, "disk": 90, "ram_free_gib": 8}
 
 
-def alert_rules():
+def alert_rules() -> dict:
     return {**ALERT_DEFAULTS, **(settings().get("alerts") or {})}
 
 
-def alert_rules_set(body, source="hikma"):
+def alert_rules_set(body, source="hikma") -> str:
     cur = alert_rules()
     limits = {"gpu_mem": (50, 99), "gpu_temp": (60, 105), "cpu_temp": (60, 105), "disk": (50, 99), "ram_free_gib": (1, 64)}
     for k, (lo, hi) in limits.items():

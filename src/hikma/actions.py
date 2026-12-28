@@ -1,5 +1,8 @@
 """Every action the API and the command line can run, and the API reference served at /api/help."""
 
+from collections.abc import Callable
+from typing import Any
+
 from . import (
     access,
     admin,
@@ -31,7 +34,7 @@ from . import (
     webhooks,
 )
 
-ACTIONS = {
+ACTIONS: dict[str, Callable[[dict, str], str | dict]] = {
     "service": lambda b, src: services.service_action(b["name"], b["action"], src),
     "boot": lambda b, src: services.boot_action(b["name"], bool(b["on"]), src),
     "model": lambda b, src: llm.model_action(b["model"], b["action"], src, force=bool(b.get("force"))),
@@ -66,7 +69,10 @@ ACTIONS.update(
         **chatkeys.ACTIONS,
     }
 )
-GET_ROUTES = {"/api/planner": lambda p: llm.planner(), "/api/gpu": lambda p: booking.view(status.cached_status())}
+GET_ROUTES: dict[str, Callable[[dict], Any]] = {
+    "/api/planner": lambda p: llm.planner(),
+    "/api/gpu": lambda p: booking.view(status.cached_status()),
+}
 for _m in (
     admin,
     ops,
@@ -185,6 +191,8 @@ API_HELP = {
     "GET /api/power-calendar": "power cuts in the last 30 days: per hour of the day, weekday and day, and how long the power stayed off",
     "GET /api/planner": "memory each chat model needs at each context length, and whether it fits",
     "GET /api/doctor": "setup check: what is installed, what is missing and how to fix it",
+    "GET /livez": "no login: the word ok while Hikma can answer at all",
+    "GET /readyz": "no login: ok once the first look at the machine is done, until then 503",
     "GET /api/prefs": "the theme you saved with your login, and when",
     "GET /api/release": "this version and the newest one on GitHub (checked at most once a day)",
     "GET /api/help": "this reference, as JSON",

@@ -11,21 +11,28 @@ import urllib.parse
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-from . import booking, events, llm, settings, status, store, system
+from . import booking, events, llm, log, settings, status, store, system
 from .config import CHAT_UNIT, COMFY_UNIT, DASH_PORT, DASH_UNIT, DATA, SERVICES, SHARES, SPEECH_UNIT, UID
-from .util import HikmaError, run
+from .util import BAD_DATA, HikmaError, run
 
 
-def start_scheduler():
+def start_scheduler() -> None:
     threading.Thread(target=_scheduler_loop, daemon=True).start()
     check_last_shutdown()
 
 
-def rd(p, default=None):
+def _number(pattern: str, file: str) -> int:
+    """A number out of a file of the kernel's; 0 when it is not there."""
+    m = re.search(pattern, rd(file, "") or "")
+    return int(m.group(1)) if m else 0
+
+
+def rd(p, default=None) -> Any:
     try:
         return Path(p).read_text().strip()
-    except Exception:
+    except (OSError, ValueError):
         return default
 
 
@@ -38,7 +45,7 @@ PAGE = os.sysconf("SC_PAGE_SIZE")
 _users = {}
 
 
-def uname(uid):
+def uname(uid) -> str:
     if uid not in _users:
         try:
             _users[uid] = pwd.getpwuid(uid).pw_name
@@ -80,7 +87,7 @@ KNOWN = {
 }
 
 
-def _label(comm, cmd):
+def _label(comm, cmd) -> str | None:
     if "ComfyUI/main.py" in cmd or ("comfyui" in cmd.lower() and "python" in comm):
         return "ComfyUI"
     if "open_webui" in cmd or "open-webui" in cmd:
@@ -90,10 +97,10 @@ def _label(comm, cmd):
     return KNOWN.get(comm)
 
 
-def processes(limit=2000):
+def processes(limit=2000) -> dict:
     now = time.time()
     gpu = system.gpu_by_process()
-    mem_total = int(re.search(r"MemTotal:\s+(\d+)", rd("/proc/meminfo", "")).group(1)) * 1024
+    mem_total = _number(r"MemTotal:\s+(\d+)", "/proc/meminfo") * 1024
     ncpu = os.cpu_count() or 1
     ticks, out = {}, []
     for p in Path("/proc").iterdir():
@@ -107,7 +114,7 @@ def processes(limit=2000):
             rss = int(f[21]) * PAGE
             uid = p.stat().st_uid
             cmd = (p / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
-        except Exception:
+        except (OSError, ValueError, IndexError):
             continue
         pid = int(p.name)
         t = utime + stime
@@ -151,13 +158,13 @@ def processes(limit=2000):
 _bt = {}
 
 
-def _boot_time():
+def _boot_time() -> int:
     if "t" not in _bt:
-        _bt["t"] = int(re.search(r"btime (\d+)", rd("/proc/stat", "")).group(1))
+        _bt["t"] = _number(r"btime (\d+)", "/proc/stat")
     return _bt["t"]
 
 
-def proc_signal(body, source="hikma"):
+def proc_signal(body, source="hikma") -> str:
     pid, sig = int(body.get("pid", 0)), body.get("signal", "term")
     if sig not in ("term", "kill"):
         raise HikmaError("signal must be term or kill")
@@ -178,7 +185,7 @@ def proc_signal(body, source="hikma"):
     return f"Sent {'stop' if sig == 'term' else 'force stop'} to {label}"
 
 
-def containers():
+def containers() -> dict:
     rc, out = run(["docker", "ps", "-a", "--format", "{{json .}}"], timeout=10)
     if rc != 0:
         return {"error": out[-300:], "items": []}
@@ -186,7 +193,7 @@ def containers():
     for line in out.splitlines():
         try:
             c = json.loads(line)
-        except Exception:
+        except ValueError:
             continue
         items.append(
             {
@@ -212,14 +219,14 @@ def containers():
                 "net": s.get("NetIO"),
                 "pids": s.get("PIDs"),
             }
-        except Exception:
+        except BAD_DATA:
             pass
     for c in items:
         c.update(stats.get(c["name"], {}))
     return {"items": items}
 
 
-def container_action(body, source="hikma"):
+def container_action(body, source="hikma") -> str:
     name, action = str(body.get("name", "")), body.get("action")
     if action not in ("start", "stop", "restart"):
         raise HikmaError("action must be start, stop or restart")
@@ -233,14 +240,14 @@ def container_action(body, source="hikma"):
     return f"Container {name}: {action} done"
 
 
-def container_logs(name, n=200):
+def container_logs(name, n=200) -> str:
     if not re.match(r"^[\w.-]+$", name or ""):
         raise HikmaError("bad container name")
     _rc, out = run(["docker", "logs", "--tail", str(max(1, min(int(n), 2000))), "--timestamps", name], timeout=15)
     return out
 
 
-def _port(url):
+def _port(url) -> int | None:
     return urllib.parse.urlsplit(url).port
 
 
@@ -254,12 +261,12 @@ PORTS = {
     323: "Clock sync (chrony)",
     5355: "Local name lookup (LLMNR)",
 }
-PORTS.update({_port(v["health"]): v["label"] for v in SERVICES.values() if v.get("health") and _port(v["health"])})
+PORTS.update({port: v["label"] for v in SERVICES.values() if v.get("health") and (port := _port(v["health"]))})
 PORTS[DASH_PORT] = "This dashboard"
 PORTS.update({ext: f"{label} (Tailscale)" for ext, local, label in SHARES.values() if ext != local})
 
 
-def ports():
+def ports() -> list[dict]:
     _rc, out = run(["ss", "-tulnpH"], timeout=10)
     seen, items = set(), []
     for line in (out or "").splitlines():
@@ -303,18 +310,22 @@ def ports():
 _net_prev = {"t": 0, "v": {}}
 
 
-def hardware():
+CHIPS = {
+    "k10temp": "CPU",
+    "amdgpu": "GPU",
+    "nvme": "SSD",
+    "acpitz": "Motherboard",
+    "mt7925_phy0": "Wi-Fi",
+    "r8169_0_c100:00": "Ethernet",
+}
+
+
+def _sensors() -> list[dict]:
+    """Temperatures, fans and the graphics chip's power, as the kernel's drivers report them."""
     sensors = []
     for h in sorted(Path("/sys/class/hwmon").glob("hwmon*")):
         chip = rd(h / "name", "?")
-        nice = {
-            "k10temp": "CPU",
-            "amdgpu": "GPU",
-            "nvme": "SSD",
-            "acpitz": "Motherboard",
-            "mt7925_phy0": "Wi-Fi",
-            "r8169_0_c100:00": "Ethernet",
-        }.get(chip, chip)
+        nice = CHIPS.get(chip, chip)
         for t in sorted(h.glob("temp*_input")):
             v = rd(t)
             if v is None:
@@ -330,52 +341,56 @@ def hardware():
             f = next(iter(sorted(h.glob("power*_average")) + sorted(h.glob("power*_input"))), None)
             if f:
                 sensors.append({"chip": nice, "label": "power", "watts": round(int(rd(f, "0")) / 1e6, 1)})
-    cpuinfo = rd("/proc/cpuinfo", "")
-    model = (re.search(r"model name\s*:\s*(.+)", cpuinfo) or [None, "?"])[1]
-    mhz = [float(x) for x in re.findall(r"cpu MHz\s*:\s*([\d.]+)", cpuinfo)]
-    mem = {k: int(v) * 1024 for k, v in re.findall(r"^(\w+):\s+(\d+) kB", rd("/proc/meminfo", ""), re.M)}
-    # disks
+    return sensors
+
+
+def _part(c: dict) -> dict:
+    """One partition, and how full it is when it is mounted."""
+    mount = next((m for m in c.get("mountpoints") or [] if m), None)
+    try:
+        st = os.statvfs(mount) if mount else None
+    except OSError:
+        st = None
+    usage = {"total": (st.f_blocks - st.f_bfree + st.f_bavail) * st.f_frsize, "free": st.f_bavail * st.f_frsize} if st else None
+    return {"name": c["name"], "size": c["size"], "fs": c.get("fstype"), "mount": mount, "usage": usage}
+
+
+def _disks() -> list[dict]:
     _, out = run(["lsblk", "-J", "-b", "-o", "NAME,SIZE,TYPE,MODEL,MOUNTPOINTS,FSTYPE,ROTA,TRAN"], timeout=10)
+    try:
+        found = [d for d in json.loads(out)["blockdevices"] if d["type"] == "disk"]
+    except (ValueError, KeyError, TypeError):
+        return []  # no lsblk here, or it said something else
     disks = []
+    for d in found:
+        nv = Path(f"/sys/block/{d['name']}/device")
+        disks.append(
+            {
+                "name": d["name"],
+                "size": d["size"],
+                "model": (d.get("model") or rd(nv / "model") or "").strip(),
+                "firmware": rd(nv / "firmware_rev"),
+                "kind": "NVMe SSD" if d["name"].startswith("nvme") else "SSD" if d.get("rota") is False else "disk",
+                "parts": [_part(c) for c in d.get("children") or []],
+            }
+        )
+    return disks
+
+
+def _addresses() -> dict[str, list[str]]:
+    _rc, out = run(["ip", "-j", "addr"], timeout=5)
     try:
-        for d in json.loads(out)["blockdevices"]:
-            if d["type"] != "disk":
-                continue
-            parts = []
-            for c in d.get("children") or []:
-                mps = [m for m in (c.get("mountpoints") or []) if m]
-                usage = None
-                if mps:
-                    try:
-                        st = os.statvfs(mps[0])
-                        usage = {"total": st.f_blocks * st.f_frsize, "free": st.f_bavail * st.f_frsize}
-                    except Exception:
-                        pass
-                parts.append(
-                    {"name": c["name"], "size": c["size"], "fs": c.get("fstype"), "mount": mps[0] if mps else None, "usage": usage}
-                )
-            nv = Path(f"/sys/block/{d['name']}/device")
-            disks.append(
-                {
-                    "name": d["name"],
-                    "size": d["size"],
-                    "model": (d.get("model") or rd(nv / "model") or "").strip(),
-                    "firmware": rd(nv / "firmware_rev"),
-                    "kind": "NVMe SSD" if d["name"].startswith("nvme") else "SSD" if d.get("rota") is False else "disk",
-                    "parts": parts,
-                }
-            )
-    except Exception:
-        pass
-    # network
-    now, nets = time.time(), []
-    _rc, ipj = run(["ip", "-j", "addr"], timeout=5)
-    addrs = {}
-    try:
-        for i in json.loads(ipj):
-            addrs[i["ifname"]] = [a["local"] + "/" + str(a["prefixlen"]) for a in i.get("addr_info", []) if a.get("scope") == "global"]
-    except Exception:
-        pass
+        return {
+            i["ifname"]: [f"{a['local']}/{a['prefixlen']}" for a in i.get("addr_info", []) if a.get("scope") == "global"]
+            for i in json.loads(out)
+        }
+    except (ValueError, KeyError, TypeError):
+        return {}
+
+
+def _network() -> list[dict]:
+    """The network connections, and how fast each moved data since the last look."""
+    now, nets, addrs = time.time(), [], _addresses()
     cur = {}
     for n in sorted(Path("/sys/class/net").iterdir()):
         if n.name == "lo" or n.name.startswith(("veth", "docker", "br-")):
@@ -399,6 +414,14 @@ def hardware():
             }
         )
     _net_prev.update(t=now, v=cur)
+    return nets
+
+
+def hardware() -> dict:
+    cpuinfo = rd("/proc/cpuinfo", "")
+    model = (re.search(r"model name\s*:\s*(.+)", cpuinfo) or [None, "?"])[1]
+    mhz = [float(x) for x in re.findall(r"cpu MHz\s*:\s*([\d.]+)", cpuinfo)]
+    mem = {k: int(v) * 1024 for k, v in re.findall(r"^(\w+):\s+(\d+) kB", rd("/proc/meminfo", ""), re.M)}
     return {
         "cpu": {
             "model": model,
@@ -414,9 +437,9 @@ def hardware():
             "swap_total": mem.get("SwapTotal"),
             "swap_free": mem.get("SwapFree"),
         },
-        "sensors": sensors,
-        "disks": disks,
-        "net": nets,
+        "sensors": _sensors(),
+        "disks": _disks(),
+        "net": _network(),
         "uptime": int(float(rd("/proc/uptime", "0").split()[0])),
         "boots": boots(),
         "bios": {k: rd(f"/sys/class/dmi/id/{k}") for k in ("sys_vendor", "product_name", "board_name", "bios_version", "bios_date")},
@@ -426,7 +449,7 @@ def hardware():
 _boots = {"t": 0, "v": []}
 
 
-def boots():
+def boots() -> list[dict]:
     if time.time() - _boots["t"] < 300:
         return _boots["v"]
     _rc, out = run(["journalctl", "--list-boots", "--no-pager", "-o", "json"], timeout=15)
@@ -443,7 +466,7 @@ def boots():
                     "clean": None if b.get("index") == 0 else _clean_end(bid),
                 }
             )
-    except Exception:
+    except BAD_DATA:
         pass
     v.reverse()
     _boots.update(t=time.time(), v=v)
@@ -456,7 +479,7 @@ _clean = {}
 CLEAN_RE = "^Reached target .*(System Reboot|System Power Off|System Halt|System Shutdown|Power-Off|Final Step)"
 
 
-def _clean_end(boot_id):
+def _clean_end(boot_id) -> bool | None:
     """Did that start end with a proper shutdown? (A crash, freeze or power loss leaves no shutdown target in the log.)"""
     if boot_id not in _clean:
         rc, out = run(["journalctl", "-b", boot_id, "_PID=1", "--no-pager", "-q", "-o", "cat", "-g", CLEAN_RE, "-n", "1"], timeout=20)
@@ -464,10 +487,10 @@ def _clean_end(boot_id):
     return _clean[boot_id]
 
 
-def check_last_shutdown():
+def check_last_shutdown() -> None:
     """Once per start: if the previous run ended without a shutdown, restore what was running and say so."""
 
-    def work():
+    def work() -> None:
         time.sleep(20)
         from . import recovery  # imported here: recovery and the black box import this module
 
@@ -479,14 +502,14 @@ def check_last_shutdown():
 VISITORS = {}
 
 
-def seen(source, path):
+def seen(source, path) -> None:
     """Remember which devices use the dashboard (called for every API request)."""
     if source and path.startswith("/api/"):
         v = VISITORS.setdefault(source, {"first": time.time(), "count": 0})
         v.update(last=time.time(), count=v["count"] + 1)
 
 
-def sessions():
+def sessions() -> dict:
     _, out = run(["loginctl", "list-sessions", "--no-legend"], timeout=5)
     items = []
     try:
@@ -534,7 +557,7 @@ def sessions():
                     "since": kv.get("Timestamp"),
                 }
             )
-    except Exception:
+    except BAD_DATA:
         pass
     vis = [{"device": k.removeprefix("dashboard (").rstrip(")"), **v} for k, v in VISITORS.items()]
     vis.sort(key=lambda x: -x["last"])
@@ -562,7 +585,7 @@ SINCE = {"15m": "-15min", "1h": "-1h", "6h": "-6h", "24h": "-24h", "7d": "-7d", 
 LEVELS = {"errors": "3", "warnings": "4", "info": "6", "all": "7"}
 
 
-def log_search(p):
+def log_search(p) -> dict:
     unit, since, level = p.get("unit", "all"), p.get("since", "1h"), p.get("level", "warnings")
     if unit not in LOG_UNITS or since not in SINCE or level not in LEVELS:
         raise HikmaError("bad filter")
@@ -594,7 +617,7 @@ def log_search(p):
     for line in (out or "").splitlines():
         try:
             e = json.loads(line)
-        except Exception:
+        except ValueError:
             continue
         msg = e.get("MESSAGE")
         if isinstance(msg, list):
@@ -640,19 +663,19 @@ QUIET_ACTIONS = ("updates-check", "cleanup", "backup-now", "model-updates-check"
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
-def _sched_path():
+def _sched_path() -> Path:
     return DATA / "schedule.json"
 
 
-def schedule():
+def schedule() -> list[dict]:
     return store.read_json(_sched_path(), [])
 
 
-def _sched_write(items):
+def _sched_write(items) -> None:
     store.write_json(_sched_path(), items)
 
 
-def describe(item):
+def describe(item) -> str:
     a, b = item["action"], item.get("body", {})
     if a == "mode":
         return f"Switch to {b.get('mode')} mode"
@@ -669,7 +692,7 @@ def describe(item):
     return SCHED_ACTIONS[a]["label"]
 
 
-def schedule_save(body, source="hikma"):
+def schedule_save(body, source="hikma") -> str:
     it = body.get("item") or {}
     a = it.get("action")
     if a not in SCHED_ACTIONS:
@@ -716,7 +739,7 @@ def schedule_save(body, source="hikma"):
     return "Saved"
 
 
-def schedule_delete(body, source="hikma"):
+def schedule_delete(body, source="hikma") -> str:
     with _sched_lock:
         items = schedule()
         it = next((x for x in items if x["id"] == body.get("id")), None)
@@ -727,7 +750,7 @@ def schedule_delete(body, source="hikma"):
     return "Removed"
 
 
-def _busy():
+def _busy() -> str | None:
     s = status.cached_status()
     if s["comfy"].get("running"):
         return "a ComfyUI job is running"
@@ -739,7 +762,7 @@ def _busy():
     return booking.standing()
 
 
-def _run_item(it, manual=False):
+def _run_item(it, manual=False) -> dict:
     src = f"schedule ({it['title']})" if not manual else "dashboard (run now)"
     why = _busy() if it.get("when_idle", True) and it["action"] not in QUIET_ACTIONS else None
     if why:
@@ -753,7 +776,7 @@ def _run_item(it, manual=False):
                 raise HikmaError("this is not an action Hikma schedules")
             msg = ACTIONS[it["action"]](dict(it.get("body", {})), src)
             res = {"t": time.time(), "ok": True, "text": str(msg)[:300]}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a scheduled action may fail in any way
             res = {"t": time.time(), "ok": False, "text": str(e)[:300]}
             events.log_event("error", f"Scheduled action failed: {it['title']}: {e}", "schedule")
     with _sched_lock:
@@ -765,7 +788,7 @@ def _run_item(it, manual=False):
     return res
 
 
-def schedule_run(body, source="hikma"):
+def schedule_run(body, source="hikma") -> str:
     it = next((x for x in schedule() if x["id"] == body.get("id")), None)
     if not it:
         raise HikmaError("no such scheduled action")
@@ -775,7 +798,7 @@ def schedule_run(body, source="hikma"):
     return r["text"]
 
 
-def next_run(it, now=None):
+def next_run(it, now=None) -> float | None:
     now = now or datetime.now()
     hh, mm = map(int, it["time"].split(":"))
     for add in range(0, 8):
@@ -785,14 +808,14 @@ def next_run(it, now=None):
     return None
 
 
-def schedule_view():
+def schedule_view() -> dict:
     items = schedule()
     for it in items:
         it["next"] = next_run(it) if it["enabled"] else None
     return {"items": items, "actions": {k: v for k, v in SCHED_ACTIONS.items()}, "days": DAYS}
 
 
-def _scheduler_loop():
+def _scheduler_loop() -> None:
     done = set()
     while True:
         try:
@@ -809,8 +832,8 @@ def _scheduler_loop():
                     threading.Thread(target=_run_item, args=(it,), daemon=True).start()
             if len(done) > 500:
                 done.clear()
-        except Exception as e:
-            print(f"scheduler: {e}", flush=True)
+        except Exception as e:  # noqa: BLE001 - the clock goes on
+            log.error("scheduler", "a tick failed", e)
         time.sleep(15)
 
 

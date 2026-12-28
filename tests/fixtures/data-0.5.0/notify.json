@@ -1,0 +1,10 @@
+{
+ "topic": "ai-kdmRLdDhT76Wb37mVOta1B8g",
+ "enabled": false,
+ "kinds": {
+  "job_done": true,
+  "job_failed": true,
+  "alert": true
+ },
+ "min_job_seconds": 120
+}

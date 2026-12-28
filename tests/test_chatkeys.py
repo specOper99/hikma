@@ -161,7 +161,8 @@ def test_a_request_with_a_key_reaches_the_chat_server_and_is_counted(door, capsy
     assert code == 400 and d["error"]["message"] == "the context is too long"  # the chat server's own refusal, as it gave it
     assert key not in chatkeys._usage_file().read_text()
     logged = capsys.readouterr().err
-    assert "key 'phone app' \"POST /v1/chat/completions HTTP/1.1\" 200" in logged and key not in logged and key[4:20] not in logged
+    line = next(x for x in logged.splitlines() if "POST /v1/chat/completions" in x)
+    assert "by=\"key 'phone app'\"" in line and "status=200" in line and key not in logged and key[4:20] not in logged
 
 
 def stream(door, key, body):

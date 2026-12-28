@@ -2273,4 +2273,5 @@ export default {
   "This device keeps a theme of its own.": "اس آلے کی اپنی الگ تھیم ہے۔",
   "Your theme is saved with your login, so every device you use shows it.": "آپ کی تھیم آپ کے لاگ اِن کے ساتھ محفوظ ہوتی ہے، اس لیے آپ کے ہر آلے پر وہی نظر آتی ہے۔",
   "The theme, and the layout, charts and pins of this device, go back to the defaults.": "تھیم، اور اس آلے کی ترتیب، گراف اور پِن کیے گئے کام، ابتدائی حالت پر واپس آ جاتے ہیں۔",
+  "Hikma hit an error of its own ({a} in {b}). The log has the details under {c}.": "حکمہ میں اپنی ایک خرابی پیش آئی ({a}، {b} میں)۔ تفصیل لاگ میں {c} کے تحت ہے۔",
 };

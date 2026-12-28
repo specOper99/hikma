@@ -1,0 +1,21 @@
+[
+ {
+  "id": "be5b10a5",
+  "action": "mode",
+  "body": {
+   "mode": "chat"
+  },
+  "time": "23:30",
+  "days": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "enabled": true,
+  "when_idle": true,
+  "last": null,
+  "title": "Switch to chat mode"
+ }
+]

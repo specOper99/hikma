@@ -2273,4 +2273,5 @@ export default {
   "This device keeps a theme of its own.": "Cet appareil garde son propre thème.",
   "Your theme is saved with your login, so every device you use shows it.": "Votre thème est enregistré avec votre compte : tous vos appareils l'affichent.",
   "The theme, and the layout, charts and pins of this device, go back to the defaults.": "Le thème, ainsi que la disposition, les graphiques et les épingles de cet appareil, reviennent aux valeurs par défaut.",
+  "Hikma hit an error of its own ({a} in {b}). The log has the details under {c}.": "Hikma a rencontré une erreur interne ({a} dans {b}). Le journal en donne le détail sous {c}.",
 };

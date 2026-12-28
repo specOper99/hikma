@@ -15,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import ops, status, store, system
+from . import log, ops, status, store, system
 from .config import DATA
 from .util import read, run
 
@@ -86,8 +86,8 @@ def _record() -> None:
             n += 1
             if n % 400 == 0:
                 trim(path)
-        except Exception as e:  # the recorder must never stop because of one bad reading
-            print(f"blackbox: {e}", flush=True)
+        except Exception as e:  # noqa: BLE001 - the recorder must never stop because of one bad reading
+            log.error("blackbox", "a reading failed", e)
         time.sleep(INTERVAL)
 
 
@@ -299,7 +299,7 @@ def _samples(boot: str) -> list[dict]:
 def from_history(rows: list[list], start: float, end: float, ram_total: float) -> list[dict]:
     """Readings from the chart history (one every 10 s), for a stop from before the black box was running."""
     keys = ("t", "gpu_gib", "gpu", "gpu_c", "watts", "ram", "cpu_c")
-    picked = [dict(zip(keys, r, strict=False)) for r in rows if start <= r[0] <= end and r[2] is not None]
+    picked: list[dict] = [dict(zip(keys, r, strict=False)) for r in rows if start <= r[0] <= end and r[2] is not None]
     for x in picked:
         ram = x.pop("ram", None)
         x["free_gib"] = round(ram_total / GIB - ram, 1) if ram is not None else None
@@ -371,11 +371,11 @@ def crashes(fresh: bool = False) -> dict:
         ]
         pairs = [(b, bs[i]) for i, b in enumerate(bs[1:]) if b["clean"] is False]
         with ThreadPoolExecutor(4) as ex:
-            reports = list(ex.map(lambda p: _report(*p, known, usual), pairs))
+            reports = list(ex.map(lambda p: _report(p[0], p[1], known, usual), pairs))
         _cache.update(
             t=time.time(), v={"reports": reports, "starts": max(0, len(bs) - 1), "pattern": pattern(reports, max(0, len(bs) - 1))}
         )
-    return _cache["v"]
+    return _cache["v"] or {}
 
 
 # ---------- when the power goes ----------
@@ -445,7 +445,7 @@ _cal: dict = {"t": 0.0, "v": None}
 def power_calendar(fresh: bool = False) -> dict:
     if fresh or _cal["v"] is None or time.time() - _cal["t"] > 600:
         _cal.update(t=time.time(), v=calendar(all_stops(), time.time()))
-    return _cal["v"]
+    return _cal["v"] or {}
 
 
 def risk_now() -> dict | None:
@@ -454,7 +454,7 @@ def risk_now() -> dict | None:
     if time.time() - _cal["t"] > 600 and not _cal.get("busy"):
         _cal["busy"] = True
 
-        def work():
+        def work() -> None:
             try:
                 power_calendar(fresh=True)
             finally:

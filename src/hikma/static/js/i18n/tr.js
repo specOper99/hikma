@@ -2273,4 +2273,5 @@ export default {
   "This device keeps a theme of its own.": "Bu cihazın kendi teması var.",
   "Your theme is saved with your login, so every device you use shows it.": "Temanız hesabınızla kaydedilir; kullandığınız her cihaz onu gösterir.",
   "The theme, and the layout, charts and pins of this device, go back to the defaults.": "Tema ile bu cihazın düzeni, grafikleri ve sabitlenen eylemleri varsayılana döner.",
+  "Hikma hit an error of its own ({a} in {b}). The log has the details under {c}.": "Hikma'nın kendisinde bir hata oluştu ({a}, {b} içinde). Ayrıntılar günlükte {c} altında.",
 };

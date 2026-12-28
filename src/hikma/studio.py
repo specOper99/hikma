@@ -17,25 +17,26 @@ import uuid
 from datetime import datetime
 from http.client import HTTPConnection  # not `import http.client`: util.http below would hide it
 from pathlib import Path
+from typing import Any
 
-from . import booking, comfy, events, jobmem, ledger, llm, preview, settings, status, store
+from . import booking, comfy, events, jobmem, ledger, llm, log, preview, settings, status, store
 from .config import CHAT_UNIT, COMFY, DATA, LIVE_MODEL, LLAMA, OUTPUT_TYPES, OUTPUTS
-from .util import HikmaError, http, run
+from .util import BAD_DATA, BAD_FILE, HikmaError, http, run
 
 
-def start():
+def start() -> None:
     threading.Thread(target=_usage_loop, daemon=True).start()
 
 
-def _jload(p, default):
+def _jload(p, default) -> Any:
     return store.read_json(p, default)
 
 
-def _jsave(p, v):
+def _jsave(p, v) -> None:
     store.write_json(p, v, indent=None)
 
 
-def _model_ready(model):
+def _model_ready(model) -> None:
     ms = {m["id"]: m for m in (llm.models() or [])}
     if not ms:
         raise HikmaError("the chat server is not running; start it on the System page or switch to Chat mode")
@@ -49,7 +50,7 @@ PICTURE = re.compile(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+")
 PICTURE_MAX = 3_500_000  # characters of one picture, after the browser made it smaller
 
 
-def message_content(m: dict):
+def message_content(m: dict) -> str | list:
     """A message's text, or text and pictures for a model that can see. Pictures come only from the person, and
     only as data inside the request: the chat server is never told to fetch an address."""
     c = m.get("content", "")
@@ -71,7 +72,7 @@ def message_content(m: dict):
     return parts
 
 
-def stream_chat(h, body):
+def stream_chat(h, body) -> None:
     """Proxy a streaming chat completion to the browser. h is the request handler."""
     model = str(body.get("model", ""))
     try:
@@ -101,7 +102,7 @@ def stream_chat(h, body):
         "timings_per_token": True,
     }
     u = urllib.parse.urlsplit(LLAMA)
-    conn = HTTPConnection(u.hostname, u.port or 80, timeout=600)
+    conn = HTTPConnection(u.hostname or "127.0.0.1", u.port or 80, timeout=600)
     try:
         conn.request("POST", "/v1/chat/completions", json.dumps(req), {"Content-Type": "application/json"})
         r = conn.getresponse()
@@ -132,7 +133,7 @@ def stream_chat(h, body):
 SPEED_PROMPT = "Explain in about 200 words how a modern GPU runs a large language model, from loading the weights to writing each token."
 
 
-def speedtest(body, source="hikma"):
+def speedtest(body, source="hikma") -> str:
     model = str(body.get("model", ""))
     _model_ready(model)
     booking.check("A speed test", source)
@@ -175,7 +176,7 @@ THUMBS = None
 _meta_lock = threading.Lock()
 
 
-def _png_prompt(path):
+def _png_prompt(path) -> tuple:
     data = Path(path).read_bytes()
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         return None, None
@@ -195,11 +196,11 @@ def _png_prompt(path):
     return prompt, (w, hh)
 
 
-def _probe(path):
+def _probe(path) -> tuple:
     _rc, out = run(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", str(path)], timeout=20)
     try:
         d = json.loads(out)
-    except Exception:
+    except ValueError:
         return None, None, None
     v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"), {})
     return (
@@ -226,7 +227,7 @@ def _meta_save() -> None:
         _media["dirty"] = False
 
 
-def media_info(rel, want_graph=False, save=True):
+def media_info(rel, want_graph=False, save=True) -> dict:
     """Prompt, models, seed and size of an output file (cached by path + mtime)."""
     p = (OUTPUTS / rel).resolve()
     if not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file():
@@ -243,13 +244,13 @@ def media_info(rel, want_graph=False, save=True):
             prompt, dims = _png_prompt(p)
         elif kind in ("video", "audio"):
             prompt, dims, duration = _probe(p)
-    except Exception:
+    except BAD_FILE:
         pass
     graph = None
     if prompt:
         try:
             graph = json.loads(prompt)
-        except Exception:
+        except (ValueError, TypeError):
             graph = None
     if not (isinstance(graph, dict) and all(isinstance(n, dict) for n in graph.values())):
         graph = None  # a file can carry anything in its text chunk: only a workflow is read as one
@@ -293,7 +294,7 @@ def _named(p: dict, key: str) -> set[str]:
     return {x for x in str(p.get(key) or "").split(",") if x and x != "all"}
 
 
-def gallery(p):
+def gallery(p) -> dict:
     """Output files, with what is known of each."""
     everything = []
     if OUTPUTS.is_dir():
@@ -311,9 +312,9 @@ def arrange(everything: list, p: dict, now: float) -> dict:
     models = {urllib.parse.unquote(x) for x in _named(p, "model")}
     since = now - max((SPANS[s] for s in spans), default=0) * 86400 if spans else 0
 
-    def fits(i):
+    def fits(i) -> bool:
         hay = " ".join([i["rel"], i.get("prompt") or "", *(i.get("models") or [])]).lower()
-        return i["mtime"] >= since and (not models or models & set(i.get("models") or [])) and all(w in hay for w in q)
+        return i["mtime"] >= since and (not models or bool(models & set(i.get("models") or []))) and all(w in hay for w in q)
 
     found = [i for i in everything if fits(i)]
     out = [i for i in found if not types or i["type"] in types]
@@ -337,11 +338,11 @@ def arrange(everything: list, p: dict, now: float) -> dict:
 PICTURES = (".png", ".jpg", ".jpeg", ".webp")
 
 
-def _thumb_file(rel, p):
+def _thumb_file(rel, p) -> Path:
     return DATA / "thumbs" / (hashlib.sha1(f"{rel}|{int(p.stat().st_mtime)}".encode()).hexdigest()[:20] + ".jpg")
 
 
-def thumb(h, rel):
+def thumb(h, rel) -> None:
     p = (OUTPUTS / rel).resolve()
     if not p.is_relative_to(OUTPUTS.resolve()) or not p.is_file():
         return h.send(404, {"error": "not found"})
@@ -385,13 +386,13 @@ def thumb(h, rel):
     h.wfile.write(data)
 
 
-def _thumbs_trim():
+def _thumbs_trim() -> None:
     """Keep the folder small: the newest 600 previews."""
     for old in sorted((DATA / "thumbs").glob("*.jpg"), key=lambda x: x.stat().st_mtime)[:-600]:
         old.unlink(missing_ok=True)
 
 
-def model_picture(body):
+def model_picture(body) -> str:
     """Keep the picture that the 3D viewer drew of a model in someone's browser, for the model's Gallery card.
 
     The first picture stays, unless the viewer says that the model was turned over (again: true)."""
@@ -441,7 +442,7 @@ def model_picture(body):
     return "Kept"
 
 
-def output_delete(body, source="hikma"):
+def output_delete(body, source="hikma") -> str:
     rels = body.get("files") or []
     if not rels or not isinstance(rels, list):
         raise HikmaError("choose files")
@@ -493,15 +494,15 @@ SEED_KEYS = ("seed", "noise_seed")
 SKIP_CLASSES = re.compile(r"Loader|Save|Preview|Load(?!Image)|Upscale.*Model", re.I)
 
 
-def _tpl_path():
+def _tpl_path() -> Path:
     return DATA / "templates.json"
 
 
-def _signature(graph):
+def _signature(graph) -> str:
     return comfy.signature(graph)
 
 
-def _nice_name(d, fallback):
+def _nice_name(d, fallback) -> str:
     base = (d.get("output") or "").split("/")[-1]
     if not base or base.lower() in ("comfyui", "output", "image", "video"):
         base = d["models"][0] if d.get("models") else fallback
@@ -509,7 +510,7 @@ def _nice_name(d, fallback):
     return f"{base} ({d.get('kind', 'image')})"
 
 
-def templates():
+def templates() -> list[dict]:
     items = _jload(_tpl_path(), None)
     if items is None:  # first use: one template per different workflow found in the outputs
         items, seen = [], set()
@@ -537,7 +538,7 @@ def templates():
     return items
 
 
-def fields(graph):
+def fields(graph) -> dict:
     texts, nums, seeds, images = [], {}, [], []
     negs = comfy._negative_nodes(graph)
     for nid, node in sorted(graph.items(), key=lambda kv: int(kv[0]) if str(kv[0]).isdigit() else 0):
@@ -571,7 +572,7 @@ def fields(graph):
     return {"texts": texts, "numbers": list(nums.values()), "seeds": seeds, "images": images}
 
 
-def templates_view():
+def templates_view() -> list:
     out = []
     for t in templates():
         d = comfy.describe_graph(t["graph"])
@@ -594,7 +595,7 @@ def templates_view():
     return out
 
 
-def template_save(body, source="hikma"):
+def template_save(body, source="hikma") -> str:
     items = templates()
     if body.get("id"):  # rename / favourite / delete
         t = next((x for x in items if x["id"] == body["id"]), None)
@@ -637,21 +638,14 @@ def template_save(body, source="hikma"):
     return f"Saved as template \u201c{t['name']}\u201d"
 
 
-def create(body, source="hikma"):
-    if not comfy.comfy().get("up"):
-        raise HikmaError("ComfyUI is not running; start it on the System page or switch to Video mode")
-    t = next((x for x in templates() if x["id"] == body.get("template")), None)
-    if not t:
-        raise HikmaError("choose a template")
-    booking.check("Queuing a job", source)
-    g = json.loads(json.dumps(t["graph"]))
-    fits = jobmem.fit(_signature(g), comfy.comfy_pid())
-    if not fits["fits"] and not body.get("force"):
-        raise HikmaError(memory_refusal(fits))
+def _filled(graph: dict, body: dict) -> tuple[dict, list[str]]:
+    """A template's workflow with a person's choices in it. Only what the form offers can be changed. Returns the
+    workflow and the seeds that are to be drawn by chance."""
+    g = json.loads(json.dumps(graph))
     f = fields(g)
     allowed = {x["key"]: x for name, group in f.items() if name != "numbers" for x in group}
 
-    def put(key, val):
+    def put(key, val) -> None:
         if key not in allowed:
             raise HikmaError(f"{key} can't be changed in this template")
         nid, k = key.split(".", 1)
@@ -674,25 +668,46 @@ def create(body, source="hikma"):
         if not re.fullmatch(r"[\w ()\-.\[\]/]{1,200}", str(val)) or ".." in str(val) or str(val).startswith("/"):
             raise HikmaError("bad image name")  # a name inside ComfyUI's input folder, never a path of its own
         put(key, str(val))
-    seeds = body.get("seeds") or {}
+    seeds, drawn = body.get("seeds") or {}, []
     for s in f["seeds"]:
         v = seeds.get(s["key"], "random")
-        put(s["key"], random.randrange(2**50) if v == "random" else int(v))
+        if v == "random":
+            drawn.append(s["key"])
+        else:
+            put(s["key"], int(v))
+    return g, drawn
+
+
+def _queue(graph: dict) -> dict:
+    """Hand a workflow to ComfyUI; its answer names the job and its place in the queue."""
+    r = http(COMFY + "/prompt", {"prompt": graph, "client_id": preview.CLIENT, **preview.extra()}, timeout=20)
+    if isinstance(r, dict) and r.get("prompt_id"):
+        return r
+    detail = r.get("error", r) if isinstance(r, dict) else r
+    nodes = r.get("node_errors") if isinstance(r, dict) else None
+    raise HikmaError(f"ComfyUI refused the job: {json.dumps(detail)[:300]}" + (f" · {json.dumps(nodes)[:300]}" if nodes else ""))
+
+
+def create(body, source="hikma") -> str:
+    if not comfy.comfy().get("up"):
+        raise HikmaError("ComfyUI is not running; start it on the System page or switch to Video mode")
+    t = next((x for x in templates() if x["id"] == body.get("template")), None)
+    if not t:
+        raise HikmaError("choose a template")
+    booking.check("Queuing a job", source)
+    fits = jobmem.fit(_signature(t["graph"]), comfy.comfy_pid())
+    if not fits["fits"] and not body.get("force"):
+        raise HikmaError(memory_refusal(fits))
+    g, drawn = _filled(t["graph"], body)
     count = max(1, min(int(body.get("count", 1)), 8))
-    ids = []
-    for i in range(count):
-        if i:
-            for s in f["seeds"]:
-                if seeds.get(s["key"], "random") == "random":
-                    put(s["key"], random.randrange(2**50))
-        r = http(COMFY + "/prompt", {"prompt": g, "client_id": preview.CLIENT, **preview.extra()}, timeout=20)
-        if not isinstance(r, dict) or not r.get("prompt_id"):
-            detail = r.get("error", r) if isinstance(r, dict) else r
-            nodes = r.get("node_errors") if isinstance(r, dict) else None
-            raise HikmaError(f"ComfyUI refused the job: {json.dumps(detail)[:300]}" + (f" · {json.dumps(nodes)[:300]}" if nodes else ""))
-        ids.append(r["prompt_id"])
+    place = None
+    for _ in range(count):
+        for key in drawn:
+            nid, k = key.split(".", 1)
+            g[nid]["inputs"][k] = random.randrange(2**50)
+        place = _queue(g).get("number")
     events.log_event("action", f"Queued {count} {t['kind']} job{'s' if count > 1 else ''} from template {t['name']}", source)
-    return f"Queued {count} job{'s' if count > 1 else ''}" + (f" (position {r.get('number')})" if count == 1 else "")
+    return f"Queued {count} job{'s' if count > 1 else ''}" + (f" (position {place})" if count == 1 else "")
 
 
 # ---------- jobs held for a calmer hour ----------
@@ -701,7 +716,7 @@ HELD_LATE = 6 * 3600  # a held job whose time passed while the computer was off 
 _held_lock = threading.Lock()
 
 
-def _held_path():
+def _held_path() -> Path:
     return DATA / "held-jobs.json"
 
 
@@ -723,7 +738,7 @@ def due_time(at: str, now: float) -> float:
     return due if due > now + 30 else clock(lt.tm_mday + 1)  # tomorrow by the calendar: a day is not always 24 hours
 
 
-def create_later(body, source="hikma", now=None):
+def create_later(body, source="hikma", now=None) -> str:
     """Keep a Create request and queue it at a chosen time, for work that should not start in a risky hour."""
     now = now or time.time()
     t = next((x for x in templates() if x["id"] == body.get("template")), None)
@@ -743,7 +758,7 @@ def create_later(body, source="hikma", now=None):
     return f"It will be queued at {when}"
 
 
-def held_cancel(body, source="hikma"):
+def held_cancel(body, source="hikma") -> str:
     with _held_lock:
         items = held()
         it = next((h for h in items if h["id"] == body.get("id")), None)
@@ -754,7 +769,7 @@ def held_cancel(body, source="hikma"):
     return "Cancelled"
 
 
-def run_held(now=None, wait=False):
+def run_held(now=None, wait=False) -> None:
     """Sampler hook: queue the held jobs whose time has come. One that cannot start is reported, not retried."""
     now = now or time.time()
     if not any(h["due"] <= now for h in held()) or booking.standing():  # a held job waits for a booking to end
@@ -772,11 +787,11 @@ def run_held(now=None, wait=False):
         when = time.strftime("%H:%M", time.localtime(h["due"]))
         events.log_event("alert", f"A job held until {when} was not started: the computer was off for too long after that time", "detected")
 
-    def queue(h):
+    def queue(h) -> None:
         when = time.strftime("%H:%M", time.localtime(h["due"]))
         try:
             create(h["body"], f"held until {when}")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the person hears why a held job could not start
             events.log_event("alert", f"A job held until {when} could not start: {e}", "detected")
 
     for h in ready:  # each was taken out of the file above, so none is queued twice; and not on the sampler's own time
@@ -795,7 +810,7 @@ def memory_refusal(fits: dict) -> str:
     )
 
 
-def video_need():
+def video_need() -> dict | None:
     """The most memory a video job has held here: among the video templates that have run, the finished jobs, and
     the remembered peaks of video workflows that tools queued themselves."""
     found = []  # a template's name says the most, so of equal peaks the first one found is named
@@ -809,7 +824,7 @@ def video_need():
     return max((f for f in found if f), key=lambda f: f["peak"], default=None)
 
 
-def video_plan():
+def video_plan() -> dict:
     """What switching to Video mode would do with the loaded chat model: it stays when the largest video job
     measured here fits beside it, and goes when that would not fit or when nothing has been measured yet."""
     live = [m for m in llm.models() or [] if m["status"] in LIVE_MODEL]
@@ -828,7 +843,7 @@ def video_plan():
     return {**out, "text": f"{label} has to make room: {seen} and only {gib(r['available'])} is free beside it."}
 
 
-def job_fit(body, source="hikma"):
+def job_fit(body, source="hikma") -> dict:
     """Whether this ComfyUI job would fit in memory now, from past runs of the same nodes and models (for tools
     that queue their own jobs and want to know whether the chat model can stay loaded)."""
     graph = body.get("graph")
@@ -837,7 +852,7 @@ def job_fit(body, source="hikma"):
     return jobmem.fit(_signature(graph), comfy.comfy_pid())
 
 
-def create_fit(template_id):
+def create_fit(template_id) -> dict:
     """Whether a job from this template fits in memory now (for the Create page, before queuing)."""
     t = next((x for x in templates() if x["id"] == template_id), None)
     if not t:
@@ -846,7 +861,7 @@ def create_fit(template_id):
     return {**fits, "text": None if fits["fits"] else memory_refusal(fits)}
 
 
-def comfy_upload(body, source="hikma"):
+def comfy_upload(body, source="hikma") -> str:
     if not comfy.comfy().get("up"):
         raise HikmaError("ComfyUI is not running")
     name = re.sub(r"[^\w.\- ()]", "_", str(body.get("name") or "upload.png"))[:120]
@@ -854,7 +869,7 @@ def comfy_upload(body, source="hikma"):
         raise HikmaError("upload a PNG, JPEG or WebP image")
     try:
         data = base64.b64decode(body.get("data") or "", validate=True)
-    except Exception:
+    except (ValueError, TypeError):
         raise HikmaError("the image could not be read") from None
     if not data or len(data) > 25 * 2**20:
         raise HikmaError("images up to 25 MB")
@@ -875,17 +890,17 @@ def comfy_upload(body, source="hikma"):
 _use = {"v": None, "dirty": False, "lock": threading.Lock(), "last_tick": None}
 
 
-def _use_load():
+def _use_load() -> dict:
     if _use["v"] is None:
         _use["v"] = _jload(DATA / "usage.json", {"days": {}, "cursor": None, "ports": {}})
     return _use["v"]
 
 
-def _day(ts=None):
+def _day(ts=None) -> str:
     return datetime.fromtimestamp(ts or time.time()).strftime("%Y-%m-%d")
 
 
-def _bucket(ts=None):
+def _bucket(ts=None) -> dict:
     d = _use_load()["days"].setdefault(_day(ts), {})
     d.setdefault("chat", {})
     d.setdefault("jobs", {})
@@ -893,7 +908,7 @@ def _bucket(ts=None):
     return d
 
 
-def tick(status):
+def tick(status) -> None:
     """Sampler hook: add GPU energy for the time since the last sample."""
     now = time.time()
     last = _use["last_tick"]
@@ -910,7 +925,7 @@ def tick(status):
         _use["dirty"] = True
 
 
-def job_finished(job_id, status, took, step_of=False):
+def job_finished(job_id, status, took, step_of=False) -> None:
     """detect_changes hook: count a finished ComfyUI job by kind, and keep what it cost. `step_of`: a tool queued it."""
     kind, sig, label = "image", None, "ComfyUI job"
     try:
@@ -919,7 +934,7 @@ def job_finished(job_id, status, took, step_of=False):
         d = comfy.describe_graph(g)
         kind, label = d["kind"], _nice_name(d, "ComfyUI job")
         sig = _signature(g)
-    except Exception:
+    except BAD_DATA:
         pass
     jobmem.finished(job_id, sig, status == "success", took)
     row = {"kind": "comfy", "name": ledger.short(sig), "label": label, "what": kind, "ok": status == "success", "took": took}
@@ -937,7 +952,7 @@ def job_finished(job_id, status, took, step_of=False):
 LINE = re.compile(r"^([\d.]+) \S+ \S+: \[(\d+)\].*\| task (\d+) \|\s*(.*)$")
 
 
-def _scan_chat():
+def _scan_chat() -> None:
     """Read new chat-server log lines since the saved cursor and count finished requests per model."""
     st = _use_load()
     cmd = ["journalctl", "-u", CHAT_UNIT, "--no-pager", "-o", "short-unix", "--show-cursor"]
@@ -979,7 +994,7 @@ def _scan_chat():
         _use["dirty"] = True
 
 
-def _backfill_jobs():
+def _backfill_jobs() -> None:
     """Once: count earlier ComfyUI jobs from the activity log (duration from its text, kind from the file it names)."""
     st = _use_load()
     if st.get("jobs_backfilled"):
@@ -1001,25 +1016,31 @@ def _backfill_jobs():
     _use["dirty"] = True
 
 
-def _usage_loop():
+def save_usage() -> None:
+    with _use["lock"]:
+        if not _use["dirty"]:
+            return
+        days = _use_load()["days"]
+        for k in sorted(days)[:-400]:
+            del days[k]
+        _jsave(DATA / "usage.json", _use_load())
+        _use["dirty"] = False
+
+
+def _usage_loop() -> None:
     time.sleep(5)
     while True:
         try:
             with _use["lock"]:
                 _backfill_jobs()
                 _scan_chat()
-                if _use["dirty"]:
-                    days = _use_load()["days"]
-                    for k in sorted(days)[:-400]:
-                        del days[k]
-                    _jsave(DATA / "usage.json", _use_load())
-                    _use["dirty"] = False
-        except Exception as e:
-            print(f"usage: {e}", flush=True)
+            save_usage()
+        except Exception as e:  # noqa: BLE001 - the counter goes on
+            log.error("usage", "the counter failed", e)
         time.sleep(60)
 
 
-def stats(p):
+def stats(p) -> dict:
     n = max(7, min(int(p.get("days", 30)), 365))
     with _use["lock"]:
         days = json.loads(json.dumps(_use_load()["days"]))
@@ -1068,7 +1089,7 @@ def stats(p):
     }
 
 
-def energy_price(body, source="hikma"):
+def energy_price(body, source="hikma") -> str:
     v = body.get("price")
     s = settings.settings()
     if v in (None, ""):

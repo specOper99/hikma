@@ -1,0 +1,12 @@
+[
+ {
+  "id": "47b4f006",
+  "name": "home",
+  "format": "json",
+  "kinds": [
+   "alert"
+  ],
+  "enabled": true,
+  "url": "http://127.0.0.1:9/hook"
+ }
+]

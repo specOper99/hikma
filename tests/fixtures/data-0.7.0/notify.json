@@ -1,0 +1,12 @@
+{
+ "topic": "ai-xaryREpbszxz2pyX9Z2Vjhnl",
+ "enabled": false,
+ "kinds": {
+  "job_done": true,
+  "job_failed": true,
+  "alert": true,
+  "newer": true,
+  "ask": true
+ },
+ "min_job_seconds": 120
+}

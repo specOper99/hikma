@@ -29,6 +29,8 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/power-calendar` | operator | power cuts in the last 30 days: per hour of the day, weekday and day, and how long the power stayed off |
 | `/api/planner` | viewer | memory each chat model needs at each context length, and whether it fits |
 | `/api/doctor` | viewer | setup check: what is installed, what is missing and how to fix it |
+| `/livez` | viewer | no login: the word ok while Hikma can answer at all |
+| `/readyz` | viewer | no login: ok once the first look at the machine is done, until then 503 |
 | `/api/prefs` | viewer | the theme you saved with your login, and when |
 | `/api/release` | viewer | this version and the newest one on GitHub (checked at most once a day) |
 | `/api/help` | viewer | this reference, as JSON |

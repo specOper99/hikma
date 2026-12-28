@@ -15,10 +15,13 @@ import contextlib
 import threading
 import time
 import uuid
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import cast
 
 from . import events, store
 from .config import DATA
+from .shapes import Claim
 from .util import HikmaError
 
 FILE = DATA / "gpu-claim.json"
@@ -35,19 +38,19 @@ class InUse(HikmaError):
     """Someone is using what this would take away."""
 
 
-def claim(now: float | None = None) -> dict | None:
+def claim(now: float | None = None) -> Claim | None:
     """The claim that stands now, or None. Read from the file each time: the command line is another process."""
     c = store.read_json(FILE, None, backup=False)
     if not isinstance(c, dict) or not c.get("id") or float(c.get("until", 0)) <= (time.time() if now is None else now):
         return None
-    return c
+    return cast(Claim, c)  # checked just above, as far as a file can be
 
 
 def clock(t: float) -> str:
     return time.strftime("%H:%M", time.localtime(t))
 
 
-def describe(c: dict) -> str:
+def describe(c: Mapping) -> str:
     return f"{c['by']} until {clock(c['until'])}" + (f" for {c['why']}" if c.get("why") else "")
 
 
@@ -76,7 +79,7 @@ def allow(over: bool = False, claim_id: str = "") -> None:
 
 
 @contextlib.contextmanager
-def allowing(body):
+def allowing(body) -> Iterator[None]:
     """While an action runs: what its caller said about the booking. `claim` is the holder's id; `over` means
     "I know it is booked, do it anyway"."""
     body = body if isinstance(body, dict) else {}
@@ -91,7 +94,7 @@ def over() -> bool:
     return bool(getattr(_pass, "over", False))
 
 
-def passes(c: dict | None) -> bool:
+def passes(c: Mapping | None) -> bool:
     return not c or over() or getattr(_pass, "claim", "") == c["id"]
 
 
@@ -124,14 +127,14 @@ def gpu_claim(body: dict, source: str = "hikma") -> dict:
     why = " ".join(str(body.get("why") or "").split())[:120]
     with _lock:
         c = claim()
-        mine = bool(c) and (c["by"] == by or body.get("claim") == c["id"])
+        mine = c if c and (c["by"] == by or body.get("claim") == c["id"]) else None
         if c and not mine and not body.get("over"):
             raise Booked(f"The GPU is already booked by {describe(c)}. Wait for it to end, or add --over to take it over.")
         new = {
-            "id": c["id"] if mine else uuid.uuid4().hex[:8],
+            "id": mine["id"] if mine else uuid.uuid4().hex[:8],
             "by": by,
-            "why": why or (c.get("why", "") if mine else ""),
-            "since": c["since"] if mine else time.time(),
+            "why": why or (mine.get("why", "") if mine else ""),
+            "since": mine["since"] if mine else time.time(),
             "until": time.time() + minutes * 60,
         }
         _write(new)

@@ -2273,4 +2273,5 @@ export default {
   "This device keeps a theme of its own.": "لهذا الجهاز سمة خاصة به.",
   "Your theme is saved with your login, so every device you use shows it.": "تُحفظ سمتك مع حسابك، فتظهر على كل جهاز تستخدمه.",
   "The theme, and the layout, charts and pins of this device, go back to the defaults.": "تعود السمة، ومعها تخطيط هذا الجهاز ورسومه البيانية وإجراءاته المثبّتة، إلى الإعدادات الافتراضية.",
+  "Hikma hit an error of its own ({a} in {b}). The log has the details under {c}.": "حدث خطأ في حكمة نفسها ({a} في {b}). التفاصيل في السجل تحت الرقم {c}.",
 };
