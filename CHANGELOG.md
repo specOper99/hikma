@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
 ### Added
 - **A theme you control.** Customize has a look for the day and one for the night, any accent colour of your own (made a
   little lighter or darker when text in it could not be read, and it says so), normal or high contrast in every look,
@@ -33,7 +35,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **For developers**: no type errors, no function with more than fifteen branches, and errors are caught by name except
   where one must not stop the rest, with the reason beside it. The tests reach 92% of the lines (75% before) and every
   line of what decides who may do what, writes files or runs as root. The front end has unit tests in Node's own
-  runner, no line over 160 characters and no file over 600 lines (the Studio pages are four files now), and both
+  runner, no line of code over 160 characters and no file over 600 lines (the Studio pages are four files now), and both
   sides are tried on random input made from a seed. Nothing new has to be installed for any of it.
 
 ### Fixed
