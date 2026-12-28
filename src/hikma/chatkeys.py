@@ -79,7 +79,7 @@ def _limit(value) -> int:
     """Tokens a day; 0 is no limit."""
     try:
         n = int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise HikmaError("the daily limit is a number of tokens (0 for no limit)") from None
     if not 0 <= n <= 10**12:
         raise HikmaError("the daily limit is a number of tokens (0 for no limit)")

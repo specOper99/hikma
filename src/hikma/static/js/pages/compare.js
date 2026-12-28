@@ -17,10 +17,14 @@ export function Compare({ items, onClose }) {
     const sync = () => { if (Math.abs(A.currentTime - B.currentTime) > 0.12) B.currentTime = A.currentTime; };
     const play = () => { B.play().catch(() => {}); setPlaying(true); }, pause = () => { B.pause(); sync(); setPlaying(false); };
     A.addEventListener("timeupdate", sync); A.addEventListener("seeked", sync); A.addEventListener("play", play); A.addEventListener("pause", pause);
-    return () => { A.removeEventListener("timeupdate", sync); A.removeEventListener("seeked", sync); A.removeEventListener("play", play); A.removeEventListener("pause", pause); };
+    return () => {
+      A.removeEventListener("timeupdate", sync); A.removeEventListener("seeked", sync);
+      A.removeEventListener("play", play); A.removeEventListener("pause", pause);
+    };
   }, [video, a.rel, b.rel, mode]);
   const toggle = () => { const A = va.current; A.paused ? A.play().catch(() => {}) : A.pause(); };
-  const one = (it, ref, lead) => video ? html`<video ref=${ref} src=${src(it)} autoplay loop muted=${!lead} playsinline></video>` : html`<img src=${src(it)} alt=${it.rel} />`;
+  const one = (it, ref, lead) => video ? html`<video ref=${ref} src=${src(it)} autoplay loop muted=${!lead} playsinline></video>` : html`<img src=${src(it)}
+    alt=${it.rel} />`;
   return html`<${Modal} cls="media viewer compare" onClose=${onClose} label="Compare">
     <div class="cmp-bar"><${Seg} label="How to compare" value=${mode} onChange=${setMode} options=${[["wipe", "Slider"], ["side", "Side by side"]]} />
       ${video && html`<button class="btn sm" onClick=${toggle}><${I} n=${playing ? "square" : "play"} />${playing ? "Pause" : "Play"}</button>`}
@@ -30,8 +34,10 @@ export function Compare({ items, onClose }) {
         <div class="cmp-layer">${one(a, va, true)}</div>
         <div class="cmp-layer" style=${{ clipPath: `inset(0 0 0 ${at}%)` }}>${one(b, vb, false)}</div>
         <i class="cmp-line" style=${{ left: at + "%" }}></i>
-        <input class="cmp-range" type="range" min="0" max="100" step="0.5" value=${at} aria-label="Where the two meet" onInput=${e => setAt(+e.currentTarget.value)} />
-        <span class="cmp-name l" translate="no">${a.rel.split("/").pop()}<small>${facts(a)}</small></span><span class="cmp-name r" translate="no">${b.rel.split("/").pop()}<small>${facts(b)}</small></span></div>`
+        <input class="cmp-range" type="range" min="0" max="100" step="0.5" value=${at} aria-label="Where the two meet"
+          onInput=${e => setAt(+e.currentTarget.value)} />
+        <span class="cmp-name l" translate="no">${a.rel.split("/").pop()}<small>${facts(a)}</small></span>
+          <span class="cmp-name r" translate="no">${b.rel.split("/").pop()}<small>${facts(b)}</small></span></div>`
       : html`<div class="cmp-side" dir="ltr">${[[a, va, true], [b, vb, false]].map(([it, ref, lead]) => html`<figure key=${it.rel}>${one(it, ref, lead)}
           <figcaption translate="no">${it.rel.split("/").pop()}<small>${facts(it)}</small></figcaption></figure>`)}</div>`}
   <//>`;

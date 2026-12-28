@@ -1,11 +1,10 @@
-// Tests of the list logic (src/hikma/static/js/listcore.js): sorting, filters, paging, and views kept in an address.
-// Also fails when a page builds a list by hand: every list comes from js/list.js, so all of them sort and filter.
+// Sorting, filters, paging, and views kept in an address (js/listcore.js).
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import * as L from "../src/hikma/static/js/listcore.js";
+import { test } from "node:test";
+import { js, random } from "./page.mjs";
 
-let n = 0;
-const test = (name, fn) => { try { fn(); n++; } catch (e) { console.error(`${name}: ${e.message}`); process.exitCode = 1; } };
+const L = await import(js("listcore.js"));
+
 const cols = [{ id: "name", get: r => r.name, main: true }, { id: "size", get: r => r.size }, { id: "used", get: r => r.used }, { id: "acts" }];
 const rows = [{ name: "b10", size: 5, used: 3 }, { name: "B2", size: 9, used: null }, { name: "a", size: 5, used: 1 }];
 const names = (rs) => rs.map(r => r.name).join(" ");
@@ -69,9 +68,60 @@ test("pages", () => {
   assert.equal(L.pageOf(many, 9, 50).page, 2);
   assert.deepEqual(L.pageOf([], 0, 50), { rows: [], page: 0, pages: 1, from: 0, to: 0 });
 });
-/* a matrix (what fits in memory) is not a list: it may keep its own table; nor is a table in the text of a guide */
-const JS = "src/hikma/static/js/", files = ["", "pages/"].flatMap(d => readdirSync(JS + d).filter(f => f.endsWith(".js") && !["list.js", "guide.js"].includes(f)).map(f => d + f));
-for (const f of files) readFileSync(JS + f, "utf8").split("\n").forEach((line, i) => {
-  if (/class="(rows|table)[ "]|<table(?! class="plan")/.test(line)) { console.error(`${f}:${i + 1} builds a list by hand: use DataList or Rows from list.js`); process.exitCode = 1; }
+
+/* ---- for any list, not only the ones above ---- */
+const VALUES = [null, undefined, "", NaN, 0, -1, 2.5, 1e21, "a", "B", "b10", "B2", "é", "ع", true];
+const MANY = { sort: "name", cols: [{ id: "name", get: r => r.name, main: true }, { id: "size", get: r => r.size }, { id: "used", get: r => r.used, hide: true }, { id: "acts" }],
+  filters: [{ id: "kind", get: r => r.kind }, { id: "tags", get: r => r.tags }] };
+const table = (r) => Array.from({ length: r.whole(30) }, (_, i) => ({ i, name: r.word(), size: r.pick(VALUES), used: r.pick([null, 1, 2, 3]), kind: r.word(), tags: r.some(["x", "y", "z"]) }));
+const someView = (r) => ({ sort: r.pick([[["name", false]], [["size", true], ["name", true]], [["used", false], ["size", true]]]), q: r.word(),
+  f: Object.fromEntries(r.some(["kind", "tags"]).map(k => [k, [r.word(), r.word()]])), cols: r.some(["size", "used", "acts"]), size: r.pick(L.SIZES), dense: r.next() < 0.5 });
+
+test("sorting keeps every row, puts each in order and the empty ones last", () => {
+  for (let i = 0, r = random("sort"); i < 400; i++) {
+    const rs = table(r), down = r.next() < 0.5, id = r.pick(["name", "size", "used"]), get = MANY.cols.find(c => c.id === id).get;
+    const out = L.sortRows(rs, MANY.cols, [[id, down]]);
+    assert.deepEqual(out.map(x => x.i).sort((a, b) => a - b), rs.map(x => x.i));
+    for (let k = 1; k < out.length; k++) {
+      const [a, b] = [get(out[k - 1]), get(out[k])], empty = (v) => v == null || v === "" || Number.isNaN(v);
+      assert.ok(!(empty(a) && !empty(b)), "an empty value came before one that is not");
+      if (id !== "size") assert.ok(L.compare(a, b, down) <= 0);  // sizes of mixed kinds have no order of their own
+      if (get(out[k - 1]) === get(out[k])) assert.ok(out[k - 1].i < out[k].i, "equals changed places");
+    }
+  }
 });
-if (!process.exitCode) console.log(`list logic: ${n} checks passed`);
+test("a filter leaves only rows that fit, and leaves out none that do", () => {
+  for (let i = 0, r = random("filter"); i < 400; i++) {
+    const rs = table(r), v = someView(r), got = new Set(L.filterRows(rs, MANY.cols, MANY.filters, v));
+    for (const x of rs) {
+      const fits = (!v.f.kind || v.f.kind.includes(x.kind)) && (!v.f.tags || x.tags.some(t => v.f.tags.includes(t))) && L.matches(x, MANY.cols, v.q);
+      assert.equal(got.has(x), fits);
+    }
+    const n = L.choices(MANY.filters[1], rs).reduce((a, c) => a + c[2], 0);
+    assert.equal(n, rs.reduce((a, x) => a + x.tags.length, 0));
+  }
+});
+test("any view comes back from its address as it was", () => {
+  for (let i = 0, r = random("address"); i < 1000; i++) {
+    const base = L.defaults(MANY), v = someView(r), other = "#page" + (r.next() < 0.5 ? "?mine2.q=" + encodeURIComponent(r.word() || "x") : "");
+    const hash = L.writeAddress(other, "mine", L.pack(v, base)), got = L.unpack(L.readAddress(hash, "mine") || {}, base, MANY);
+    assert.deepEqual({ ...got, cols: [...got.cols].sort() }, { ...v, cols: [...v.cols].sort() });
+    assert.deepEqual(L.readAddress(hash, "mine2"), L.readAddress(other, "mine2"), "another list's part changed");
+  }
+});
+test("no address, however odd, stops a list from opening", () => {
+  for (let i = 0, r = random("odd"); i < 1000; i++) {
+    const keys = ["sort", "q", "f.kind", "hide", "size", "dense", "__proto__", "constructor", r.word()];
+    const hash = "#page?" + Array.from({ length: r.whole(6) }, () => `mine.${r.pick(keys)}=${r.word()}`).join("&");
+    const v = L.unpack(L.readAddress(hash, "mine") || {}, L.defaults(MANY), MANY);
+    assert.ok(L.SIZES.includes(v.size) && v.sort.length && v.sort.every(([id]) => ["name", "size", "used"].includes(id)));
+    assert.equal(Object.getPrototypeOf(v), Object.prototype);
+    L.filterRows(table(r), MANY.cols, MANY.filters, v);
+  }
+});
+test("pages together hold every row once", () => {
+  for (let i = 0, r = random("pages"); i < 300; i++) {
+    const rs = Array.from({ length: r.whole(260) }, (_, k) => k), size = r.pick(L.SIZES), first = L.pageOf(rs, 0, size);
+    assert.deepEqual(Array.from({ length: first.pages }, (_, k) => L.pageOf(rs, k, size).rows).flat(), rs);
+  }
+});

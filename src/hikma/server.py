@@ -464,7 +464,7 @@ class Handler(BaseHTTPRequestHandler):
         except HikmaError as e:
             events.log_event("error", str(e), self.source())
             return self.send(400, {"ok": False, "error": str(e)})
-        except (KeyError, ValueError, TypeError) as e:
+        except (KeyError, ValueError, TypeError, OverflowError) as e:  # Overflow: "Infinity" where a whole number belongs
             return self.send(400, {"ok": False, "error": f"bad request: {e}"})
 
 

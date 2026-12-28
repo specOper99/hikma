@@ -16,7 +16,8 @@ export function Guard({ name, children }) {
     api("page-error", { where: name, error: String(e?.message || e).slice(0, 300), stack: String(e?.stack || "").slice(0, 2000) }).catch(() => {});
   });
   if (!err) return children;
-  return html`<div class="oops" role="alert"><${I} n="triangle-alert" /><p><b>This part of the page stopped working.</b> <code translate="no">${String(err.message || err)}</code></p>
+  return html`<div class="oops" role="alert"><${I} n="triangle-alert" />
+    <p><b>This part of the page stopped working.</b> <code translate="no">${String(err.message || err)}</code></p>
     <button type="button" class="btn sm" onClick=${again}><${I} n="rotate-cw" />Try again</button></div>`;
 }
 export function Panel({ id, span, title, icon, acts, children }) {
@@ -39,12 +40,14 @@ export function Modal({ cls, onClose, children, label }) {
   return html`<dialog ref=${ref} class=${cls} aria-label=${label}>${children}</dialog>`;
 }
 export const Mark = () => html`<svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><g fill="var(--accent)"><rect x="14" y="14" width="36" height="36" />
-  <rect x="14" y="14" width="36" height="36" transform="rotate(45 32 32)" /></g><circle cx="32" cy="32" r="10" fill="var(--bg)" /><circle cx="32" cy="32" r="4.2" fill="var(--accent)" /></svg>`;
+  <rect x="14" y="14" width="36" height="36" transform="rotate(45 32 32)" /></g><circle cx="32" cy="32" r="10" fill="var(--bg)" />
+    <circle cx="32" cy="32" r="4.2" fill="var(--accent)" /></svg>`;
 
 export const chip = (icon, text, title) => text == null || text === "" ? null : html`<span class="chip" title=${title || ""}><${I} n=${icon} />${text}</span>`;
 
 /* ---------------- logs, media, confirm ---------------- */
-export const LOG_NAMES = [["chat", "Chat server"], ["speech", "Speech-to-text"], ["comfyui", "ComfyUI"], ["openwebui", "Open WebUI"], ["alerts", "Phone alerts (ntfy)"], ["comfy-idle", "ComfyUI idle unload"], ["dashboard", "This dashboard"]];
+export const LOG_NAMES = [["chat", "Chat server"], ["speech", "Speech-to-text"], ["comfyui", "ComfyUI"], ["openwebui", "Open WebUI"],
+  ["alerts", "Phone alerts (ntfy)"], ["comfy-idle", "ComfyUI idle unload"], ["dashboard", "This dashboard"]];
 export function Logs({ name, onClose, services }) {
   /* the built-in names, then any service of the owner's own */
   const names = [...LOG_NAMES, ...(services || []).filter(v => !LOG_NAMES.some(([k]) => k === v.name)).map(v => [v.name, v.label])];
@@ -58,7 +61,8 @@ export function Logs({ name, onClose, services }) {
   useEffect(() => { if (pre.current) pre.current.scrollTop = pre.current.scrollHeight; }, [text]);
   return html`<${Modal} cls="logs" onClose=${onClose} label="Logs">
     <div class="dh"><b>Logs</b>
-      <select class="sel" id="logsel" aria-label="Service" onChange=${(e) => setN(e.currentTarget.value)}>${names.map(([v, t]) => html`<option value=${v} selected=${v === n}>${t}</option>`)}</select>
+      <select class="sel" id="logsel" aria-label="Service" onChange=${(e) => setN(e.currentTarget.value)}>
+        ${names.map(([v, t]) => html`<option value=${v} selected=${v === n}>${t}</option>`)}</select>
       <button class="btn sm" onClick=${load}><${I} n="rotate-cw" />Refresh</button>
       <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
     <pre ref=${pre}>${text}</pre>
@@ -70,7 +74,8 @@ export function Media({ o, onClose }) {
     <div class="dh"><b>${o.name}</b><span class="mono muted" style="font-size:12px">${GB(o.size)} · ${ago(o.mtime)}</span>
       <a class="btn sm" href=${src} target="_blank" rel="noopener"><${I} n=${seen ? "maximize-2" : "download"} />${seen ? "Full size" : "Download"}</a>
       <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
-    <div class=${"stage" + (o.type === "3d" ? " s3d" : "")}>${o.type === "image" ? html`<img src=${src} alt=${o.name} />` : o.type === "video" ? html`<video src=${src} controls autoplay playsinline></video>`
+    <div class=${"stage" + (o.type === "3d" ? " s3d" : "")}>
+      ${o.type === "image" ? html`<img src=${src} alt=${o.name} />` : o.type === "video" ? html`<video src=${src} controls autoplay playsinline></video>`
       : o.type === "audio" ? html`<audio src=${src} controls autoplay></audio>`
       : o.type === "3d" ? html`<${Model3D} src=${src} name=${o.name} size=${o.size} />`
       : html`<div class="noprev"><${I} n="file-text" s=${40} /><p>This file has no preview here. Download it to open it.</p></div>`}</div>
@@ -80,15 +85,19 @@ export function Media({ o, onClose }) {
 export function Confirm({ c, onDone }) {
   const yes = useRef(), box = useRef();
   const [typed, setTyped] = useState(c.input?.value || "");
-  useEffect(() => { setTimeout(() => { if (c.input) { box.current?.focus(); box.current?.select(); } else yes.current?.parentElement.querySelector(".cancel")?.focus(); }, 0); }, []);
+  useEffect(() => {
+    setTimeout(() => { if (c.input) { box.current?.focus(); box.current?.select(); } else yes.current?.parentElement.querySelector(".cancel")?.focus(); }, 0);
+  }, []);
   const done = () => onDone(c.input ? typed.trim() || false : true);
   return html`<${Modal} cls="confirm" onClose=${() => onDone(false)} label=${c.title}>
     <form class="askform" onSubmit=${e => { e.preventDefault(); done(); }}>
     <div class="body"><h3>${c.title}</h3>${c.text && html`<p>${c.text}</p>`}${c.more && html`<p>${c.more}</p>`}
-      ${c.input && html`<label class="field"><span>${c.input.label}</span><input ref=${box} class="inp" dir="auto" maxlength=${c.input.max || 80} value=${typed} onInput=${e => setTyped(e.currentTarget.value)} /></label>`}</div>
+      ${c.input && html`<label class="field"><span>${c.input.label}</span><input ref=${box} class="inp" dir="auto" maxlength=${c.input.max || 80} value=${typed}
+        onInput=${e => setTyped(e.currentTarget.value)} /></label>`}</div>
     <div class="foot"><button type="button" class="btn cancel" onClick=${() => onDone(false)}>Cancel</button>
       ${c.alt && html`<button type="button" class="btn" onClick=${() => onDone("alt")}>${c.alt.label}</button>`}
-      <button ref=${yes} class=${"btn " + (c.danger ? "danger solid" : "primary")} disabled=${c.input && !typed.trim()}>${c.yes || "Confirm"}</button></div></form>
+      <button ref=${yes} class=${"btn " + (c.danger ? "danger solid" : "primary")} disabled=${c.input && !typed.trim()}>
+        ${c.yes || "Confirm"}</button></div></form>
   <//>`;
 }
 
@@ -98,10 +107,15 @@ export function NumberInput({ value, onChange, min, max, step, label, start, loo
   const steps = step ? (max - min) / step : Infinity;
   const fit = (x) => Math.min(max, Math.max(min, +(+x).toFixed(6)));
   const from = value ?? start ?? min, empty = value == null || value === "";
-  const box = html`<input class="inp" type="number" min=${min} max=${max} step=${step || "any"} aria-label=${label} value=${value ?? ""} onInput=${e => onChange(e.currentTarget.value === "" ? null : +e.currentTarget.value)} />`;
-  if (look === "stepper" || !look && steps <= 40) return html`<span class="stepper"><button type="button" class="btn icon" aria-label="Less" disabled=${+from <= min} onClick=${() => onChange(fit(+from - step))}><${I} n="minus" /></button>${box}
-    <button type="button" class="btn icon" aria-label="More" disabled=${!empty && +value >= max} onClick=${() => onChange(fit(empty ? +from : +from + step))}><${I} n="plus" /></button></span>`;
-  if (look === "slider" || !look && steps <= 2000) return html`<span class="slide"><input type="range" min=${min} max=${max} step=${step} aria-label=${label} value=${from} onInput=${e => onChange(fit(e.currentTarget.value))} />${box}</span>`;
+  const box = html`<input class="inp" type="number" min=${min} max=${max} step=${step || "any"} aria-label=${label} value=${value ?? ""}
+    onInput=${e => onChange(e.currentTarget.value === "" ? null : +e.currentTarget.value)} />`;
+  if (look === "stepper" || !look && steps <= 40) return html`<span class="stepper">
+    <button type="button" class="btn icon" aria-label="Less" disabled=${+from <= min} onClick=${() => onChange(fit(+from - step))}><${I} n="minus" /></button>
+    ${box}
+    <button type="button" class="btn icon" aria-label="More" disabled=${!empty && +value >= max} onClick=${() => onChange(fit(empty ? +from : +from + step))}>
+      <${I} n="plus" /></button></span>`;
+  if (look === "slider" || !look && steps <= 2000) return html`<span class="slide"><input type="range" min=${min} max=${max} step=${step} aria-label=${label}
+    value=${from} onInput=${e => onChange(fit(e.currentTarget.value))} />${box}</span>`;
   return box;
 }
 
@@ -122,10 +136,16 @@ export function useJSON(path, deps, every) {
   const [d, setD] = useState(null), [err, setErr] = useState(null);
   const load = useCallback(async () => {
     if (path == null) return;  // nothing to ask for yet
-    try { const r = await fetch("/api/" + path, { cache: "no-store" }); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); setD(j); setErr(null); }
+    try {
+      const r = await fetch("/api/" + path, { cache: "no-store" }); const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status); setD(j); setErr(null);
+    }
     catch (e) { setErr(e.message); }
   }, [path]);
-  useEffect(() => { load(); if (!every) return; const t = setInterval(() => { if (!document.hidden) load(); }, every); return () => clearInterval(t); }, [load, every, ...(deps || [])]);
+  useEffect(() => {
+    load(); if (!every) return; const t = setInterval(() => { if (!document.hidden) load(); }, every);
+    return () => clearInterval(t);
+  }, [load, every, ...(deps || [])]);
   return [d, load, err];
 }
 
@@ -133,14 +153,18 @@ export const bar = (pct, cls) => html`<span class=${"mini " + (cls || "")}><i st
 
 export function TextModal({ title, load, onClose }) {
   const [t, setT] = useState("Loading…"), ref = useRef();
-  useEffect(() => { load().then(x => { setT(x || "(empty)"); setTimeout(() => { if (ref.current) ref.current.scrollTop = 1e9; }, 0); }).catch(e => setT("Error: " + e.message)); }, []);
+  useEffect(() => {
+    load().then(x => { setT(x || "(empty)"); setTimeout(() => { if (ref.current) ref.current.scrollTop = 1e9; }, 0); }).catch(e => setT("Error: " + e.message));
+  }, []);
   return html`<${Modal} cls="logs" onClose=${onClose} label=${title}>
-    <div class="ph"><h2><${I} n="file-text" />${title}</h2><div class="acts"><button class="btn sm icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div></div>
+    <div class="ph"><h2><${I} n="file-text" />${title}</h2>
+      <div class="acts"><button class="btn sm icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div></div>
     <pre class="code" ref=${ref} role="group" aria-label=${title} tabindex="0">${t}</pre><//>`;
 }
 
 export function Seg({ value, options, onChange, label }) {
-  return html`<div class="seg" role="group" aria-label=${label}>${options.map(([v, t]) => html`<button key=${v} aria-pressed=${String(value === v)} onClick=${() => onChange(v)}>${t}</button>`)}</div>`;
+  return html`<div class="seg" role="group" aria-label=${label}>
+    ${options.map(([v, t]) => html`<button key=${v} aria-pressed=${String(value === v)} onClick=${() => onChange(v)}>${t}</button>`)}</div>`;
 }
 
 export function Stat({ k, v, sub }) {

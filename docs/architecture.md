@@ -49,8 +49,8 @@ Conventions:
   (Overview panels) and `js/pages/*.js` (one file per group of pages) → `js/app.js` (routing, header, sidebar).
 - **Every list is a `DataList`** from `js/list.js`: say its columns, its first sort and its filters, and it sorts,
   searches, filters, pages, stacks on a narrow screen and remembers how it was left (in the address and in the
-  browser). `js/listcore.js` holds the logic without a page, tested by `scripts/check-list.mjs`, which also fails on a
-  list built by hand. `Rows` is for settings and a few fixed facts. The Gallery uses the same bar, but the server
+  browser). `js/listcore.js` holds the logic without a page, tested by `tests/js/list.test.mjs`; `scripts/check-js.mjs`
+  fails on a list built by hand. `Rows` is for settings and a few fixed facts. The Gallery uses the same bar, but the server
   sorts and cuts it, because it can hold thousands of files.
 - **A part that fails stays a part.** `Guard` in `js/components.js` stands around each page and panel: a fault shows a
   sentence and *Try again* there, the rest goes on, and the activity log gets one line (`POST /api/page-error`).
@@ -66,10 +66,21 @@ Conventions:
   looks (instrument, paper, terminal) and light/dark are only token changes.
 - The page runs under a strict Content Security Policy: no inline scripts, no third-party hosts.
 
+## Tests
+
+- `python3 -m pytest`: the server. The `machine` fixture in `tests/conftest.py` is a computer that is not there: say what
+  its programs print and its local servers answer, and look at what Hikma ran, asked and logged.
+- `node --test tests/js/*.test.mjs`: the front end's logic, without a browser (`tests/js/page.mjs` stands in for one).
+- `scripts/browser-test.sh`: every page in Chrome, against the demo.
+- Rules that hold for any input are tried on random input from a seed (`tests/test_properties.py`, and `random` in
+  `tests/js/page.mjs`). A failure repeats; `HIKMA_SEED=7` tries other input. They only call what reads or checks:
+  never add something that acts on the machine.
+
 ## Data (`~/.local/share/hikma/`)
 
 | File | Contents |
 |---|---|
+| `version.json` | the number of the folder's layout and the Hikma that wrote it last (`layout.py`) |
 | `events.jsonl` | activity log (newest 3,000 lines kept) |
 | `history.json` | 6 hours of readings for the charts |
 | `uptime.json` | per-minute service states for 7 days |

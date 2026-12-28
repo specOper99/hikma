@@ -1,7 +1,8 @@
 /* Hikma dashboard · model3d.js: reading 3D files (GLB, STL) into plain triangle lists, and splat files (SPZ) into points.
 
    No page and no graphics here, so it also runs under Node for its tests (scripts/check-model3d.mjs).
-   A model is { meshes, tris, min, max, note }; a splat file adds { splats: { count, positions, colors, cov } } and has no meshes. A mesh is { positions, normals, uvs, colors, indices, color, unlit, image }:
+   A model is { meshes, tris, min, max, note }; a splat file adds { splats: { count, positions, colors, cov } } and has
+   no meshes. A mesh is { positions, normals, uvs, colors, indices, color, unlit, image }:
    Float32Arrays of x,y,z (and u,v and r,g,b), a Uint32Array of indices or null, a base colour [r,g,b,a] and, if the
    material has a picture, { bytes, mime }. Node transforms are already applied, and Y is up. */
 
@@ -12,7 +13,8 @@ export const mat4 = {
   identity: () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
   multiply(a, b) {
     const o = new Float32Array(16);
-    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2]
+      + a[12 + r] * b[c * 4 + 3];
     return o;
   },
   fromTRS(t = [0, 0, 0], q = [0, 0, 0, 1], s = [1, 1, 1]) {
@@ -35,7 +37,8 @@ export const mat4 = {
     const eye = [target[0] + distance * cp * sy, target[1] + distance * sp, target[2] + distance * cp * cy];
     const f = [-cp * sy, -sp, -cp * cy], r = [cy, 0, -sy], u = [-sp * sy, cp, -sp * cy];
     const dot = (a) => -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]);
-    return { view: new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, dot(r), dot(u), -dot(f), 1]), right: r, up: u, eye, forward: f };
+    return { view: new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, dot(r), dot(u), -dot(f), 1]), right: r, up: u, eye,
+      forward: f };
   },
 };
 
@@ -83,7 +86,8 @@ function finish(meshes, note) {
 
 /* ---- GLB (binary glTF 2.0) ---- */
 const SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
-const TYPES = { 5120: [Int8Array, 127], 5121: [Uint8Array, 255], 5122: [Int16Array, 32767], 5123: [Uint16Array, 65535], 5125: [Uint32Array, 1], 5126: [Float32Array, 1] };
+const TYPES = { 5120: [Int8Array, 127], 5121: [Uint8Array, 255], 5122: [Int16Array, 32767], 5123: [Uint16Array, 65535], 5125: [Uint32Array, 1],
+  5126: [Float32Array, 1] };
 const CANNOT = { KHR_draco_mesh_compression: "Draco", EXT_meshopt_compression: "meshopt" };
 
 export function parseGLB(buf) {
@@ -140,7 +144,8 @@ export function parseGLB(buf) {
   const addMesh = (mesh, world) => {
     for (const pr of mesh.primitives || []) {
       if ((pr.mode ?? 4) !== 4 || pr.attributes?.POSITION == null) { skipped++; continue; }
-      if (pr.extensions && Object.keys(pr.extensions).some(e => CANNOT[e])) throw new ModelError("This file's geometry is packed in a way this viewer does not read. Download it to open it in another program.");
+      if (pr.extensions && Object.keys(pr.extensions).some(e => CANNOT[e]))
+        throw new ModelError("This file's geometry is packed in a way this viewer does not read. Download it to open it in another program.");
       const positions = new Float32Array(read(pr.attributes.POSITION, true).data);  // a copy: the transform below changes it
       const indices = pr.indices != null ? Uint32Array.from(read(pr.indices, false).data) : null;
       let normals = pr.attributes.NORMAL != null ? new Float32Array(read(pr.attributes.NORMAL, true).data) : null;
@@ -188,7 +193,8 @@ export function parseSTL(buf) {
   }
   if (positions.some(v => !Number.isFinite(v))) throw new ModelError("This STL file is damaged.");
   for (let i = 0; i < positions.length; i += 3) { const y = positions[i + 1]; positions[i + 1] = positions[i + 2]; positions[i + 2] = -y; }
-  return finish([{ positions, normals: computeNormals(positions, null), uvs: null, colors: null, indices: null, color: [0.5, 0.51, 0.53, 1], unlit: false, image: null }]);
+  return finish([{ positions, normals: computeNormals(positions, null), uvs: null, colors: null, indices: null, color: [0.5, 0.51, 0.53, 1], unlit: false,
+    image: null }]);
 }
 
 /* ---- SPZ: Gaussian splats, a cloud of soft coloured blobs. Versions 2 and 3: a 16-byte header, then one list for
@@ -198,7 +204,8 @@ export function parseSPZ(raw) {
   const u = raw instanceof Uint8Array ? raw : new Uint8Array(raw), dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
   if (u.length < 16 || dv.getUint32(0, true) !== 0x5053474e) throw new ModelError("This is not a splat file.");
   const version = dv.getUint32(4, true), n = dv.getUint32(8, true), frac = u[13], shDim = [0, 3, 8, 15, 24][u[12]];
-  if (version !== 2 && version !== 3) throw new ModelError(`This splat file is of version ${version}, which this viewer does not read. Download it to open it in another program.`);
+  if (version !== 2 && version !== 3)
+    throw new ModelError(`This splat file is of version ${version}, which this viewer does not read. Download it to open it in another program.`);
   if (shDim == null) throw new ModelError("This splat file is damaged.");
   if (!n) throw new ModelError("This file has no surface to show.");
   if (n > SPLATS_MOST) throw new ModelError("This splat file has more points than this viewer draws. Download it to open it in another program.");
@@ -231,8 +238,10 @@ export function parseSPZ(raw) {
       2 * (x * y - w * z) * s1, (1 - 2 * (x * x + z * z)) * s1, 2 * (y * z + w * x) * s1,
       2 * (x * z + w * y) * s2, 2 * (y * z - w * x) * s2, (1 - 2 * (x * x + y * y)) * s2];
     const o = i * 6;
-    cov[o] = m[0] * m[0] + m[3] * m[3] + m[6] * m[6]; cov[o + 1] = m[0] * m[1] + m[3] * m[4] + m[6] * m[7]; cov[o + 2] = m[0] * m[2] + m[3] * m[5] + m[6] * m[8];
-    cov[o + 3] = m[1] * m[1] + m[4] * m[4] + m[7] * m[7]; cov[o + 4] = m[1] * m[2] + m[4] * m[5] + m[7] * m[8]; cov[o + 5] = m[2] * m[2] + m[5] * m[5] + m[8] * m[8];
+    cov[o] = m[0] * m[0] + m[3] * m[3] + m[6] * m[6]; cov[o + 1] = m[0] * m[1] + m[3] * m[4] + m[6] * m[7]; cov[o + 2] = m[0] * m[2] + m[3] * m[5]
+      + m[6] * m[8];
+    cov[o + 3] = m[1] * m[1] + m[4] * m[4] + m[7] * m[7]; cov[o + 4] = m[1] * m[2] + m[4] * m[5] + m[7] * m[8]; cov[o + 5] = m[2] * m[2] + m[5] * m[5]
+      + m[8] * m[8];
   }
   if (positions.some(v => !Number.isFinite(v)) || cov.some(v => !Number.isFinite(v))) throw new ModelError("This splat file is damaged.");
   /* where to stand to see it: the middle and three spreads to each side, so a few stray points far away do not shrink it */
@@ -263,7 +272,10 @@ export function turnOver(model) {
 export function splatOrder(positions, forward, order = new Uint32Array(positions.length / 3)) {
   const n = positions.length / 3, depth = new Float32Array(n), [fx, fy, fz] = forward;
   let lo = Infinity, hi = -Infinity;
-  for (let i = 0; i < n; i++) { const d = positions[i * 3] * fx + positions[i * 3 + 1] * fy + positions[i * 3 + 2] * fz; depth[i] = d; if (d < lo) lo = d; if (d > hi) hi = d; }
+  for (let i = 0; i < n; i++) {
+    const d = positions[i * 3] * fx + positions[i * 3 + 1] * fy + positions[i * 3 + 2] * fz; depth[i] = d;
+    if (d < lo) lo = d; if (d > hi) hi = d;
+  }
   const k = 65535 / Math.max(hi - lo, 1e-12), counts = new Uint32Array(65537), keys = new Uint16Array(n);
   for (let i = 0; i < n; i++) { const key = 65535 - Math.min(65535, (depth[i] - lo) * k | 0); keys[i] = key; counts[key + 1]++; }
   for (let i = 0; i < 65536; i++) counts[i + 1] += counts[i];
@@ -329,7 +341,8 @@ export function solidity(model) {
     used[a] = used[b] = used[c] = 1;
     group[root(a)] = root(b); group[root(b)] = root(c);
     const A = a * 3, B = b * 3, C = c * 3;
-    volume += at[A] * (at[B + 1] * at[C + 2] - at[B + 2] * at[C + 1]) + at[A + 1] * (at[B + 2] * at[C] - at[B] * at[C + 2]) + at[A + 2] * (at[B] * at[C + 1] - at[B + 1] * at[C]);
+    volume += at[A] * (at[B + 1] * at[C + 2] - at[B + 2] * at[C + 1]) + at[A + 1] * (at[B + 2] * at[C] - at[B] * at[C + 2])
+      + at[A + 2] * (at[B] * at[C + 1] - at[B + 1] * at[C]);
   }
   let open = 0, many = 0, flipped = 0, pieces = 0;
   for (let s = 0; s < esize; s++) {
@@ -358,7 +371,8 @@ export function pick(model, origin, dir) {
       const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, v = (dx * qx + dy * qy + dz * qz) * inv;
       if (v < 0 || u + v > 1) continue;
       const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-      if (t > 1e-9 && (!best || t < best.t)) best = { t, point: [ox + dx * t, oy + dy * t, oz + dz * t], corners: [a, b, c].map(k => [p[k], p[k + 1], p[k + 2]]) };
+      if (t > 1e-9 && (!best || t < best.t))
+        best = { t, point: [ox + dx * t, oy + dy * t, oz + dz * t], corners: [a, b, c].map(k => [p[k], p[k + 1], p[k + 2]]) };
     }
   }
   return best;

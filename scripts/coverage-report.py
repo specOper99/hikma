@@ -18,7 +18,7 @@ from types import CodeType
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src/hikma"
 HELPER = ROOT / "root/hikma-root"
-FLOOR = {"lines": 89, "branches": 74}  # per cent
+FLOOR = {"lines": 90, "branches": 75}  # per cent
 # Who may come in, keys, writing files, and what runs as root: every line is run by a test. The branches that are left
 # are ways out that Python has and the code never takes (`x or default` where x is always there).
 WHOLE = {"access.py": 95, "chatkeys.py": 85, "store.py": 95, "hikma-root": 85}

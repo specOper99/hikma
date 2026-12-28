@@ -174,7 +174,7 @@ def parse(items) -> tuple[dict[str, dict], list[str]]:
             if name in out:
                 raise ValueError("that name is used twice")
             out[name] = _tool(name, it)
-        except ValueError as e:
+        except (ValueError, TypeError, OverflowError) as e:  # one wrong value leaves out its own tool, not all of them
             problems.append(f"{name}: {e}")
     return out, problems
 

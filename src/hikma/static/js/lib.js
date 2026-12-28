@@ -15,7 +15,8 @@ export const ago = (ts) => {
   return new Date(ts * 1000).toLocaleDateString(loc(), { month: "short", day: "numeric" });
 };
 export const clock = (ts) => new Date(ts * 1000).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit", hour12: false });
-export const dur = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`;
+export const dur = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 60
+  ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`;
 export const upFor = (ts) => {
   if (!ts) return "";
   const s = now() - ts;
@@ -32,7 +33,8 @@ export function rgb(v) {
 export const fmtN = (n) => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 10000 ? (n / 1000).toFixed(1) + "k" : String(n);
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
 /* n: which icon, s: its size, c: a class such as "ok" or "bad", label: words for it when it stands alone */
-export const I = ({ n, s, c, label }) => html`<svg class=${"i" + (c ? " " + c : "")} width=${s || 16} height=${s || 16} role=${label ? "img" : null} aria-label=${label} aria-hidden=${label ? null : "true"}><use href=${"/static/icons.svg?v=11#" + n} /></svg>`;
+export const I = ({ n, s, c, label }) => html`<svg class=${"i" + (c ? " " + c : "")} width=${s || 16} height=${s || 16} role=${label ? "img" : null}
+  aria-label=${label} aria-hidden=${label ? null : "true"}><use href=${"/static/icons.svg?v=11#" + n} /></svg>`;
 
 export async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? { cache: "no-store" } :
@@ -101,40 +103,55 @@ export const mname = (x) => (x && (x.name || x.id)) || "";
 export const liveModel = (S) => (S.models || []).find(x => ["loaded", "loading", "sleeping"].includes(x.status));
 export function modeConfirm(S, m) {
   const live = liveModel(S);
-  if (m === "video" && live) return { title: "Switch to Video mode?", text: `This unloads ${mname(live)} so ComfyUI gets the memory. The next chat message reloads a model (about 30 s).`, yes: "Unload" };
-  if (m === "off") return { title: "Stop all AI services?", text: "Chat, speech, ComfyUI and Open WebUI stop and free their memory. Phone alerts and this dashboard stay on.", yes: "Stop all", danger: true };
-  if (m === "chat" && S.comfy.running) return { title: "Switch to Chat mode?", text: "A ComfyUI job is running; its memory stays in use until it finishes, and a chat model loads next to it.", yes: "Switch" };
+  if (m === "video" && live) return { title: "Switch to Video mode?",
+    text: `This unloads ${mname(live)} so ComfyUI gets the memory. The next chat message reloads a model (about 30 s).`, yes: "Unload" };
+  if (m === "off") return { title: "Stop all AI services?",
+    text: "Chat, speech, ComfyUI and Open WebUI stop and free their memory. Phone alerts and this dashboard stay on.", yes: "Stop all", danger: true };
+  if (m === "chat" && S.comfy.running) return { title: "Switch to Chat mode?",
+    text: "A ComfyUI job is running; its memory stays in use until it finishes, and a chat model loads next to it.", yes: "Switch" };
   return null;
 }
 
 export const EV = { action: ["acc", "sliders-horizontal"], mode: ["acc", "gauge"], job: ["warn", "loader-circle"], job_done: ["ok", "circle-check"],
              job_failed: ["bad", "circle-x"], alert: ["bad", "triangle-alert"], error: ["bad", "circle-x"], model: ["", "bot"], service: ["", "layers"] };
-export const rate = (b) => b == null ? "–" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB/s" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB/s" : b >= 1e3 ? (b / 1e3).toFixed(0) + " kB/s" : Math.round(b) + " B/s";
+export const rate = (b) => b == null ? "–" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB/s" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB/s" : b >= 1e3
+  ? (b / 1e3).toFixed(0) + " kB/s" : Math.round(b) + " B/s";
 export const MB = (n) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + " GiB" : Math.round(n / 2 ** 20) + " MiB";
-export const uptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+export const uptime = (s) => {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+};
 export const tstamp = (t) => new Date(t * 1000).toLocaleString(loc(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
 export const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
-export const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };  // false: the browser's store is full or off
+// false: the browser's store is full or off
+export const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 export const KIND_ICON = { video: "film", image: "image", "3d": "box", audio: "music" };
 /* each kind of work has one colour everywhere, always with its icon: pictures, video, sound, 3D, text */
-const ICON_KIND = { film: "video", sparkles: "video", image: "image", images: "image", layers: "image", search: "image", mic: "audio", radio: "audio", waves: "audio", eraser: "audio", music: "audio",
+const ICON_KIND = { film: "video", sparkles: "video", image: "image", images: "image", layers: "image", search: "image", mic: "audio", radio: "audio",
+  waves: "audio", eraser: "audio", music: "audio",
   box: "3d", package: "3d", "file-text": "text", "scroll-text": "text", "message-square-text": "text" };
 /* the kind of work a tool's icon stands for, and the kinds in the order they are listed */
 export const kindOf = (icon) => ICON_KIND[icon] || "other";
 export const KINDS = [["video", "Video"], ["image", "Pictures"], ["audio", "Sound and voice"], ["3d", "3D"], ["text", "Text"], ["other", "Other"]];
 export const Kind = ({ k, n, s }) => html`<span class="kind" data-k=${k || ICON_KIND[n] || "other"}><${I} n=${n || KIND_ICON[k] || "image"} s=${s} /></span>`;
 export const go = (page, extra) => { location.hash = "#" + page; if (extra) sessionStorage.setItem("hikma.goto", JSON.stringify(extra)); };
-export const takeGoto = () => { try { const v = JSON.parse(sessionStorage.getItem("hikma.goto") || "null"); sessionStorage.removeItem("hikma.goto"); return v; } catch (e) { return null; } };
+export const takeGoto = () => {
+  try { const v = JSON.parse(sessionStorage.getItem("hikma.goto") || "null"); sessionStorage.removeItem("hikma.goto"); return v; } catch (e) { return null; }
+};
 
-export const PAGES = [["overview", "Overview", "layout-dashboard", "Use"], ["chat", "Chat", "message-square-text", "Use"], ["create", "Create", "wand-sparkles", "Use"],
-  ["gallery", "Gallery", "images", "Use"], ["tools", "Tools", "workflow", "Use"], ["models", "Models", "package", "Manage"], ["schedule", "Schedule", "calendar-clock", "Manage"], ["system", "System", "server", "Manage"],
-  ["now", "Now", "activity", "Watch"], ["health", "Health", "heart-pulse", "Watch"], ["stats", "Stats", "chart-column", "Watch"], ["processes", "Processes", "rows-3", "Watch"], ["hardware", "Hardware", "cpu", "Watch"],
+export const PAGES = [["overview", "Overview", "layout-dashboard", "Use"], ["chat", "Chat", "message-square-text", "Use"],
+  ["create", "Create", "wand-sparkles", "Use"],
+  ["gallery", "Gallery", "images", "Use"], ["tools", "Tools", "workflow", "Use"], ["models", "Models", "package", "Manage"],
+    ["schedule", "Schedule", "calendar-clock", "Manage"], ["system", "System", "server", "Manage"],
+  ["now", "Now", "activity", "Watch"], ["health", "Health", "heart-pulse", "Watch"], ["stats", "Stats", "chart-column", "Watch"],
+    ["processes", "Processes", "rows-3", "Watch"], ["hardware", "Hardware", "cpu", "Watch"],
   ["logs", "Logs", "scroll-text", "Watch"], ["activity", "Activity", "history", "Watch"]];
 
 /* services turned off in the config are not in the status; hide what depends on them */
 const hh = (h) => String(h).padStart(2, "0") + ":00";
 /* a sentence for before long work, when the power often goes at this hour of the day (null otherwise) */
-export const riskText = (S) => S.power_risk ? `The power went ${S.power_risk.n} times around this hour of the day (${hh(S.power_risk.from)} to ${hh(S.power_risk.to)}) in the last 30 days.` : null;
+export const riskText = (S) => S.power_risk
+  ? `The power went ${S.power_risk.n} times around this hour of the day (${hh(S.power_risk.from)} to ${hh(S.power_risk.to)}) in the last 30 days.` : null;
 export const hasService = (S, name) => (S.services || []).some(v => v.name === name);
 /* the page an address names: "#models?files.sort=-size" is the Models page, with a list sorted by size */
 export const pageOf = (hash) => (PAGES.find(p => "#" + p[0] === hash.split("?")[0]) || PAGES[0])[0];

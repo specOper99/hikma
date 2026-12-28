@@ -50,7 +50,8 @@ export function blocks(text) {
       const [b, next] = list(lines, i, line.match(ITEM)[1].length); out.push(b); i = next;
     } else {
       const words = [];
-      while (i < lines.length && lines[i].trim() && !/^( *```|#{1,4} )/.test(lines[i]) && !(words.length && ITEM.test(lines[i]))) words.push(lines[i++].trim().replace(/^> ?/, ""));
+      while (i < lines.length && lines[i].trim() && !/^( *```|#{1,4} )/.test(lines[i]) && !(words.length && ITEM.test(lines[i])))
+        words.push(lines[i++].trim().replace(/^> ?/, ""));
       const p = words.join(" ");
       if (!/^!\[[^\]]*\]\([^)]*\)$/.test(p)) out.push({ text: p });  // a picture on its own: the guides' pictures are of this dashboard
     }
