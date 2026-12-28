@@ -30,6 +30,12 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/planner` | viewer | memory each chat model needs at each context length, and whether it fits |
 | `/api/doctor` | viewer | setup check: what is installed, what is missing and how to fix it |
 | `/api/release` | viewer | this version and the newest one on GitHub (checked at most once a day) |
+| `/api/help` | viewer | this reference, as JSON |
+| `/api/events?n=100` | viewer | the activity log: who changed what, jobs, alerts and problems |
+| `/api/mute` | viewer | which phone alerts are muted, and until when |
+| `/api/speedtests` | viewer | the speed tests that were kept, newest first |
+| `/api/media-info?f=<path>` | viewer | size, length and settings of one picture or video |
+| `/metrics` | viewer | the main readings in the Prometheus text format |
 | `/api/webhooks` | admin | webhooks for alerts (addresses masked) |
 | `/api/tokens` | admin | people, roles and API tokens (without the tokens themselves) |
 | `/api/chat-keys?days=30` | admin | admin: the keys of the chat API (never the keys themselves), what each used today and in these days, and the address they open |

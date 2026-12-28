@@ -79,9 +79,11 @@
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #7559e0; --s5: #cf3f8c; --s6: #857c14;
 }
 :root[data-scheme="light"] { color-scheme: light; }
-/* custom accent (set inline as --accent-pick); darkened in light schemes so text stays readable */
+/* custom accent (set inline as --accent-pick) */
 :root[data-accent] { --accent: var(--accent-pick); }
-:root[data-accent][data-scheme="light"] { --accent: color-mix(in oklab, var(--accent-pick) 72%, #000); }
+/* on a light page a picked accent is darkened until text in it can be read, and no further: its hue stays */
+:root[data-accent][data-scheme="light"] { --accent: color-mix(in oklab, var(--accent-pick) 52%, #000); }
+@supports (color: oklch(from red l c h)) { :root[data-accent][data-scheme="light"] { --accent: oklch(from var(--accent-pick) min(l, .48) c h); } }
 :root { --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent); --on-accent: #111; }
 :root[data-scheme="light"] { --on-accent: #fff; }
 
@@ -907,6 +909,7 @@ main a { overflow-wrap: anywhere; }  /* long addresses (Tailscale names) wrap on
 :root[dir="rtl"][data-look="terminal"] { --sans: "JetBrains Mono", var(--ar), monospace; --head: "JetBrains Mono", var(--ar), monospace; }
 :root[dir="rtl"] { --mono: "JetBrains Mono", var(--ar), ui-monospace, monospace; }  /* Arabic words in number cells: not a spaced-out monospace face */
 :root[dir="rtl"] body { line-height: 1.6; }
+:root[dir="rtl"] select.sel { background-position: left 10px center; }
 :root[dir="rtl"] * { letter-spacing: 0 !important; }  /* spacing between letters breaks joined Arabic script */
 [dir="rtl"] pre, [dir="rtl"] code, [dir="rtl"] kbd, [dir="rtl"] .uplot, [dir="rtl"] input[type="url"] { direction: ltr; unicode-bidi: isolate; }
 /* number cells: "25 → 24" and "51.2 GiB" keep their order, "1 د 18 ث" reads from the right: each follows its own first letter */

@@ -108,6 +108,7 @@ function Filter({ f, rows, view, change }) {
   const on = view.f[f.id] || [], all = choices(f, rows);
   const set = (v) => change({ f: { ...view.f, [f.id]: v } });
   const flip = (v) => set(on.includes(v) ? on.filter(x => x !== v) : [...on, v]);
+  if (all.length < 2 && !on.length) return null;  // one choice for every row: nothing to choose
   const few = all.length <= (f.few ?? 4), shown = few ? all : all.filter(c => on.includes(c[0]));
   /* a value that a link asks for but no row has any more: still shown, so it can be taken off */
   const gone = on.filter(v => !all.some(c => c[0] === v)).map(v => [v, v, 0]);
@@ -173,9 +174,15 @@ export function useList({ id, items, cols, sort, filters = [], size }) {
 
 /* A list measures itself, not the window: where its columns do not fit side by side, each row stacks into name and values */
 function useStack(cols, extra) {
-  const box = useRef(), [stack, setStack] = useState(false), need = 190 + (cols - 1) * 92 + extra;
+  const box = useRef(), wide = useRef(0), [stack, setStack] = useState(false), need = 190 + (cols - 1) * 92 + extra;
   useLayoutEffect(() => {
-    const look = () => { const w = box.current?.clientWidth; if (w) setStack(w < need); };
+    wide.current = 0;
+    const look = () => {
+      const w = box.current?.clientWidth, t = box.current?.querySelector(".dlw");
+      if (!w) return;
+      if (t && t.scrollWidth > t.clientWidth + 1) wide.current = w + t.scrollWidth - t.clientWidth;  // long words of another language: wider than the guess
+      setStack(w < Math.max(need, wide.current));
+    };
     look();
     const o = new ResizeObserver(look); o.observe(box.current);
     return () => o.disconnect();

@@ -26,5 +26,12 @@ const dir = "src/hikma/static/", code = [readFileSync(dir + "index.html", "utf8"
 const MADE = /^c\d$|^cg$/;  // put together from a number in the page's code
 const words = new Set(code.match(/[A-Za-z][\w-]*/g));
 for (const c of new Set(css.replace(/\{[^{}]*\}/g, "{}").match(/\.[a-zA-Z][\w-]*/g))) if (!words.has(c.slice(1)) && !MADE.test(c.slice(1))) { console.error(`${c} is styled and no page uses it`); bad++; }
-console.log(bad ? `${bad} problem(s) with classes` : `${seen.size} classes, each defined once`);
+/* A colour belongs in a token, so that every theme can change it. What was here before this check is a debt: the number
+   may only fall. When it does, lower it. */
+const DEBT = 41;
+const rules = css.replace(/:root[^{}]*\{[^{}]*\}/g, m => m.replace(/[^\n]/g, " "));
+const loose = [...rules.matchAll(/#[0-9a-fA-F]{3,8}\b(?=[^{}]*\})|\b(?:rgb|hsl)a?\([^)]*\)/g)];
+if (loose.length > DEBT) { console.error(`${loose.length} colours outside the tokens at the top, ${DEBT} are allowed. Lines: ${[...new Set(loose.map(m => lineAt(m.index)))].join(", ")}`); bad++; }
+if (loose.length < DEBT) { console.error(`only ${loose.length} colours are left outside the tokens: set DEBT to that in scripts/check-css.mjs`); bad++; }
+console.log(bad ? `${bad} problem(s) with styles` : `${seen.size} classes, each defined once`);
 process.exit(bad ? 1 : 0);

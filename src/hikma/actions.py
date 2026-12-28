@@ -186,6 +186,12 @@ API_HELP = {
     "GET /api/planner": "memory each chat model needs at each context length, and whether it fits",
     "GET /api/doctor": "setup check: what is installed, what is missing and how to fix it",
     "GET /api/release": "this version and the newest one on GitHub (checked at most once a day)",
+    "GET /api/help": "this reference, as JSON",
+    "GET /api/events?n=100": "the activity log: who changed what, jobs, alerts and problems",
+    "GET /api/mute": "which phone alerts are muted, and until when",
+    "GET /api/speedtests": "the speed tests that were kept, newest first",
+    "GET /api/media-info?f=<path>": "size, length and settings of one picture or video",
+    "GET /metrics": "the main readings in the Prometheus text format",
     "GET /api/webhooks": "webhooks for alerts (addresses masked)",
     "POST /api/webhook-save": {
         "id": "<omit for new>",

@@ -85,6 +85,15 @@ the question says what the tool does if nobody answers in time.
 other with a slider between them, or they stand side by side. Two videos play in step. Useful for a sharpened video
 next to its original, or an edit next to the picture it started from.
 
+## Lists
+
+Every list works the same way. Press a column's name to sort by it, press again to turn the order around, and hold
+Ctrl (⌘ on a Mac) to add a second column. Above a longer list are a search box, filters and *View*, which hides
+columns and sets the rows closer together. A list remembers how you left it, and its address holds the sort and the
+filters: bookmark `#processes?proc.sort=-mem`, or send it to someone. *Clear filters* and *Reset view* go back. On a
+phone each row becomes a small card, and the sort is a pick list. Tick rows to do one thing to several: delete files,
+take downloads or finished tool runs off their list.
+
 ## Manage
 
 **Models.**

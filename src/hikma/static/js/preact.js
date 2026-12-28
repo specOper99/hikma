@@ -10,6 +10,7 @@ function keep(v) {
   else if (v && typeof v === "object" && v.props && !seen.has(v)) {
     seen.add(v);
     if (v.props.translate === "no") v.props.translate = false;
+    else if (v.props.translate == null) delete v.props.translate;  // set to null, the property would mean "no" as well
     keep(v.props.children);
   }
   return v;

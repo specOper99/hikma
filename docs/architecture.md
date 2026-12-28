@@ -47,7 +47,16 @@ Conventions:
   ES module. No bundler, no npm install: edit a file and reload.
 - `js/lib.js` (helpers, preferences, constants) → `js/components.js` (shared pieces) → `js/overview.js`
   (Overview panels) and `js/pages/*.js` (one file per group of pages) → `js/app.js` (routing, header, sidebar).
-- One class name belongs to one feature: `scripts/check-css.mjs` fails when a class is defined twice.
+- **Every list is a `DataList`** from `js/list.js`: say its columns, its first sort and its filters, and it sorts,
+  searches, filters, pages, stacks on a narrow screen and remembers how it was left (in the address and in the
+  browser). `js/listcore.js` holds the logic without a page, tested by `scripts/check-list.mjs`, which also fails on a
+  list built by hand. `Rows` is for settings and a few fixed facts. The Gallery uses the same bar, but the server
+  sorts and cuts it, because it can hold thousands of files.
+- **A part that fails stays a part.** `Guard` in `js/components.js` stands around each page and panel: a fault shows a
+  sentence and *Try again* there, the rest goes on, and the activity log gets one line (`POST /api/page-error`).
+- One class name belongs to one feature, and a colour belongs in a token: `scripts/check-css.mjs` fails when a class
+  is defined twice or used by no page, and when a colour is written into a rule. `scripts/check-contrast.mjs`
+  reads the tokens of every theme and asks for 4.5 to 1.
 - **Components are written in English.** `js/i18n.js` translates text and a few attributes as they reach the page,
   from one file per language in `js/i18n/`. Keys are the English text; numbers are `{0}`, `{1}`…, names `{a}`, `{b}`….
   Put `translate="no"` on anything that shows a name, a prompt or a log line. `scripts/check-i18n.mjs` checks the files.

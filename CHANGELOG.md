@@ -6,6 +6,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **One list everywhere.** All the dashboard's lists (models, files, downloads, runs, processes, containers, ports,
+  logs, activity, checks, jobs, keys, stats, sudden stops and the rest) are now the same component. Every column with
+  a value sorts, by mouse or keyboard, a second one with Ctrl; longer lists have a search box, filters with counts,
+  and a *View* menu that hides columns and sets rows closer; more than fifty rows come in pages, and nothing is cut
+  off without saying so. How a list was left is remembered, and stands in the address as a link. On a phone or in a
+  narrow panel each row stacks into names and values. Files, downloads and tool runs can be ticked and dealt with
+  together. A list that cannot load says why, with *Try again*, and "no matches" is told apart from "nothing yet".
+- **The Gallery sorted by the server**: by date, name, size or length, filtered by type, model and age, in pages.
+- **A part of a page that fails no longer takes the page with it.** It says so in its place, with *Try again*, and
+  the activity log gets a line, once an hour for the same fault.
+- **`SECURITY.md` with dates**: a first answer in 7 days, publication at the latest 90 days after a report.
+- **For developers**: a test of every route as nobody, viewer, operator and admin, from other sites and under other
+  host names; coverage of lines and branches, type errors and download size, each with a limit that may only improve;
+  contrast of every theme; axe on every page; lists that sort, filter and survive a reload, in the browser test, which
+  now runs in six parts at once. Workflows pin every action to a commit and read only; CodeQL and Scorecard run weekly.
+
+### Changed
+- **Faster to open.** Pages, styles and answers are compressed and the browser keeps what has not changed: a second
+  visit fetches almost nothing.
+- **Files that a power cut cannot damage.** Settings and records are written beside the old file, forced to the disk
+  and then swapped in; a file found damaged is set aside and the version before it is used.
 - **Tools grouped by the kind of work.** With more than six tools the Tools page lists them under *Video*,
   *Pictures*, *Sound and voice*, *3D* and *Text*, each kind in its colour, with a box that finds a tool by a word
   of its name or of what it does; on a phone, choosing one brings its form into view. The alert rules are sliders
@@ -51,6 +72,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   cut. See [docs/tools.md](docs/tools.md).
 
 ### Fixed
+- **Accent colours on a light theme.** Four of the six were too pale to read as text or under a button's label. Each
+  is now darkened until it has at least 4.5 to 1, and no further.
+- Without Tailscale, a request with the header `Origin: null` passed the same-origin check. The `X-Hikma` header, which
+  another site cannot send, still stopped it.
 - **A machine with no ComfyUI folder.** The Models page, the model library and the list of newer models gave no
   answer when the folder named under `[comfyui] dir` did not exist, as on a machine where Hikma was just installed.
   CI now installs Hikma on a fresh machine both ways the README gives, starts it with the starter settings and asks

@@ -120,6 +120,10 @@ class Handler(BaseHTTPRequestHandler):
             who = getattr(self, "chat_key", None)  # a request through the /v1 door: the key's name, never the key
             sys.stderr.write("{} {}\n".format(f"key '{who}'" if who else self.headers.get("Tailscale-User-Login", "local"), fmt % args))
 
+    def send_error(self, code, message=None, explain=None):
+        """What the standard library refuses by itself (a method that is not offered, a request it cannot read)."""
+        self.send(code, {"error": message or self.responses.get(code, ("error",))[0]})
+
     def headers_common(self):
         """For an answer that is a person's own data: kept nowhere, and inert if a browser opens it by itself."""
         self.send_header("Cache-Control", "no-store")
@@ -146,7 +150,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", CSP if ctype == "text/html" else CSP_DATA)
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     def failed(self, e: Exception) -> None:
         """Something in Hikma itself went wrong. The person gets a sentence, the log gets the rest."""
@@ -173,8 +178,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def known_host(self) -> bool:
         """Is the request addressed to this machine by a name of its own? (Blocks DNS rebinding.)"""
-        host = (self.headers.get("Host") or "").split(":")[0]
-        return host in ("127.0.0.1", "localhost", tailscale.tailscale_info().get("dns"))
+        return self.own_name((self.headers.get("Host") or "").split(":")[0])
+
+    @staticmethod
+    def own_name(host: str | None) -> bool:
+        # no name is never ours: without Tailscale its name is None too, and "Origin: null" would match it
+        return bool(host) and host in ("127.0.0.1", "localhost", tailscale.tailscale_info().get("dns"))
 
     def chat_door(self, method: str) -> bool:
         """/v1/… is the chat API behind a key: judged by that key alone, whoever asks and from wherever."""
@@ -218,9 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         origin = self.headers.get("Origin")
         if origin:
-            host = urllib.parse.urlsplit(origin).hostname
-            if host not in ("127.0.0.1", "localhost", tailscale.tailscale_info().get("dns")):
-                return False
+            return self.own_name(urllib.parse.urlsplit(origin).hostname)
         return True
 
     def send_file(self, path):

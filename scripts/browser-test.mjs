@@ -4,14 +4,15 @@
    It also presses the main buttons: chat, model settings, Create, and a mode switch.
 
      node scripts/browser-test.mjs                 run the checks
-     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools or lists (each on ports of its own, so they can run together)
+     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, lists or access (each on ports of its own, so they can run together)
+     node scripts/browser-test.mjs --only access   can everyone use every page? With AXE=<path of axe.min.js> also axe's checks (CI has them)
      node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
      node scripts/browser-test.mjs --site <url>    check a built browser demo (scripts/build-demo-site.py) at that address
 
    Needs only Node 22+, Python and Chrome or Chromium (set CHROME to its path if it is not found).
    Nothing is installed: the browser is driven over its DevTools socket. */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +21,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
-const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists"], part = (p) => !only || only === p;
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists", "access"], part = (p) => !only || only === p;
 if (only && !PARTS.includes(only)) { console.error(`--only takes one of: ${PARTS.join(", ")}`); process.exit(2); }
 const step = only ? PARTS.indexOf(only) * 100 + 100 : 0;
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097 + step), CDP = +(process.env.HIKMA_CDP_PORT || 9334 + step);
@@ -538,6 +539,38 @@ async function sortEveryList() {
   await evaluate(`localStorage.removeItem("hikma.lists")`);
 }
 
+/* What a screen reader is told: every control has a name, no two elements share an id, one main heading. With axe, also
+   its rules for WCAG 2.2 AA, where anything serious or critical fails. Dark and light, because contrast is one of them. */
+async function everyoneCanUseIt() {
+  const axe = process.env.AXE ? readFileSync(process.env.AXE, "utf8") : null;
+  const USED = new Set(["button", "link", "textbox", "searchbox", "combobox", "checkbox", "switch", "slider", "spinbutton", "tab", "radio", "menuitem", "img", "dialog"]);
+  await send("Accessibility.enable");
+  for (const scheme of ["dark", "light"]) {
+    await open({ lang: "en", scheme }, SIZES[0]);
+    for (const page of PAGES) {
+      const where = `access ${scheme} ${page}`;
+      await visit(page, where);
+      if (scheme === "dark") {
+        const { nodes } = await send("Accessibility.getFullAXTree");
+        for (const n of nodes) if (!n.ignored && USED.has(n.role?.value) && !(n.name?.value || "").trim()) {
+          const { object } = await send("DOM.resolveNode", { backendNodeId: n.backendDOMNodeId }).catch(() => ({}));
+          const html = object && (await send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: "function () { return (this.outerHTML || '').slice(0, 140); }", returnByValue: true })).result.value;
+          fail(where, `a ${n.role.value} has no name: ${html || "?"}`);
+        }
+        for (const id of await evaluate(`(() => { const all = [...document.querySelectorAll("[id]")].map(e => e.id); return [...new Set(all.filter((x, i) => all.indexOf(x) !== i))]; })()`)) fail(where, `two elements have the id ${id}`);
+        const h1 = await evaluate(`document.querySelectorAll("h1").length`);
+        if (h1 !== 1) fail(where, `${h1} main headings`);
+      }
+      if (axe) {
+        if (!await evaluate(`!!window.axe`)) await evaluate(axe + "; true");
+        const found = await evaluate(`axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"], resultTypes: ["violations"] }).then(r =>
+          r.violations.filter(v => ["serious", "critical"].includes(v.impact)).map(v => v.id + " (" + v.nodes.length + "): " + v.help + ". " + v.nodes.slice(0, 2).map(n => n.html.slice(0, 120)).join(" | ")))`);
+        for (const f of found) fail(where, f);
+      }
+    }
+  }
+}
+
 const SHOTS = [
   { name: "overview", hash: "overview", prefs: { lang: "en", scheme: "dark" }, size: SIZES[0] },
   { name: "overview-light", hash: "overview", prefs: { lang: "en", scheme: "light", look: "paper" }, size: SIZES[0] },
@@ -604,6 +637,7 @@ try {
   if (!site && part("buttons")) { await pressTheButtons(); await pressMoreButtons(); await reviewATranslation(); }  // those need the demo whose buttons work
   if (!site && part("tools")) await useTheTools();
   if (!site && part("lists")) await sortEveryList();
+  if (!site && part("access")) await everyoneCanUseIt();
   if (site) {
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
     errors.length = 0;
