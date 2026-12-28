@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import events, notify, ops, status, store, tailscale, tuning
+from . import events, notify, ops, status, store, system, tailscale, tuning
 from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL, TAILSCALE
 from .util import HikmaError, read, run
 
@@ -217,13 +217,13 @@ def checks():
         f"{free:.1f} GiB free",
         None if free >= 12 else "Unload the chat model or free ComfyUI memory",
     )
-    du = shutil.disk_usage("/")
-    pct = (du.total - du.free) / du.total * 100
+    du = system.disk()
+    pct = du["used"] / max(1, du["total"]) * 100
     add(
         "Resources",
         "Disk has room",
         True if pct < 85 else None if pct < 95 else False,
-        f"{du.free / 1e9:.0f} GB free ({pct:.0f}% used)",
+        f"{du['free'] / 1e9:.0f} GB free ({pct:.0f}% used)",
         None if pct < 85 else "Remove unused models on the Models page",
     )
     g = m.get("gpu") or {}

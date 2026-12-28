@@ -51,14 +51,21 @@ def quick():
     for line in (read("/proc/meminfo", "") or "").splitlines():
         k, v = line.split(":", 1)
         mem[k] = int(v.split()[0]) * 1024
-    du = shutil.disk_usage("/")
+    du = disk()
     m["cpu"] = {"temp": cpu_temp, "load": os.getloadavg()[0], "cores": os.cpu_count()}
     m["ram"] = {"used": mem.get("MemTotal", 0) - mem.get("MemAvailable", 0), "total": mem.get("MemTotal", 0)}
-    m["disk"] = {"used": du.used, "total": du.total}
+    m["disk"] = du
     return m
 
 
 OWNER_SLOTS = 3  # services of the owner's own that get a line and a colour; more are counted with "Other apps"
+
+
+def disk(path="/") -> dict[str, int]:
+    """Room on a disk in bytes. Linux keeps some blocks for root: `total` leaves them out, as `df` does, so
+    that a disk with nothing left for the owner is 100% full and not 95%."""
+    du = shutil.disk_usage(path)
+    return {"used": du.used, "free": du.free, "total": du.used + du.free}
 
 
 def with_children(pid) -> set[str]:

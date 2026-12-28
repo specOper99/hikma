@@ -227,13 +227,13 @@ def inventory(fresh=False):
                 comfy_dirs.append(
                     {"folder": folder.name, "size": sum(i["size"] for i in items), "files": sorted(items, key=lambda i: -i["size"])}
                 )
-    du = shutil.disk_usage("/")
+    du = system.disk()
     v = {
         "presets": presets,
         "chat_files": files,
         "comfy": comfy_dirs,
         "comfy_folders": sorted(x.name for x in COMFY_MODELS.iterdir() if x.is_dir()) if COMFY_MODELS.is_dir() else [],
-        "disk": {"total": du.total, "free": du.free},
+        "disk": {"total": du["total"], "free": du["free"]},
         "helper": helper_ok(),
         "router_presets": sorted(listed),
     }

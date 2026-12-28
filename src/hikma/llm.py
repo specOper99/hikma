@@ -244,16 +244,24 @@ def planner():
     return {"capacity": capacity, "contexts": list(PLAN_CONTEXTS), "models": rows}
 
 
-def memory_plan(model, ms=None):
-    """Whether loading `model` leaves enough memory free. Returns a dict with the numbers and a verdict."""
+def memory_now() -> dict:
+    """What memory_plan measures, taken once: free memory, whether ComfyUI has work, and what it holds."""
+    c = comfy.comfy()
+    job = bool(c.get("running") or c.get("pending"))
+    held = 0 if job else next((b["bytes"] for b in system.gpu_breakdown(0, comfy.comfy_pid()) if b["name"] == "ComfyUI"), 0)
+    return {"available": system.meminfo().get("MemAvailable", 0), "job": job, "comfy": held}
+
+
+def memory_plan(model, ms=None, at=None):
+    """Whether loading `model` leaves enough memory free. Returns a dict with the numbers and a verdict.
+    `at` is a memory_now() to share between many models."""
+    at = at or memory_now()
     ms = ms if ms is not None else (models() or [])
     need = model_need(model)
-    available = system.meminfo().get("MemAvailable", 0)
+    available, job, comfy_mem = at["available"], at["job"], at["comfy"]
     # The chat server holds one model at a time: loading another unloads the current one first.
     current = [m["id"] for m in ms if m["status"] in ("loaded", "loading") and m["id"] != model]
     freed = sum(model_need(c) for c in current)
-    c = comfy.comfy()
-    job = bool(c.get("running") or c.get("pending"))
     reserve = MEM_RESERVE + (MEM_RESERVE_JOB if job else 0)
     left = available + freed - need
     p = {
@@ -268,7 +276,6 @@ def memory_plan(model, ms=None):
         "ok": left >= reserve,
     }
     if not p["ok"]:
-        comfy_mem = next((b["bytes"] for b in system.gpu_breakdown(0, comfy.comfy_pid()) if b["name"] == "ComfyUI"), 0) if not job else 0
         hint = (
             f" Freeing ComfyUI's memory (hikma free-comfy) would give back about {comfy_mem / GIB:.0f} GiB."
             if comfy_mem > GIB
@@ -292,7 +299,8 @@ def memory_plan(model, ms=None):
 
 def fit_report():
     ms = models() or []
-    return [dict(memory_plan(m["id"], ms), status=m["status"], kv_cache=model_meta().get(m["id"], {}).get("kv_cache")) for m in ms]
+    at = memory_now()
+    return [dict(memory_plan(m["id"], ms, at), status=m["status"], kv_cache=model_meta().get(m["id"], {}).get("kv_cache")) for m in ms]
 
 
 def model_action(model, action, source="hikma", force=False):
