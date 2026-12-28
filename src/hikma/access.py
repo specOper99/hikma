@@ -101,7 +101,7 @@ def allows(role: str | None, needed: str) -> bool:
 
 
 # what anyone who may look at a page may also do
-VIEWER_ACTIONS = {"page-error"}
+VIEWER_ACTIONS = {"page-error", "prefs"}
 
 
 def action_role(name: str) -> str:

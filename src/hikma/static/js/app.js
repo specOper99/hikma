@@ -3,7 +3,7 @@ import { html, render, useState, useEffect, useRef, useMemo, useCallback } from 
 import { buildActions } from "./actions.js";
 import { initLang } from "./i18n.js";
 import { Confirm, Guard, Logs, Mark, Media, Modal, layout } from "./components.js";
-import { I, PAGES, api, applyLook, cap, loadPrefs, modeConfirm, now, pageOf, pagesFor, savePrefs } from "./lib.js";
+import { I, PAGES, api, cap, loadPrefs, modeConfirm, now, pageOf, pagesFor, savePrefs, theme } from "./lib.js";
 import { Activity, Alerts, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
 import { ModelsPage, SystemPage } from "./pages/admin.js";
 import { ActivityPage, HealthPage } from "./pages/health.js";
@@ -44,14 +44,38 @@ export function App() {
   const refreshHistory = useCallback(async () => {
     try { setH((await api("history?range=" + prefsRef.current.range)).data); } catch (e) {}
   }, []);
-  const setPref = useCallback((patch) => setPrefs(p => { const n = { ...p, ...patch }; savePrefs(n); return n; }), []);
+  /* The theme goes with the login: a change here is sent to the server a moment later, and one made on another device
+     arrives with the status (me.theme_at says when it was saved). A device with a theme of its own does neither. */
+  const themeAt = useRef(theme.fromPage()?.at || 0), sending = useRef(null);
+  const sendTheme = useCallback(() => {
+    clearTimeout(sending.current);
+    sending.current = setTimeout(async () => {
+      try { const d = await api("prefs", { theme: theme.only(prefsRef.current) }); if (d.at) themeAt.current = d.at; } catch (e) { /* it stays in this browser, and the next change tries again */ }
+      sending.current = null;
+    }, 400);
+  }, []);
+  const setPref = useCallback((patch) => {
+    const n = { ...prefsRef.current, ...patch };
+    prefsRef.current = n; savePrefs(n); setPrefs(n);
+    if (!n.ownTheme && Object.keys(theme.only(patch)).length) sendTheme();
+  }, []);
+  const takeTheme = useCallback(async () => {
+    const d = await api("prefs").catch(() => null);
+    if (!d || !d.theme) return false;
+    themeAt.current = d.at;
+    const n = { ...prefsRef.current, ...theme.DEFAULTS, ...theme.only(d.theme) };
+    prefsRef.current = n; savePrefs(n); setPrefs(n);
+    return true;
+  }, []);
+  useEffect(() => { if (S?.me?.theme_at > themeAt.current && !prefsRef.current.ownTheme && !sending.current) takeTheme(); }, [S]);
 
-  useEffect(() => { applyLook(prefs); setStamp(s => s + 1); }, [prefs.look, prefs.scheme, prefs.accent, prefs.density]);
+  const look = JSON.stringify(theme.only(prefs));
+  useEffect(() => { theme.apply(prefs); setStamp(s => s + 1); dispatchEvent(new Event("hikma-theme")); }, [look]);
   useEffect(() => { refreshHistory(); }, [prefs.range]);
   useEffect(() => {
-    const mq = matchMedia("(prefers-color-scheme: dark)");
-    const f = () => { if (prefsRef.current.scheme === "auto") { applyLook(prefsRef.current); setStamp(s => s + 1); } };
-    mq.addEventListener("change", f);
+    const device = ["(prefers-color-scheme: dark)", "(prefers-contrast: more)"].map(q => matchMedia(q));
+    const f = () => { theme.apply(prefsRef.current); setStamp(s => s + 1); dispatchEvent(new Event("hikma-theme")); };
+    device.forEach(mq => mq.addEventListener("change", f));
     refresh();
     const a = setInterval(() => { if (!document.hidden) refresh(); }, 4000);
     const b = setInterval(() => { if (!document.hidden) refreshHistory(); }, 20000);
@@ -67,7 +91,7 @@ export function App() {
       keys.g = 0;
     };
     addEventListener("keydown", keys);
-    return () => { clearInterval(a); clearInterval(b); document.removeEventListener("visibilitychange", vis); removeEventListener("keydown", keys); mq.removeEventListener("change", f); };
+    return () => { clearInterval(a); clearInterval(b); document.removeEventListener("visibilitychange", vis); removeEventListener("keydown", keys); device.forEach(mq => mq.removeEventListener("change", f)); };
   }, []);
 
   // toasts and desktop notifications for new finished jobs and problems
@@ -123,6 +147,7 @@ export function App() {
   };
   const ui = { videoMode, act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), toast, setPref, setMedia, setPalette, setSheet, setReview, openLogs: setLogs,
     togglePin: (id) => setPref({ pins: prefsRef.current.pins.includes(id) ? prefsRef.current.pins.filter(x => x !== id) : [...prefsRef.current.pins, id] }),
+    ownTheme: async (on) => { setPref({ ownTheme: on }); if (!on && !await takeTheme()) sendTheme(); },
     toggleScheme: () => setPref({ scheme: document.documentElement.dataset.scheme === "dark" ? "light" : "dark" }) };
 
   const actions = useMemo(() => S ? buildActions(S, ui) : [], [S, busy]);
@@ -188,6 +213,5 @@ export function App() {
   `;
 }
 
-applyLook(loadPrefs());
 await initLang(loadPrefs().lang);
 render(html`<${App} />`, document.getElementById("app"));

@@ -44,7 +44,7 @@ export function HealthPage({ S, ui }) {
     </div>`}
     <${Panel} id="hl-checks" span=${12} title="Checks" icon="circle-check" acts=${html`<button class="btn sm" disabled=${running} onClick=${again}><${I} n="refresh-cw" />${running ? "Checking…" : "Run again"}</button>`}>
       <${CheckList} id="checks" label="Checks" items=${C && C.items} error=${cerr} retry=${again} words=${{ ok: "passed", warn: "warning", bad: "problem" }} />
-      ${C?.items.some(x => x.group === "Strix Halo tuning") && html`<p class="pnote"><a class="doclink" href="/docs/strix-halo.md" target="_blank" rel="noopener noreferrer">Why the Strix Halo settings, with sources</a></p>`}
+      ${C?.items.some(x => x.group === "Strix Halo tuning") && html`<p class="pnote"><a class="doclink" href="guide.html?doc=strix-halo" target="_blank" rel="noopener noreferrer">Why the Strix Halo settings, with sources</a></p>`}
     <//>
     <${Panel} id="hl-up" span=${12} title="Uptime" icon="activity" acts=${html`<${Seg} label="Range" value=${rng} onChange=${setRng} options=${[["24h", "24 hours"], ["7d", "7 days"]]} />`}>
       <div class="legend pad"><span><i class="s-up"></i>running</span><span><i class="s-down"></i>failed or not answering</span><span><i class="s-off"></i>turned off</span><span><i class="s-none"></i>no data (computer off)</span></div>

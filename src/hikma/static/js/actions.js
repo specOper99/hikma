@@ -1,5 +1,5 @@
 /* Hikma dashboard · actions.js */
-import { GB, LOOKS, liveModel, mname, modeConfirm, modesFor, pagesFor } from "./lib.js";
+import { GB, liveModel, mname, modeConfirm, modesFor, pagesFor, theme } from "./lib.js";
 
 /* ---------------- every action, for the command palette and pins ---------------- */
 export function buildActions(S, ui) {
@@ -53,6 +53,15 @@ export function buildActions(S, ui) {
   if (S.notify) add({ id: "notify-test", group: "Phone alerts", icon: "bell", title: "Send a test alert to my phone", run: () => ui.act("notify-test", "notify-test", {}) });
   add({ id: "ui:settings", group: "Dashboard", icon: "sliders-horizontal", title: "Customize dashboard", run: () => ui.setSheet(true) });
   add({ id: "ui:scheme", group: "Dashboard", icon: "sun-moon", title: "Switch light / dark", run: () => ui.toggleScheme() });
-  for (const l of Object.keys(LOOKS)) add({ id: "ui:look:" + l, group: "Dashboard", icon: "palette", title: `Look: ${LOOKS[l].name}`, run: () => ui.setPref({ look: l }) });
+  add({ id: "guide", group: "Pages", icon: "file-text", title: "Read the guides", run: () => window.open("guide.html", "_blank", "noopener") });
+  const now = document.documentElement.dataset;
+  for (const [l, name] of Object.entries(theme.LOOKS))
+    add({ id: "ui:look:" + l, group: "Dashboard", icon: "palette", title: `Look: ${name}`, on: now.look === l, run: () => ui.setPref({ look: l, night: null }) });
+  add({ id: "ui:scheme-auto", group: "Dashboard", icon: "sun-moon", title: "Light or dark as the device", run: () => ui.setPref({ scheme: "auto" }) });
+  add({ id: "ui:contrast", group: "Dashboard", icon: "sun-moon", title: now.contrast === "high" ? "Normal contrast" : "High contrast", on: now.contrast === "high",
+        run: () => ui.setPref({ contrast: document.documentElement.dataset.contrast === "high" ? "normal" : "high" }) });
+  const size = () => Math.round((parseFloat(document.documentElement.style.getPropertyValue("--size")) || 1) * 100), at = theme.SIZES.indexOf(size());
+  add({ id: "ui:larger", group: "Dashboard", icon: "plus", title: "Larger text", disabled: at === theme.SIZES.length - 1, run: () => ui.setPref({ size: theme.SIZES[theme.SIZES.indexOf(size()) + 1] || 125 }) });
+  add({ id: "ui:smaller", group: "Dashboard", icon: "minus", title: "Smaller text", disabled: at === 0, run: () => ui.setPref({ size: theme.SIZES[theme.SIZES.indexOf(size()) - 1] || 90 }) });
   return A;
 }

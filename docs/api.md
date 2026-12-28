@@ -29,6 +29,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/power-calendar` | operator | power cuts in the last 30 days: per hour of the day, weekday and day, and how long the power stayed off |
 | `/api/planner` | viewer | memory each chat model needs at each context length, and whether it fits |
 | `/api/doctor` | viewer | setup check: what is installed, what is missing and how to fix it |
+| `/api/prefs` | viewer | the theme you saved with your login, and when |
 | `/api/release` | viewer | this version and the newest one on GitHub (checked at most once a day) |
 | `/api/help` | viewer | this reference, as JSON |
 | `/api/events?n=100` | viewer | the activity log: who changed what, jobs, alerts and problems |
@@ -122,6 +123,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/schedule-save` | admin | `{"item": {"id": "<omit for new>", "action": "mode", "body": {"mode": "video"}, "time": "01:00", "days": [0, 1, 2, 3, 4, 5, 6], "enabled": true, "when_idle": true}}` |
 | `/api/schedule-delete` | admin | `{"id": "<id>"}` |
 | `/api/schedule-run` | admin | `{"id": "<id>"}` |
+| `/api/prefs` | viewer | `{"theme": {"scheme": "auto\|light\|dark", "look": "instrument\|paper\|terminal", "accent": "<#rrggbb or null>"}}` |
 | `/api/page-error` | viewer | `{"where": "<part of the page>", "error": "<message>", "stack": "<optional>"}` |
 | `/api/mute` | operator | `{"hours": 2, "key": "<alert key, or omit for all phone alerts; hours 0 unmutes>"}` |
 | `/api/restore` | admin | `{"backup": "<contents of a backup file>", "parts": ["settings.json", "schedule.json"]}` |

@@ -24,6 +24,7 @@ from . import (
     llm,
     metrics,
     ops,
+    prefs,
     preview,
     recovery,
     services,
@@ -97,6 +98,7 @@ def _static(path: str, mtime: int, size: int) -> tuple[bytes, bytes | None, str]
 
 class Handler(BaseHTTPRequestHandler):
     answered = False  # whether the first line of the answer has left: after that an error can only be logged
+    ident: dict = {}  # who asks and their role (identity()), set before anything is answered
     server_version = "hikma"
     protocol_version = "HTTP/1.1"
 
@@ -216,8 +218,8 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def allowed(self):
-        self.ident = self.identity()
-        return self.ident is not None
+        self.ident = self.identity() or {}
+        return bool(self.ident)
 
     def same_origin(self):
         """Browsers send Origin and Sec-Fetch-Site on POST; refuse anything that comes from another site.
@@ -320,6 +322,16 @@ class Handler(BaseHTTPRequestHandler):
         if not same:
             self.wfile.write(small if squeeze else data)
 
+    def start_page(self, name, look):
+        self.send(200, prefs.into_page((STATIC / name).read_bytes(), look), "text/html")
+
+    def guide(self, path):
+        """A guide of the repository's docs/ folder as plain text (source installs); guide.html draws it."""
+        f = (DOCS / path.removeprefix("/docs/")).resolve()
+        if f.is_relative_to(DOCS.resolve()) and f.is_file():
+            return self.send(200, f.read_text(), "text/plain")
+        return self.send(404, {"error": "not found"})
+
     def do_GET(self):
         try:
             self.get()
@@ -347,14 +359,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {"error": f"this needs the {need} role; you have {self.ident['role']}"})
         try:
             if path in ("/", "/index.html"):
-                return self.send(200, (STATIC / "index.html").read_bytes(), "text/html")
+                return self.start_page("index.html", prefs.read(self.ident))
+            if path == "/guide.html":
+                return self.start_page("guide.html", prefs.read(self.ident))
             if path == "/manifest.webmanifest":
                 return self.send(200, json.dumps(MANIFEST).encode(), "application/manifest+json")
             if path == "/icon.svg":
                 return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
             if path == "/api/status":
-                me = {"role": self.ident["role"], "who": self.ident["who"]}
+                # theme_at: when this person's theme was last saved, so that their other devices follow a change
+                me = {"role": self.ident["role"], "who": self.ident["who"], "theme_at": prefs.read(self.ident)["at"]}
                 return self.send(200, {**access.redact(status.cached_status(), self.ident["role"]), "me": me})
+            if path == "/api/prefs":
+                return self.send(200, prefs.read(self.ident))
             if path == "/api/history":
                 return self.send(
                     200,
@@ -379,11 +396,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/fit":
                 return self.send(200, llm.fit_report())
             if path.startswith("/docs/") and path.endswith(".md"):
-                # the guides in the repository's docs/ folder, as plain text (source installs)
-                f = (DOCS / path.removeprefix("/docs/")).resolve()
-                if f.is_relative_to(DOCS.resolve()) and f.is_file():
-                    return self.send(200, f.read_text(), "text/plain")
-                return self.send(404, {"error": "not found"})
+                return self.guide(path)
             if path == "/metrics":
                 return self.send(200, metrics.render(status.cached_status()), "text/plain; version=0.0.4")
             if path == "/api/help":
@@ -446,7 +459,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"ok": False, "error": str(e)})
             except (ValueError, OSError) as e:
                 return self.send(400, {"ok": False, "error": f"bad request: {e}"})
-        if name not in actions.ACTIONS:
+        if name != "prefs" and name not in actions.ACTIONS:
             return self.send(404, {"error": "unknown action"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -461,6 +474,8 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(body, dict) and body.get("force") and not access.allows(self.ident["role"], "admin"):
                 # "force" skips a memory check that keeps the computer from freezing
                 return self.send(403, {"ok": False, "error": "only an admin can do this past the memory check"})
+            if name == "prefs":  # about the person who asks, whom an action does not know
+                return self.send(200, {"ok": True, **prefs.save(self.ident, body)})
             with booking.allowing(body):
                 msg = actions.ACTIONS[name](body, self.source())
             status._status_cache["t"] = 0

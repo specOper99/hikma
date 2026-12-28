@@ -40,7 +40,7 @@ export async function api(path, body) {
   return r.json();
 }
 
-/* ---------------- preferences (per device) ---------------- */
+/* ---------------- preferences: the layout per device, the theme with the login ---------------- */
 export const PANELS = {
   console: { title: "Console", icon: "gauge", span: 12 },
   now: { title: "Now running", icon: "columns-2", span: 12 },
@@ -62,38 +62,21 @@ export const METRICS = [
   { k: 6, id: "ctemp", label: "CPU temp", unit: "°C", dec: 0 },
   { k: 5, id: "ram", label: "System RAM", unit: "GiB", dec: 1 },
 ];
-export const LOOKS = {
-  instrument: { name: "Instrument", bg: "#18191c", a: "#f5a524", b: "#36373d" },
-  paper: { name: "Paper", bg: "#fffdf8", a: "#2b4acb", b: "#e3dccf" },
-  terminal: { name: "Terminal", bg: "#0f1211", a: "#b4f461", b: "#1e2622" },
-};
-export const ACCENTS = ["#f5a524", "#b4f461", "#38d0e8", "#ff6b5b", "#b197fc", "#5b9cff"];
+/* the theme: static/js/theme.js, which ran before the page was drawn */
+export const theme = globalThis.hikmaTheme;
 export const DEFAULTS = {
-  look: "instrument", scheme: "auto", accent: null, density: "comfortable", lang: "auto",
+  ...theme.DEFAULTS, ownTheme: false, lang: "auto",
   panels: Object.entries(PANELS).map(([id, p]) => ({ id, show: true, span: p.span })),
   range: 3600, metrics: METRICS.map(m => m.id), pins: ["mode:chat", "mode:video"], notify: false,
 };
 export function loadPrefs() {
-  let p = {};
-  try { p = JSON.parse(localStorage.getItem("hikma.prefs") || localStorage.getItem("aictl.prefs") || "{}"); } catch (e) {}
-  const out = { ...DEFAULTS, ...p };
+  const out = { ...DEFAULTS, ...theme.kept(), ...theme.first() };
   const known = new Set((out.panels || []).map(x => x.id));
   out.panels = (out.panels || []).filter(x => PANELS[x.id]);
   DEFAULTS.panels.forEach((d, i) => { if (!known.has(d.id)) out.panels.splice(Math.min(i, out.panels.length), 0, { ...d }); });
   return out;
 }
 export const savePrefs = (p) => localStorage.setItem("hikma.prefs", JSON.stringify(p));
-
-export function applyLook(p) {
-  const r = document.documentElement;
-  const dark = p.scheme === "dark" || (p.scheme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  r.dataset.look = p.look;
-  r.dataset.scheme = dark ? "dark" : "light";
-  r.dataset.density = p.density;
-  if (p.accent) { r.dataset.accent = "1"; r.style.setProperty("--accent-pick", p.accent); }
-  else { delete r.dataset.accent; r.style.removeProperty("--accent-pick"); }
-  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(r).getPropertyValue("--bg").trim() || "#111214";
-}
 
 /* ---------------- status words ---------------- */
 export function svcState(v) {

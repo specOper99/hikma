@@ -69,8 +69,8 @@ test("pages", () => {
   assert.equal(L.pageOf(many, 9, 50).page, 2);
   assert.deepEqual(L.pageOf([], 0, 50), { rows: [], page: 0, pages: 1, from: 0, to: 0 });
 });
-/* a matrix (what fits in memory) is not a list: it may keep its own table */
-const JS = "src/hikma/static/js/", files = ["", "pages/"].flatMap(d => readdirSync(JS + d).filter(f => f.endsWith(".js") && f !== "list.js").map(f => d + f));
+/* a matrix (what fits in memory) is not a list: it may keep its own table; nor is a table in the text of a guide */
+const JS = "src/hikma/static/js/", files = ["", "pages/"].flatMap(d => readdirSync(JS + d).filter(f => f.endsWith(".js") && !["list.js", "guide.js"].includes(f)).map(f => d + f));
 for (const f of files) readFileSync(JS + f, "utf8").split("\n").forEach((line, i) => {
   if (/class="(rows|table)[ "]|<table(?! class="plan")/.test(line)) { console.error(`${f}:${i + 1} builds a list by hand: use DataList or Rows from list.js`); process.exitCode = 1; }
 });

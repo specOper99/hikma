@@ -2,7 +2,7 @@
 import { LANGS, lang, tr } from "./i18n.js";
 import { html, useState, useEffect, useMemo } from "./preact.js";
 import { Modal, Toggle } from "./components.js";
-import { ACCENTS, I, LOOKS, METRICS, PANELS, now } from "./lib.js";
+import { DEFAULTS, I, METRICS, PANELS, theme } from "./lib.js";
 
 /* ---------------- command palette ---------------- */
 export function Palette({ actions, prefs, ui, onClose }) {
@@ -43,6 +43,44 @@ export function Palette({ actions, prefs, ui, onClose }) {
   <//>`;
 }
 
+/* ---------------- the theme ---------------- */
+/* one choice of a few: a name, and a button for each value */
+function Pick({ label, hint, value, options, onPick }) {
+  return html`<div class=${"setting" + (options.length > 3 ? " wide" : "")}><span>${label}${hint && html`<small>${hint}</small>`}</span><div class="seg" role="group" aria-label=${label}>
+    ${options.map(([v, t]) => html`<button aria-pressed=${String(value === v)} onClick=${() => onPick(v)}>${t}</button>`)}</div></div>`;
+}
+/* the looks as small pictures of themselves: the pieces wear the look's own colours, by the same rules as the page */
+const Looks = ({ label, scheme, value, onPick }) => html`<div class="setting"><span>${label}</span></div>
+  <div class="looks" role="group" aria-label=${label}>${Object.entries(theme.LOOKS).map(([id, name]) => html`<button class="look" key=${id} aria-pressed=${String(value === id)} onClick=${() => onPick(id)}>
+    <div class="sw" aria-hidden="true" data-look=${id} data-scheme=${scheme}><div><b>42</b><i></i><i></i><u></u></div></div><b>${name}</b></button>`)}</div>`;
+
+function Theme({ prefs, ui }) {
+  const set = ui.setPref, [, tick] = useState(0);
+  useEffect(() => { const f = () => tick(x => x + 1); addEventListener("hikma-theme", f); return () => removeEventListener("hikma-theme", f); }, []);  // what the accent came to is known once it is on the page
+  const now = theme.resolve(prefs), accent = theme.accent(), auto = prefs.scheme === "auto", own = prefs.accent && !theme.ACCENTS.includes(prefs.accent);
+  return html`
+    <h3>Theme</h3>
+    <${Pick} label="Appearance" value=${prefs.scheme} onPick=${(scheme) => set({ scheme })} options=${[["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]]} />
+    ${(auto || !now.dark) && html`<${Looks} label=${auto ? "Look by day" : "Look"} scheme="light" value=${prefs.look} onPick=${(look) => set({ look, night: prefs.night || prefs.look })} />`}
+    ${(auto || now.dark) && html`<${Looks} label=${auto ? "Look by night" : "Look"} scheme="dark" value=${prefs.night || prefs.look} onPick=${(night) => set({ night })} />`}
+    <div class="setting"><span>Accent colour<small>${accent.adjusted ? now.dark ? "Made a little lighter, so that text in it can be read." : "Made a little darker, so that text in it can be read." : "For what is chosen, and for the main button."}</small></span></div>
+    <div class="swatches" role="group" aria-label="Accent colour">
+      <button class="swatch auto" aria-pressed=${String(!prefs.accent)} title="The look's own accent" aria-label="Default accent" onClick=${() => set({ accent: null })}></button>
+      ${theme.ACCENTS.map(c => html`<button class="swatch" key=${c} style=${{ background: c }} aria-pressed=${String(prefs.accent === c)} aria-label=${"Accent " + c} onClick=${() => set({ accent: c })}></button>`)}
+      <label class=${"swatch any" + (own ? " on" : "")} title="A colour of your own" style=${own ? { background: prefs.accent } : null}><input type="color" aria-label="A colour of your own" value=${prefs.accent || accent.shown}
+        onInput=${(e) => set({ accent: e.currentTarget.value.toLowerCase() })} />${!own && html`<${I} n="plus" />`}</label>
+    </div>
+    <${Pick} label="Contrast" hint="High: stronger text and clearer edges, in every look." value=${prefs.contrast} onPick=${(contrast) => set({ contrast })} options=${[["auto", "Auto"], ["normal", "Normal"], ["high", "High"]]} />
+    <${Pick} label="Text size" value=${prefs.size} onPick=${(size) => set({ size })} options=${theme.SIZES.map(n => [n, n + "%"])} />
+    <${Pick} label="Spacing" value=${prefs.density} onPick=${(density) => set({ density })} options=${[["comfortable", "Comfortable"], ["compact", "Compact"]]} />
+    <${Pick} label="Corners" value=${prefs.corners} onPick=${(corners) => set({ corners })} options=${[["look", "As the look"], ["sharp", "Sharp"], ["soft", "Soft"], ["round", "Round"]]} />
+    <${Pick} label="Motion" value=${prefs.motion} onPick=${(motion) => set({ motion })} options=${[["auto", "Auto"], ["reduced", "Reduced"]]} />
+    <div class="setting"><span>Colours for kinds<small>A colour each for pictures, video, sound, 3D and text. Off: only their icons.</small></span>
+      <${Toggle} checked=${prefs.kinds} label="Colours for kinds" onChange=${(kinds) => set({ kinds })} /></div>
+    <div class="setting"><span>Only on this device<small>${prefs.ownTheme ? "This device keeps a theme of its own." : "Your theme is saved with your login, so every device you use shows it."}</small></span>
+      <${Toggle} checked=${prefs.ownTheme} label="Only on this device" onChange=${ui.ownTheme} /></div>`;
+}
+
 /* ---------------- customize sheet ---------------- */
 export function Sheet({ prefs, ui, actions, onClose }) {
   const set = ui.setPref;
@@ -50,21 +88,10 @@ export function Sheet({ prefs, ui, actions, onClose }) {
   const upd = (i, patch) => set({ panels: prefs.panels.map((p, j) => j === i ? { ...p, ...patch } : p) });
   const notifOn = prefs.notify && "Notification" in window && Notification.permission === "granted";
   return html`<${Modal} cls="sheet" onClose=${onClose} label="Customize dashboard">
-    <div class="dh"><b>Customize</b><button class="btn sm ghost" onClick=${async () => { if (await ui.ask({ title: "Reset the dashboard?", text: "Look, layout, charts and pins go back to the defaults on this device.", yes: "Reset" })) set({ ...DEFAULTS }); }}>Reset</button>
+    <div class="dh"><b>Customize</b><button class="btn sm ghost" onClick=${async () => { if (await ui.ask({ title: "Reset the dashboard?", text: "The theme, and the layout, charts and pins of this device, go back to the defaults.", yes: "Reset" })) set({ ...DEFAULTS }); }}>Reset</button>
       <button class="btn icon ghost" aria-label="Close" onClick=${onClose}><${I} n="x" /></button></div>
     <div class="scroll">
-      <h3>Look</h3>
-      <div class="looks">${Object.entries(LOOKS).map(([id, l]) => html`<button class="look" aria-pressed=${String(prefs.look === id)} onClick=${() => set({ look: id })}>
-        <div class="sw" style=${{ background: l.bg, border: "1px solid " + l.b }}><i style=${{ top: "10px", background: l.a }}></i><i style=${{ top: "22px", background: l.b, right: "45%" }}></i></div><b>${l.name}</b></button>`)}</div>
-      <div class="setting"><span>Appearance</span><div class="seg" role="group" aria-label="Appearance">
-        ${[["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([v, t]) => html`<button aria-pressed=${String(prefs.scheme === v)} onClick=${() => set({ scheme: v })}>${t}</button>`)}</div></div>
-      <div class="setting"><span>Accent colour</span></div>
-      <div class="swatches">
-        <button class="swatch auto" aria-pressed=${String(!prefs.accent)} title="The look's own accent" aria-label="Default accent" onClick=${() => set({ accent: null })}></button>
-        ${ACCENTS.map(c => html`<button class="swatch" style=${{ background: c }} aria-pressed=${String(prefs.accent === c)} aria-label=${"Accent " + c} onClick=${() => set({ accent: c })}></button>`)}
-      </div>
-      <div class="setting"><span>Spacing</span><div class="seg" role="group" aria-label="Spacing">
-        ${[["comfortable", "Comfortable"], ["compact", "Compact"]].map(([v, t]) => html`<button aria-pressed=${String(prefs.density === v)} onClick=${() => set({ density: v })}>${t}</button>`)}</div></div>
+      <${Theme} prefs=${prefs} ui=${ui} />
 
       <h3>Sections · order, visibility and width</h3>
       <ul class="plist">${prefs.panels.map((p, i) => html`<li key=${p.id} class=${p.show ? "" : "off"}>

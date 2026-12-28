@@ -374,7 +374,7 @@ export function ToolsPage({ S, ui }) {
       ${T.editor && admin && html`<button class="btn" onClick=${() => setEdit({ name: null })}><${I} n="plus" />Add a tool</button>`}</div>
     ${T.problems.map(p => html`<div class="alert warn" data-span="12" key=${p}><${I} n="triangle-alert" /><span>A tool in the settings was left out: <span translate="no">${p}</span></span></div>`)}
     ${!T.tools.length ? html`<section class="panel" data-span="12"><div class="empty"><${I} n="workflow" /><span>No tools yet. List a program in the settings file and it appears here with a form.</span>
-      <a class="doclink" href="/docs/tools.md" target="_blank" rel="noopener noreferrer">How to add a tool</a></div></section>` : html`
+      <a class="doclink" href="guide.html?doc=tools" target="_blank" rel="noopener noreferrer">How to add a tool</a></div></section>` : html`
     <${Picker} tools=${T.tools} runs=${T.runs} sel=${t.name} onPick=${pick} />
     <section class="panel" data-span="12" id="tool-form">
       <div class="ph"><h2><${I} n=${t.icon} /><span translate="no">${t.label}</span></h2>

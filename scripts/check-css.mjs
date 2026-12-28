@@ -28,10 +28,14 @@ const words = new Set(code.match(/[A-Za-z][\w-]*/g));
 for (const c of new Set(css.replace(/\{[^{}]*\}/g, "{}").match(/\.[a-zA-Z][\w-]*/g))) if (!words.has(c.slice(1)) && !MADE.test(c.slice(1))) { console.error(`${c} is styled and no page uses it`); bad++; }
 /* A colour belongs in a token, so that every theme can change it. What was here before this check is a debt: the number
    may only fall. When it does, lower it. */
-const DEBT = 41;
-const rules = css.replace(/:root[^{}]*\{[^{}]*\}/g, m => m.replace(/[^\n]/g, " "));
+const rules = css.replace(/(?:^|(?<=[\n;}]))\s*(?::root|\[data-)[^{}]*\{[^{}]*\}/g, m => m.replace(/[^\n]/g, " "));
 const loose = [...rules.matchAll(/#[0-9a-fA-F]{3,8}\b(?=[^{}]*\})|\b(?:rgb|hsl)a?\([^)]*\)/g)];
-if (loose.length > DEBT) { console.error(`${loose.length} colours outside the tokens at the top, ${DEBT} are allowed. Lines: ${[...new Set(loose.map(m => lineAt(m.index)))].join(", ")}`); bad++; }
-if (loose.length < DEBT) { console.error(`only ${loose.length} colours are left outside the tokens: set DEBT to that in scripts/check-css.mjs`); bad++; }
+for (const m of loose) { console.error(`line ${lineAt(m.index)}: ${m[0]} is a colour outside the tokens at the top`); bad++; }
+/* One scale: seven sizes of text (--t1 to --t7, which also follow the reader's text size) and nine steps of space.
+   1px is a hairline, and more than 28px keeps room for something, such as the icon in a field. docs/design.md says when to use which. */
+const STEPS = new Set([0, 1, 2, 4, 6, 8, 10, 12, 14, 20, 28]);
+for (const m of rules.matchAll(/(?<![\w-])font(?:-size)?:[^;}]*?(?<![\w-])([\d.]+)px/g)) if (!/max\(16px/.test(m[0])) { console.error(`line ${lineAt(m.index)}: text of ${m[1]}px is not on the scale: use --t1 to --t7`); bad++; }
+for (const m of rules.matchAll(/(?<![\w-])(?:padding|margin|gap|row-gap|column-gap)[a-z-]*:([^;}]*)/g)) for (const n of m[1].matchAll(/(?<![\w.])([\d.]+)px/g))
+  if (+n[1] <= 28 && !STEPS.has(+n[1])) { console.error(`line ${lineAt(m.index)}: a space of ${n[1]}px is not on the scale: ${[...STEPS].join(", ")}`); bad++; }
 console.log(bad ? `${bad} problem(s) with styles` : `${seen.size} classes, each defined once`);
 process.exit(bad ? 1 : 0);

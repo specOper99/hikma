@@ -37,6 +37,10 @@ def build(out: Path) -> int:
         shutil.copyfile(site / name, out / name)
     (out / "sw.js").write_text((site / "sw.js").read_text().replace("self.__BUILT__", str(built)))
     shutil.copyfile(ROOT / "src/hikma/static/index.html", out / "app.html")  # its /static/ and /api/ requests go through sw.js
+    shutil.copyfile(ROOT / "src/hikma/static/guide.html", out / "guide.html")
+    (out / "docs").mkdir()
+    for guide in (ROOT / "docs").glob("*.md"):
+        shutil.copyfile(guide, out / "docs" / guide.name)
     shutil.copyfile(ROOT / "src/hikma/static/icon.svg", out / "icon.svg")
     (out / "manifest.webmanifest").write_text(json.dumps({**MANIFEST, "start_url": "./", "name": "Hikma demo"}))
     (out / ".nojekyll").write_text("")

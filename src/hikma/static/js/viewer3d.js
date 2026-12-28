@@ -3,7 +3,7 @@
    The model is drawn by the browser of whoever looks at it, with WebGL: the server only sends the file, so a preview
    costs the AI jobs nothing. Nothing is drawn while nobody moves the model. */
 import { html, useEffect, useRef, useState } from "./preact.js";
-import { GB, I, lsGet, lsSet } from "./lib.js";
+import { GB, I, lsGet, lsSet, rgb } from "./lib.js";
 import { ModelError, dimensions, kindOf, mat4, nice, pick, readModel, solidity, splatOrder, turnOver } from "./model3d.js";
 
 const VS = `
@@ -72,7 +72,7 @@ void main() {
   float alpha = min(0.99, exp(d) * vColor.a);
   o = vec4(vColor.rgb * alpha, alpha);
 }`;
-const BACKDROPS = { dark: [0.105, 0.108, 0.118], light: [0.9, 0.895, 0.88] };
+const stage = (backdrop) => rgb("--m3d-" + (backdrop === "light" ? "light" : "dark")).map(c => c / 255);  // app.css has the colours
 const FOV = 35 * Math.PI / 180;
 
 function link(gl, vs, fs) {
@@ -203,10 +203,11 @@ export function scene(canvas, model) {
     if (buf) { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); }
     else { gl.disableVertexAttribArray(loc); gl.vertexAttrib3f(loc, ...fill); }
   };
+  const stages = {};
   let seen = null;  // the camera and the projection of the last draw
   function draw(backdrop = "dark") {
     if (gl.isContextLost()) return;
-    const w = canvas.width, h = canvas.height, bg = BACKDROPS[backdrop] || BACKDROPS.dark;
+    const w = canvas.width, h = canvas.height, bg = stages[backdrop] ||= stage(backdrop);
     view.pitch = Math.max(-1.55, Math.min(1.55, view.pitch));
     view.distance = Math.max(radius * 0.05, Math.min(radius * 30, view.distance));
     const cam = mat4.orbit(view.target, view.distance, view.yaw, view.pitch);

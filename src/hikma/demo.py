@@ -24,7 +24,7 @@ import time
 import urllib.parse
 from http.server import ThreadingHTTPServer
 
-from . import __version__, chatkeys, studio
+from . import __version__, chatkeys, prefs, studio
 from .server import MANIFEST, STATIC, Handler
 
 GIB = 2**30
@@ -102,6 +102,7 @@ class World:
     def __init__(self, now: float | None = None):
         self.t0 = now or time.time()
         self.loaded = "atlas"
+        self.look: dict = {"theme": None, "at": None}  # the visitor's theme (POST /api/prefs)
         self.off: set[str] = set()  # services that were stopped
         self.power = "performance"
         self.default_model = "atlas"
@@ -585,7 +586,7 @@ class World:
             "tasks": self.tasks(),
             "tools": self.tools_summary(),
             "gpu": self.gpu(),
-            "me": {"role": "admin", "who": "demo"},
+            "me": {"role": "admin", "who": "demo", "theme_at": self.look["at"]},
             "demo": True,
         }
 
@@ -1289,6 +1290,7 @@ class World:
         """The answer to a GET route, or None if the demo has no such route."""
         fixed = {
             "/api/alert-rules": {"gpu_mem": 95, "gpu_temp": 95, "cpu_temp": 95, "disk": 90, "ram_free_gib": 6},
+            "/api/prefs": self.look,
             "/api/backups": [],
             "/api/mute": {"until": None, "keys": {}},
             "/api/speedtests": [],
@@ -1968,6 +1970,9 @@ class World:
             return f"{tool['label']} started"
         if name == "tool-answer":
             return self.tool_answer(b)
+        if name == "prefs":
+            self.look = {"theme": prefs.clean(b.get("theme")), "at": round(time.time(), 3)}
+            return dict(self.look)
         if name == "page-error":
             self.say("error", f"A part of the page stopped working ({b.get('where')}): {b.get('error')}")
             return "Noted"
@@ -2382,7 +2387,11 @@ class DemoHandler(Handler):
         parsed = urllib.parse.urlsplit(self.path)
         path, params = parsed.path, dict(urllib.parse.parse_qsl(parsed.query))
         if path in ("/", "/index.html"):
-            return self.send(200, (STATIC / "index.html").read_bytes(), "text/html")
+            return self.start_page("index.html", self.world.look)
+        if path == "/guide.html":
+            return self.start_page("guide.html", self.world.look)
+        if path.startswith("/docs/") and path.endswith(".md"):
+            return self.guide(path)
         if path == "/manifest.webmanifest":
             return self.send(200, json.dumps(MANIFEST).encode(), "application/manifest+json")
         if path == "/icon.svg":
