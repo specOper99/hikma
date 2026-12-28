@@ -1190,3 +1190,95 @@ dialog.compare:not([open]) { display: none; }
 .ask-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .asknote { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--accent); font-size: 13px; text-decoration: none; }
 .asknote:hover { text-decoration: underline; }
+
+/* ---------- lists (js/list.js): one look for every list ----------
+   A list measures itself, not the window: in a narrow panel it stacks its rows just as it does on a phone. */
+.dl { container: dl / inline-size; display: grid; gap: 10px; padding: 0 var(--pad) var(--pad); }
+.lbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lbar .sel { min-height: 32px; max-width: 220px; }
+.lq { flex: 1 1 180px; max-width: 280px; }
+.lf { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 99px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
+.fchip > .num { font-style: normal; font-size: 12px; color: var(--faint); }
+.fchip:hover:not(:disabled) { color: var(--ink); border-color: var(--faint); }
+.fchip:disabled { opacity: .5; cursor: default; }
+.fchip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.fchip[aria-pressed="true"] > .num { color: var(--ink); }
+.lsort { display: none; align-items: center; gap: 4px; }
+.dlw { border: 1px solid var(--line); border-radius: var(--r); overflow-x: auto; }
+.dl table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.dl th { padding: 0; text-align: start; background: var(--inset); color: var(--muted); font: 600 12.5px var(--head); letter-spacing: .02em; white-space: nowrap; }
+.dl th:not(:has(button)) { padding: 0 12px; }
+.dl th > button { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.dl th > button:hover, .dl th > button.on { color: var(--ink); }
+.dl th > button:focus-visible { outline-offset: -2px; }
+.dl th.n > button { justify-content: flex-end; }
+.dl th .ar { display: inline-flex; opacity: 0; } .dl th.n .ar { order: -1; }
+.dl th > button:hover .ar { opacity: .55; }
+.dl th > button.on .ar { opacity: 1; color: var(--accent); }
+.dl td { padding: 7px 12px; border-top: 1px solid var(--line); vertical-align: middle; height: 46px; }
+.dl.dense td { padding-block: 2px; height: 34px; }
+.dl tbody tr:hover > td { background: color-mix(in oklab, var(--panel2) 60%, transparent); }
+.dl tr.sel-row > td { background: var(--accent-soft); }
+.dl tr.off > td:not(.ends) { opacity: .6; }
+.dl tr.under > td { padding: 0; height: auto; border-top: 0; }
+.dl .n { text-align: end; }
+.dl td.n { font: 13px var(--num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dl .main { width: 60%; }
+.dl td.main { max-width: 0; }
+.dl .pickc { width: 40px; padding: 0 0 0 14px; }
+.dl .pickc input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); vertical-align: middle; }
+[dir="rtl"] .dl .pickc { padding: 0 14px 0 0; }
+.dl .ends { width: 1px; padding-inline-end: 8px; }
+.dl .ends > div { display: flex; justify-content: flex-end; gap: 4px; }
+.lname { display: grid; min-width: 0; }
+.lcell { display: flex; align-items: center; gap: 10px; min-width: 0; } .lcell > .i, .lcell > .led { flex: none; }
+.dl.logs td { vertical-align: top; height: 0; padding-block: 5px; } .dl.logs .main { width: auto; } .dl.logs td.main { max-width: none; }
+.dl .msg { font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dl .bad .msg { color: color-mix(in oklab, var(--bad) 70%, var(--ink)); } .dl .warn .msg { color: color-mix(in oklab, var(--warn) 70%, var(--ink)); }
+.dl .mini { width: 64px; display: inline-block; vertical-align: middle; margin-inline-end: 8px; }
+.lname b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lname b.mono { font: 500 13px var(--mono); }
+.lname small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lname b small { font-weight: 400; }
+.dl .sm { font-size: 12.5px; }
+.lbatch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: var(--r); background: var(--accent-soft); }
+.lpage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lpage .sel { min-height: 32px; }
+.lstate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px; border: 1px dashed var(--line2); border-radius: var(--r); color: var(--muted); font-size: 13.5px; }
+.lstate.bad { border-style: solid; border-color: var(--bad); color: var(--ink); } .lstate.bad > .i { color: var(--bad); }
+.lstate p { margin: 0; }
+.lskel { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.lskel > div { display: flex; align-items: center; gap: 24px; height: 46px; padding: 0 12px; }
+.lskel > div + div { border-top: 1px solid var(--line); }
+.lskel i { height: 10px; width: 70px; border-radius: 5px; background: var(--line2); animation: blink 1.4s ease-in-out infinite alternate; } .lskel i:first-child { flex: 1; max-width: 320px; margin-inline-end: auto; }
+.menu { position: fixed; inset: auto; margin: 0; min-width: 190px; max-width: min(320px, calc(100vw - 16px)); padding: 6px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--panel); color: var(--ink); box-shadow: 0 12px 32px -8px rgb(0 0 0 / .45); }
+.menu button[role="menuitem"], .lvc { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+.menu button[role="menuitem"]:hover:not(:disabled), .lvc:hover:not(:disabled) { background: var(--panel2); }
+.menu button:disabled { opacity: .5; cursor: default; }
+.menu .danger { color: var(--bad); }
+.lv { display: grid; } .lv > b { padding: 6px 10px 2px; font: 600 12px var(--head); color: var(--muted); }
+.lv > .btn { margin: 8px 4px 2px; }
+.lvc > .i { color: var(--accent); } .lvc[aria-pressed="false"] > .i { visibility: hidden; }
+.oops { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 var(--pad) var(--pad); padding: 14px; border: 1px solid var(--bad); border-radius: var(--r); font-size: 13.5px; }
+.oops > .i { color: var(--bad); } .oops p { margin: 0; flex: 1 1 220px; } .oops code { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+@container dl (max-width: 620px) {
+  .lsort { display: inline-flex; }
+  .lbar .lq { flex: 1 1 100%; width: 100%; max-width: none; }
+  .dl table, .dl tbody { display: block; }
+  .dl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .dl tbody tr { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 3px 18px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .dl tbody tr:first-child, .dl tbody tr.under { border-top: 0; }
+  .dl tbody tr.under { padding: 0; }
+  .dl tbody tr.sel-row { background: var(--accent-soft); }
+  .dl td, .dl.dense td { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: auto; min-height: 24px; padding: 0; border: 0; text-align: end; }
+  .dl tbody tr:hover > td, .dl tr.sel-row > td { background: none; }
+  .dl td[data-l]:not(.main)::before { content: attr(data-l); flex: none; font: 12.5px var(--sans); color: var(--muted); text-align: start; margin-inline-end: auto; }
+  .dl td:has(> .faint:only-child) { display: none; }
+  .dl td.main { grid-column: 1 / -1; width: auto; max-width: none; justify-content: flex-start; text-align: start; }
+  .dl td.main b, .dl td.main small { white-space: normal; overflow-wrap: anywhere; }
+  .dl td.ends { grid-column: 1 / -1; width: auto; justify-content: flex-end; padding-top: 4px; }
+  .dl td.pickc { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; width: auto; padding: 0; }
+  .dl tr:has(> .pickc) > .main { padding-inline-end: 32px; }
+}
+@media (pointer: coarse), (max-width: 700px) { .fchip { min-height: 36px; padding: 0 13px; } .lvc, .menu button[role="menuitem"] { min-height: 42px; } .dl .pickc input { width: 20px; height: 20px; } }

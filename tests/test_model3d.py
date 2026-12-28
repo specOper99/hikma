@@ -36,6 +36,9 @@ class Asked:
     def headers_common(self):
         pass
 
+    def has_copy(self, etag):
+        return False
+
     def end_headers(self):
         pass
 
@@ -168,7 +171,7 @@ def test_the_demo_has_three_models_the_viewer_can_read():
     assert (magic, version, colour_detail, fraction_bits) == (0x5053474E, 2, 0, 12)
     assert len(spz) == 16 + points * (9 + 1 + 3 + 3 + 3) and points == 7900
     world = demo.World()
-    g = world.gallery(60)
+    g = world.gallery()
     assert g["counts"] == {"image": 7, "video": 3, "3d": 3, "audio": 0} and g["count"] == 13
     assert [i["rel"] for i in g["items"] if i["type"] == "3d"] == list(demo.MODELS_3D)
     assert [i["mtime"] for i in g["items"]] == sorted((i["mtime"] for i in g["items"]), reverse=True)

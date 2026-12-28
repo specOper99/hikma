@@ -11,7 +11,7 @@ export const LANGS = {
   en: { name: "English", dir: "ltr" }, ar: { name: "العربية", dir: "rtl" }, ckb: { name: "کوردی", dir: "rtl" }, fr: { name: "Français", dir: "ltr" },
   tr: { name: "Türkçe", dir: "ltr" }, ur: { name: "اردو", dir: "rtl" },
 };
-const ATTRS = ["title", "placeholder", "aria-label", "alt"];
+const ATTRS = ["title", "placeholder", "aria-label", "alt", "data-l"];  // data-l: the name of a cell that a phone shows (css attr())
 const SKIP = 'script, style, pre, code, textarea, [translate="no"]';
 const NUM = /\d+(?:[.,:]\d+)*/g, NUM_SRC = "(\\d+(?:[.,:]\\d+)*)";
 

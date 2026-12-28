@@ -24,7 +24,7 @@ import time
 import urllib.parse
 from http.server import ThreadingHTTPServer
 
-from . import __version__, chatkeys
+from . import __version__, chatkeys, studio
 from .server import MANIFEST, STATIC, Handler
 
 GIB = 2**30
@@ -913,7 +913,7 @@ class World:
             "text": text,
         }
 
-    def gallery(self, limit: int) -> dict:
+    def gallery(self, p: dict | None = None) -> dict:
         items = []
         for i, o in enumerate(self.outputs()):
             video, solid = o["type"] == "video", o["type"] == "3d"
@@ -936,13 +936,7 @@ class World:
                     "wf_kind": "3d" if solid else t[2],
                 }
             )
-        items.sort(key=lambda g: -g["mtime"])
-        return {
-            "items": items[:limit],
-            "count": len(items),
-            "bytes": sum(g["size"] for g in items),
-            "counts": {k: sum(1 for g in items if g["type"] == k) for k in ("image", "video", "3d", "audio")},
-        }
+        return studio.arrange(items, p or {}, self.now())
 
     def checks(self) -> dict:
         rows = [
@@ -1188,6 +1182,7 @@ class World:
             ("hikma", 0.5, 0.1),
             ("tailscaled", 0.2, 0.1),
             ("ntfy", 0.1, 0.05),
+            *((f"helper-{i:02d}", 0.004 * i, 0.01 * (i % 7)) for i in range(1, 61)),  # enough for a second page
         ]
         items = [
             {
@@ -1202,7 +1197,8 @@ class World:
                 "threads": 4 + i * 3,
                 "state": "S",
                 "start": int(self.t0 - 3 * 86400),
-                "label": ["Chat server", "ComfyUI", None, "This dashboard", None, "Phone alerts"][i],
+                "label": ["Chat server", "ComfyUI", None, "This dashboard", None, "Phone alerts"][i] if i < 6 else None,
+                "gpu": int(3.2 * GIB) if i == 1 else None,
                 "protected": i in (0, 3),
             }
             for i, (n, g, c) in enumerate(names)
@@ -1210,7 +1206,6 @@ class World:
         return {
             "totals": {"count": 312, "running": 1, "threads": 1480, "load": [0.6, 0.5, 0.5], "cpus": 32, "cpu": 2.4},
             "items": items,
-            "by_mem": sorted(items, key=lambda p: -p["rss"]),
         }
 
     def doctor(self) -> dict:
@@ -1423,8 +1418,8 @@ class World:
             "/api/templates": self.templates,
             "/api/create-fit": lambda: self.create_fit(p.get("template")),
             "/api/mode-plan": self.mode_plan,
-            "/api/gallery": lambda: self.gallery(int(p.get("limit", 60))),
-            "/api/media-info": lambda: next((g for g in self.gallery(60)["items"] if g["rel"] == p.get("f")), {}),
+            "/api/gallery": lambda: self.gallery(p),
+            "/api/media-info": lambda: next((g for g in self.gallery()["items"] if g["rel"] == p.get("f")), {}),
             "/api/checks": self.checks,
             "/api/uptime": lambda: self.uptime(p.get("range", "24h")),
             "/api/stats": lambda: self.stats(min(90, int(p.get("days", 30)))),
@@ -1484,7 +1479,7 @@ class World:
         ask, redoing = None, r.get("redo_until", 0) > self.now()
         if r.get("approve") and state == "running" and (pct >= 30 or redoing):  # the pictures are made: it waits before the clips
             pct, ask = 30, None if redoing else self.tool_ask(r)
-        files = [g for g in self.gallery(60)["items"] if g["rel"] in r.get("results", [])] if state == "done" else []
+        files = [g for g in self.gallery()["items"] if g["rel"] in r.get("results", [])] if state == "done" else []
         return {
             "id": r["id"],
             "tool": r["tool"],
@@ -1525,7 +1520,7 @@ class World:
     def tool_ask(self, r: dict) -> dict:
         """The question a film asks once its pictures are made, as the Tools page gets it."""
         since = r.setdefault("asked", self.now())
-        files = {g["rel"]: g for g in self.gallery(60)["items"]}
+        files = {g["rel"]: g for g in self.gallery()["items"]}
         items = []
         for i, (rel, text) in enumerate(self.STILLS, 1):
             g = files[rel]
@@ -1977,7 +1972,8 @@ class World:
             r = next((r for r in self.tool_runs if r["id"] == b.get("id")), None)
             if name == "tool-forget":
                 live = {x["id"] for x in self.tools()["runs"] if x["status"] == "running"}
-                self.tool_runs = [x for x in self.tool_runs if x["id"] in live or (b.get("id") and x["id"] != b["id"])]
+                gone = b.get("ids") or ([b["id"]] if b.get("id") else None)
+                self.tool_runs = [x for x in self.tool_runs if x["id"] in live or (gone is not None and x["id"] not in gone)]
                 return "Removed from the list"
             if not r:
                 raise ValueError("no such run")

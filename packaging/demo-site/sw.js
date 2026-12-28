@@ -20,6 +20,19 @@ function shift(v, by) {
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
+/* the Gallery is sorted and filtered by the server: here, by the same rules (studio.arrange in Python) */
+function gallery(d, p) {
+  const of = (k) => (p.get(k) || "").split(",").filter(x => x && x !== "all"), DAYS = { day: 1, week: 7, month: 30, year: 365 };
+  const types = of("type"), models = of("model").map(decodeURIComponent), when = of("when").map(x => DAYS[x] || 0), q = (p.get("q") || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const since = when.length ? Date.now() / 1000 - Math.max(...when) * 86400 : 0;
+  const found = d.items.filter(i => i.mtime >= since && (!models.length || i.models.some(m => models.includes(m))) && q.every(w => [i.rel, i.prompt || "", ...i.models].join(" ").toLowerCase().includes(w)));
+  const key = { name: i => i.rel.toLowerCase(), size: i => i.size, length: i => i.duration }[p.get("sort")] || (i => i.mtime), up = p.get("order") === "up" ? 1 : -1;
+  const items = found.filter(i => !types.length || types.includes(i.type)).sort((a, b) => { const x = key(a), y = key(b); return x == null || y == null ? (x == null) - (y == null) : x < y ? -up : x > y ? up : 0; });
+  const at = +p.get("offset") || 0, counts = {};
+  for (const t of ["image", "video", "3d", "audio"]) counts[t] = found.filter(i => i.type === t).length;
+  return { ...d, items: items.slice(at, at + (+p.get("limit") || 60)), count: items.length, bytes: items.reduce((n, i) => n + i.size, 0), counts };
+}
+
 async function api(url) {
   const name = url.pathname.slice(5).replace(/\//g, "_"), key = VARIANT[name];
   const tries = [];
@@ -27,7 +40,7 @@ async function api(url) {
   tries.push(name);
   for (const t of tries) {
     const r = await fetch(`${HERE}api/${t}.json`);
-    if (r.ok) return json(shift(await r.json(), Date.now() / 1000 - BUILT));
+    if (r.ok) { const d = shift(await r.json(), Date.now() / 1000 - BUILT); return json(name === "gallery" ? gallery(d, url.searchParams) : d); }
   }
   return json({ error: "not in the demo" }, 404);
 }

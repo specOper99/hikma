@@ -137,12 +137,14 @@ def task_cancel(tid, source="hikma"):
     return "Cancelling…"
 
 
-def task_clear(source="hikma"):
+def task_clear(source="hikma", ids=None):
+    """Take finished tasks off the list: the named ones, or all of them."""
     with _tlock:
-        for tid in [k for k, t in TASKS.items() if t["status"] != "running"]:
+        gone = [k for k, t in TASKS.items() if t["status"] != "running" and (ids is None or k in ids)]
+        for tid in gone:
             del TASKS[tid]
     save_downloads()
-    return "Finished tasks cleared"
+    return "Finished tasks cleared" if ids is None else f"{len(gone)} removed from the list"
 
 
 _inv = {"t": 0, "v": None}
@@ -918,7 +920,7 @@ def cleanup_sizes():
 ACTIONS = {
     "download": lambda b, src: download_start(b, src),
     "task-cancel": lambda b, src: task_cancel(str(b.get("id")), src),
-    "task-clear": lambda b, src: task_clear(src),
+    "task-clear": lambda b, src: task_clear(src, [str(x) for x in b["ids"]] if isinstance(b.get("ids"), list) else None),
     "chat-files-delete": lambda b, src: chat_files_delete(b.get("paths") or [], src),
     "preset-remove": lambda b, src: preset_remove(str(b.get("id")), bool(b.get("delete_files")), src),
     "preset-add": lambda b, src: preset_add(

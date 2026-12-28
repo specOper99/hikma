@@ -281,6 +281,11 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 left -= len(chunk)
 
+    def has_copy(self, etag: str) -> bool:
+        """Whether the browser says that it already holds this very content."""
+        known = {t.strip().removeprefix("W/") for t in (self.headers.get("If-None-Match") or "").split(",")}
+        return etag in known or "*" in known
+
     def send_static(self, name):
         f = (STATIC / name).resolve()
         if not f.is_relative_to(STATIC.resolve()) or not f.is_file() or f.suffix not in STATIC_TYPES:
@@ -289,8 +294,7 @@ class Handler(BaseHTTPRequestHandler):
         data, small, mark = _static(f.relative_to(STATIC.resolve()).as_posix(), st.st_mtime_ns, st.st_size)
         squeeze = small is not None and self.wants_gzip()
         etag = f'"{mark}{"-gz" if squeeze else ""}"'
-        known = {t.strip().removeprefix("W/") for t in (self.headers.get("If-None-Match") or "").split(",")}
-        same = etag in known or "*" in known
+        same = self.has_copy(etag)
         self.send_response(304 if same else 200)
         if not same:
             self.send_header("Content-Type", STATIC_TYPES[f.suffix] + ("; charset=utf-8" if f.suffix in (".js", ".css") else ""))

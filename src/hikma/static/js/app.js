@@ -2,8 +2,8 @@
 import { html, render, useState, useEffect, useRef, useMemo, useCallback } from "./preact.js";
 import { buildActions } from "./actions.js";
 import { initLang } from "./i18n.js";
-import { Confirm, Logs, Mark, Media, Modal, layout } from "./components.js";
-import { I, PAGES, api, applyLook, cap, loadPrefs, modeConfirm, now, pagesFor, savePrefs } from "./lib.js";
+import { Confirm, Guard, Logs, Mark, Media, Modal, layout } from "./components.js";
+import { I, PAGES, api, applyLook, cap, loadPrefs, modeConfirm, now, pageOf, pagesFor, savePrefs } from "./lib.js";
 import { Activity, Alerts, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
 import { ModelsPage, SystemPage } from "./pages/admin.js";
 import { ActivityPage, HealthPage } from "./pages/health.js";
@@ -27,9 +27,9 @@ export function App() {
   const [palette, setPalette] = useState(false), [sheet, setSheet] = useState(false), [stamp, setStamp] = useState(0);
   const [media2, setMedia2] = useState(null), [keysHelp, setKeysHelp] = useState(false), [more, setMore] = useState(false), [review, setReview] = useState(false);
   const lastEvent = useRef(null), prefsRef = useRef(prefs);
-  const viewOf = () => (PAGES.find(p => "#" + p[0] === location.hash) || PAGES[0])[0];
+  const viewOf = () => pageOf(location.hash);
   const [view, setView] = useState(viewOf);
-  useEffect(() => { const f = () => { setView(viewOf()); scrollTo(0, 0); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  useEffect(() => { let was = viewOf(); const f = () => { const v = viewOf(); setView(v); if (v !== was) scrollTo(0, 0); was = v; }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   useEffect(() => { setTimeout(() => document.querySelector('.sidenav [aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }), 50); }, [view, !!S]);
   prefsRef.current = prefs;
 
@@ -166,8 +166,8 @@ export function App() {
       ${S.demo && html`<div class="alerts"><div class="alert" role="note"><${I} n="info" /><span>${S.static ? "This is the demo in your browser: the machine, its models and its jobs are made up, and buttons only answer with a message."
         : "This is the demo: the machine, its models and its jobs are made up, and the buttons change nothing real."}</span></div></div>`}
       ${PAGE_VIEWS[view]
-        ? html`<${PAGE_VIEWS[view]} S=${S} ui=${ui} />` : html`<h1 class="sr">Overview</h1><div class="grid">${layout(prefs.panels.filter(p => p.show)).map(block => {
-        const one = (p) => { const C = panels[p.id]; return html`<${C} key=${p.id} S=${S} H=${H} ui=${ui} prefs=${prefs} span=${p.span} stamp=${stamp} />`; };
+        ? html`<${Guard} key=${view} name=${PAGES.find(p => p[0] === view)[1]}><${PAGE_VIEWS[view]} S=${S} ui=${ui} /><//>` : html`<h1 class="sr">Overview</h1><div class="grid">${layout(prefs.panels.filter(p => p.show)).map(block => {
+        const one = (p) => { const C = panels[p.id]; return html`<${Guard} key=${p.id} name=${p.id}><${C} S=${S} H=${H} ui=${ui} prefs=${prefs} span=${p.span} stamp=${stamp} /><//>`; };
         return block.duo ? html`<div class="duo" key=${block.key}>${[0, 1].map(c => html`<div class="col">${block.duo.filter((_, i) => i % 2 === c).map(one)}</div>`)}</div>` : one(block);
       })}</div>`}
     </main>

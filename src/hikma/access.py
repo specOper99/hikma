@@ -100,8 +100,12 @@ def allows(role: str | None, needed: str) -> bool:
     return rank(role) >= rank(needed)
 
 
+# what anyone who may look at a page may also do
+VIEWER_ACTIONS = {"page-error"}
+
+
 def action_role(name: str) -> str:
-    return "operator" if name in OPERATOR_ACTIONS else "admin"
+    return "viewer" if name in VIEWER_ACTIONS else "operator" if name in OPERATOR_ACTIONS else "admin"
 
 
 def route_role(path: str) -> str:

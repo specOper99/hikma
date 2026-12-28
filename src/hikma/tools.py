@@ -1157,8 +1157,9 @@ def tool_forget(body: dict, source: str = "hikma") -> str:
     """Take finished runs off the list (their results stay where they are)."""
     _load()
     with _lock:
-        ids = [k for k, r in RUNS.items() if r["status"] not in OPEN and (body.get("id") in (None, "", k))]
-        if body.get("id") and not ids:
+        named = body["ids"] if isinstance(body.get("ids"), list) else [body["id"]] if body.get("id") else None
+        ids = [k for k, r in RUNS.items() if r["status"] not in OPEN and (named is None or k in named)]
+        if named is not None and not ids:
             raise HikmaError("that run is still running or waiting, or is not on the list")
         for k in ids:
             del RUNS[k]

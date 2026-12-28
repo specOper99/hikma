@@ -49,7 +49,7 @@ def build(out: Path) -> int:
     variants = dict(VARIANTS)
     variants["/api/create-fit"] = ("template", [t[0] for t in demo.TEMPLATES])
     variants["/api/preset-template"] = ("id", [m["id"] for m in demo.MODELS])
-    variants["/api/media-info"] = ("f", [g["rel"] for g in world.gallery(60)["items"]])
+    variants["/api/media-info"] = ("f", [g["rel"] for g in world.gallery()["items"]])
     api = out / "api"
     api.mkdir()
     n = 0

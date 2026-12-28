@@ -384,7 +384,28 @@ def restore(body, source="hikma"):
     return "Restored " + ", ".join(done) + " (the previous files were kept as *.before-restore)"
 
 
+_faults: dict[str, float] = {}  # what was reported -> when
+FAULTS_KEEP = 20  # different faults in an hour; more than that is one fault with many faces
+
+
+def page_error(body, source="hikma"):
+    """A part of a page failed in someone's browser. Noted once an hour for the same fault, with the details in the log."""
+    where, error = (" ".join(str(body.get(k) or "").split())[:n] for k, n in (("where", 40), ("error", 200)))
+    if not where or not error:
+        raise HikmaError("say where, and what the error was")
+    now = time.time()
+    for k in [k for k, t in _faults.items() if now - t > 3600]:
+        del _faults[k]
+    key = f"{where}: {error}"
+    if key not in _faults and len(_faults) < FAULTS_KEEP:
+        _faults[key] = now
+        events.log_event("error", f"A part of the page stopped working ({where}): {error}", source)
+        print(f"page error in {where}: {error}\n{str(body.get('stack') or '')[:2000]}", flush=True)
+    return "Noted"
+
+
 ACTIONS = {
+    "page-error": page_error,
     "mute": lambda b, src: notify.mute_set(b, src),
     "restore": lambda b, src: restore(b, src),
     "backup-now": lambda b, src: backup_now(b, src),

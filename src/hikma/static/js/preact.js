@@ -1,6 +1,6 @@
 /* Preact + htm are loaded as a classic script (vendor/preact-htm.js) and re-exported here. */
 const P = window.htmPreact;
-export const { render, useState, useEffect, useRef, useMemo, useCallback } = P;
+export const { render, useState, useEffect, useRef, useMemo, useCallback, useErrorBoundary } = P;
 
 /* translate="no" must reach the page as written: i18n.js leaves such text alone. Preact would set the element's
    `translate` property instead, where any text counts as true, "no" included, and the page would say translate="yes". */

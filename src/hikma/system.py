@@ -75,15 +75,9 @@ def with_children(pid) -> set[str]:
     return pids
 
 
-def gpu_breakdown(total_used, comfy_pid, owners=None):
-    """GPU memory per owner. Only this user's processes can be measured; the chat and speech servers
-    run as their own user, so their share is the remainder. `owners` are the owner's own services,
-    {label: main pid}: the first few get a line of their own."""
-    comfy_pids = with_children(comfy_pid) if comfy_pid else set()
-    slots = list(owners or {})[:OWNER_SLOTS]  # a service keeps its place, and so its colour, whether or not it runs
-    mine = {label: with_children(owners[label]) for label in slots if owners[label]}
-    per = collections.Counter()
-    names = {}
+def gpu_by_process() -> dict[str, int]:
+    """GPU memory of each of this user's processes, as {pid: bytes}: other users' cannot be read without root."""
+    out = {}
     for proc in Path("/proc").iterdir():
         if not proc.name.isdigit():
             continue
@@ -105,12 +99,27 @@ def gpu_breakdown(total_used, comfy_pid, owners=None):
                 if cid and gtt:
                     seen[cid] = gtt
             if seen:
-                key = "ComfyUI" if proc.name in comfy_pids else next((lbl for lbl, pids in mine.items() if proc.name in pids), "Other apps")
-                per[key] += sum(seen.values())
-                if key == "Other apps":
-                    names[read(proc / "comm", "?")] = names.get(read(proc / "comm", "?"), 0) + sum(seen.values())
+                out[proc.name] = sum(seen.values())
         except Exception:
             continue
+    return out
+
+
+def gpu_breakdown(total_used, comfy_pid, owners=None):
+    """GPU memory per owner. Only this user's processes can be measured; the chat and speech servers
+    run as their own user, so their share is the remainder. `owners` are the owner's own services,
+    {label: main pid}: the first few get a line of their own."""
+    comfy_pids = with_children(comfy_pid) if comfy_pid else set()
+    slots = list(owners or {})[:OWNER_SLOTS]  # a service keeps its place, and so its colour, whether or not it runs
+    mine = {label: with_children(owners[label]) for label in slots if owners[label]}
+    per = collections.Counter()
+    names = {}
+    for pid, held in gpu_by_process().items():
+        key = "ComfyUI" if pid in comfy_pids else next((lbl for lbl, pids in mine.items() if pid in pids), "Other apps")
+        per[key] += held
+        if key == "Other apps":
+            name = read(f"/proc/{pid}/comm", "?")
+            names[name] = names.get(name, 0) + held
     rest = max(0, total_used - sum(per.values()))
     top = sorted(names.items(), key=lambda kv: -kv[1])[:4]
     return [

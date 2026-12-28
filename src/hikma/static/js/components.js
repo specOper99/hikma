@@ -1,5 +1,5 @@
 /* Hikma dashboard · components.js */
-import { html, useState, useEffect, useRef, useCallback } from "./preact.js";
+import { html, useState, useEffect, useRef, useCallback, useErrorBoundary } from "./preact.js";
 import { GB, I, ago, api } from "./lib.js";
 import { Model3D } from "./viewer3d.js";
 
@@ -8,10 +8,21 @@ export function Toggle({ checked, disabled, onChange, label }) {
   return html`<label class="tog"><input type="checkbox" role="switch" aria-label=${label} checked=${!!checked} disabled=${disabled}
     onChange=${(e) => { const v = e.currentTarget.checked; e.currentTarget.checked = !v; onChange(v); }} /><span></span></label>`;
 }
+/* A part of the page that fails says so and can be tried again; the rest of the page goes on. The server writes it to
+   the activity log (once an hour for the same fault), so the owner hears of a page that failed for someone else. */
+export function Guard({ name, children }) {
+  const [err, again] = useErrorBoundary((e) => {
+    console.warn(`Hikma: ${name} failed:`, e);
+    api("page-error", { where: name, error: String(e?.message || e).slice(0, 300), stack: String(e?.stack || "").slice(0, 2000) }).catch(() => {});
+  });
+  if (!err) return children;
+  return html`<div class="oops" role="alert"><${I} n="triangle-alert" /><p><b>This part of the page stopped working.</b> <code translate="no">${String(err.message || err)}</code></p>
+    <button type="button" class="btn sm" onClick=${again}><${I} n="rotate-cw" />Try again</button></div>`;
+}
 export function Panel({ id, span, title, icon, acts, children }) {
   return html`<section class="panel" id=${"p-" + id} data-span=${span} aria-labelledby=${"h-" + id}>
     <div class="ph"><h2 id=${"h-" + id}><${I} n=${icon} />${title}</h2>${acts && html`<div class="acts">${acts}</div>`}</div>
-    ${children}
+    <${Guard} name=${title}>${children}<//>
   </section>`;
 }
 export function Modal({ cls, onClose, children, label }) {
