@@ -1,9 +1,11 @@
 """The llama.cpp chat server: model presets, loading with a memory check, live requests, recent requests."""
 
+import os
 import re
 import struct
 import time
 import urllib.parse
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -121,7 +123,14 @@ _GGUF_SCALAR = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 
 
 
 def gguf_meta(path) -> dict:
-    """Header key/values of a GGUF file (large arrays such as the vocabulary are skipped)."""
+    """Header key/values of a GGUF file, read again only when the file changes. Do not change what it returns."""
+    st = os.stat(path)
+    return _gguf_header(str(path), st.st_mtime_ns, st.st_size)
+
+
+@lru_cache(maxsize=256)
+def _gguf_header(path: str, changed: int, size: int) -> dict:
+    """Walks over the whole vocabulary to reach what stands behind it: tens of milliseconds for each model."""
     out = {}
     with open(path, "rb") as f:
         if f.read(4) != b"GGUF":
