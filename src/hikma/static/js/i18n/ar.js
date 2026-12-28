@@ -2389,6 +2389,11 @@ export default {
   "\"{a}\" must be a number": "يجب أن تكون قيمة \"{a}\" رقمًا",
   "\"{a}\" is too long: at most {b} characters": "\"{a}\" أطول من اللازم: {b} حرف على الأكثر",
   "goal missed": "لم يتحقق الهدف",
+  "too many wrong tokens; wait {a} seconds": "رموز وصول خاطئة كثيرة جدًا؛ انتظر {a} ثانية",
+  "missing: {a}": "ناقص: {a}",
+  "\"{a}\" must be one of {b}": "يجب أن تكون قيمة \"{a}\" واحدة من: {b}",
+  "\"{a}\" must be text": "يجب أن تكون قيمة \"{a}\" نصًا",
+  "could not restore from the trash: {a}": "تعذرت الاستعادة من سلة المهملات: {a}",
 };
 
 /* counted words, one form for each kind of number: "{0:day}" in a phrase (i18n.js says how) */

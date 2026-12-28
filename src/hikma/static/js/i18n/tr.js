@@ -2389,4 +2389,9 @@ export default {
   "\"{a}\" must be a number": "\"{a}\" bir sayı olmalı",
   "\"{a}\" is too long: at most {b} characters": "\"{a}\" çok uzun: en fazla {b} karakter",
   "goal missed": "hedef tutmadı",
+  "too many wrong tokens; wait {a} seconds": "çok fazla yanlış belirteç; {a} saniye bekleyin",
+  "missing: {a}": "eksik: {a}",
+  "\"{a}\" must be one of {b}": "\"{a}\" şunlardan biri olmalı: {b}",
+  "\"{a}\" must be text": "\"{a}\" metin olmalı",
+  "could not restore from the trash: {a}": "çöp kutusundan geri yüklenemedi: {a}",
 };

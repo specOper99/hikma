@@ -2389,6 +2389,11 @@ export default {
   "\"{a}\" must be a number": "\"{a}\" ایک عدد ہونا چاہیے",
   "\"{a}\" is too long: at most {b} characters": "\"{a}\" بہت لمبا ہے: زیادہ سے زیادہ {b} حروف",
   "goal missed": "ہدف پورا نہیں ہوا",
+  "too many wrong tokens; wait {a} seconds": "بہت زیادہ غلط ٹوکن؛ {a} سیکنڈ انتظار کریں",
+  "missing: {a}": "موجود نہیں: {a}",
+  "\"{a}\" must be one of {b}": "\"{a}\" ان میں سے ایک ہونا چاہیے: {b}",
+  "\"{a}\" must be text": "\"{a}\" متن ہونا چاہیے",
+  "could not restore from the trash: {a}": "ردی کی ٹوکری سے بحال نہیں ہو سکا: {a}",
 };
 
 /* counted words, one form for each kind of number: "{0:day}" in a phrase (i18n.js says how) */

@@ -2389,4 +2389,9 @@ export default {
   "\"{a}\" must be a number": "\"{a}\" دەبێت ژمارە بێت",
   "\"{a}\" is too long: at most {b} characters": "\"{a}\" زۆر درێژە: زۆرترین {b} پیت",
   "goal missed": "ئامانج نەپێکرا",
+  "too many wrong tokens; wait {a} seconds": "تۆکنی هەڵەی زۆر؛ {a} چرکە چاوەڕێ بکە",
+  "missing: {a}": "کەمە: {a}",
+  "\"{a}\" must be one of {b}": "\"{a}\" دەبێت یەکێک بێت لە: {b}",
+  "\"{a}\" must be text": "\"{a}\" دەبێت دەق بێت",
+  "could not restore from the trash: {a}": "نەتوانرا لە تەنەکەی خۆڵ بگەڕێنرێتەوە: {a}",
 };

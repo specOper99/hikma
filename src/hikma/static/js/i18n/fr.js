@@ -2389,6 +2389,11 @@ export default {
   "\"{a}\" must be a number": "« {a} » doit être un nombre",
   "\"{a}\" is too long: at most {b} characters": "« {a} » est trop long : au plus {b} caractères",
   "goal missed": "objectif manqué",
+  "too many wrong tokens; wait {a} seconds": "trop de jetons erronés ; attendez {a} secondes",
+  "missing: {a}": "manquant : {a}",
+  "\"{a}\" must be one of {b}": "« {a} » doit être l'une de ces valeurs : {b}",
+  "\"{a}\" must be text": "« {a} » doit être un texte",
+  "could not restore from the trash: {a}": "impossible de restaurer depuis la corbeille : {a}",
 };
 
 /* counted words, one form for each kind of number: "{0:day}" in a phrase (i18n.js says how) */
