@@ -147,13 +147,14 @@ export function ChatPresets({ S, inv, ui, reload }) {
       acts=${html`${pending && html`<button class="btn sm" disabled=${ui.busy.has("restart:chat")} onClick=${() => ui.act("restart:chat", "service", { name: "chat", action: "restart" },
         { title: "Restart the chat server?", text: live ? `This unloads ${mname(live)} and applies the model list changes. Chats in progress stop.` : "This applies the model list changes.", yes: "Restart" })}><${I} n="rotate-cw" />Apply changes</button>`}`}>
     ${pending && html`<p class="pnote warn-t">The model list changed. Restart the chat server to apply it.</p>`}
-    <${DataList} id="models" label="Chat models" items=${items} sort="name" rowKey=${p => p.id} rowName=${p => p.name} cols=${[
+    <${DataList} id="models" cls="models" label="Chat models" items=${items} sort="name" rowKey=${p => p.id} rowName=${p => p.name} cols=${[
         { id: "name", label: "Model", main: true, get: p => p.name, text: p => `${p.name} ${p.id} ${p.quant || ""} ${p.note}`,
           cell: p => html`<${Name} b=${p.name} data small=${html`<span class="mono" translate="no">${[p.id, p.quant, p.ctx ? Math.round(p.ctx / 1024) + "K" : null, ...p.extra.map(r => "+" + r)].filter(Boolean).join(" · ")}</span>`} />` },
-        { id: "note", label: "Good for", get: p => p.note || null, cell: p => admin ? html`<input class="inp note" dir="auto" translate="no" maxlength="200" value=${p.note} placeholder="What is it good for?" aria-label=${"Note for " + p.name} onChange=${e => saveNote(p, e.currentTarget.value)} />`
+        { id: "note", label: "Good for", get: p => p.note || null, cell: p => admin ? html`<textarea class="inp note" rows="2" dir="auto" translate="no" maxlength="200" value=${p.note} placeholder="What is it good for?" aria-label=${"Note for " + p.name}
+              onKeyDown=${e => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} onChange=${e => saveNote(p, e.currentTarget.value)} />`
           : html`<span class="sm" translate="no" dir="auto">${p.note}</span>` },
         { id: "size", label: "Size", num: true, get: p => p.size || null, cell: p => p.size ? GB(p.size) : "–" },
-        { id: "need", label: "Memory needed", num: true, get: p => p.need, cell: p => p.need ? html`<span class=${p.fits ? "" : "warn-t"} title=${p.fits ? "Fits in memory now" : "Does not fit beside what is in memory now"}>${Math.round(p.need / 2 ** 30)} GiB</span>` : "–" },
+        { id: "need", label: "Memory", num: true, get: p => p.need, cell: p => p.need ? html`<span class=${p.fits ? "" : "warn-t"} title=${p.fits ? "Fits in memory now" : "Does not fit beside what is in memory now"}>${Math.round(p.need / 2 ** 30)} GiB</span>` : F ? "–" : "…" },
         { id: "ctx", label: "Context", num: true, hide: true, get: p => +p.ctx || null, cell: p => p.ctx ? Math.round(p.ctx / 1024) + "K" : "auto" },
         { id: "used", label: "Last used", num: true, get: p => p.days_ago == null ? null : -p.days_ago, cell: p => usedText(p.days_ago) },
         { id: "requests", label: "Requests in 30 days", num: true, hide: true, get: p => p.requests_30, cell: p => fmtN(p.requests_30) },

@@ -80,6 +80,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Easier with a screen reader, a voice or a keyboard.** The spoken name of a button holds the words on it, the
   activity feed, logs and code scroll with the arrow keys, what is switched off is quieter but readable, and the box
   that ticks a whole list has room around it. In other languages, names in lists that had a translation stayed English.
+- **Model names in full.** The list of chat models wraps long names, notes and file details instead of cutting them.
 - Without Tailscale, a request with the header `Origin: null` passed the same-origin check. The `X-Hikma` header, which
   another site cannot send, still stopped it.
 - **A machine with no ComfyUI folder.** The Models page, the model library and the list of newer models gave no

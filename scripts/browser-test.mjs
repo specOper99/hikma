@@ -447,7 +447,33 @@ async function reviewATranslation() {
 /* Every list of the dashboard, by page. Each one must sort by every header, filter, and come back the same after a reload. */
 const LISTS = { overview: ["tailnet"], models: ["models", "newer", "beside", "downloads", "files"], system: ["logins", "devices", "keys", "setup"], now: ["done"], health: ["checks", "outages"],
   stats: ["usage", "keyuse", "made"], processes: ["proc"], hardware: ["stops", "temps", "parts", "net", "boots"], logs: ["lines"], activity: ["events"], tools: ["runs"] };
+/* Real models have long names. The demo's are given some, with a model that waits for a restart (a wide status): every
+   name is there to read in full, the columns stay columns on an ordinary screen, and no button is out of reach. */
+async function longNames() {
+  const LONG = ["Muse-Glimmer-1.5-30B-A3B-Instruct-Uncensored-Heretic.i1", "medgemma-2-26B-A4B-it-Q8_K_XL-Uncensored", "Labs-Cascade-3-30B-A3B"];
+  await open({ lang: "en", scheme: "dark" }, SIZES[0]);
+  await evaluate(`(() => { const real = window.fetch, LONG = ${JSON.stringify(LONG)};
+    window.fetch = async (u, o) => { const r = await real(u, o); if (!String(u).includes("/api/inventory")) return r;
+      const d = await r.json(); d.presets.forEach((p, i) => { if (LONG[i]) p.name = LONG[i]; });
+      d.presets.at(-1).status = "pending restart"; d.router_presets = d.router_presets.filter(x => x !== d.presets.at(-1).id);
+      return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json" } }); }; })()`);
+  for (const [size, stacked] of [[SIZES[0], false], [{ w: 375, h: 812, mobile: true }, true]]) {
+    const where = `long names at ${size.w}`;
+    await send("Emulation.setDeviceMetricsOverride", { width: size.w, height: size.h, deviceScaleFactor: 1, mobile: size.mobile });
+    await visit("activity", where); await visit("models", where);
+    await until(`document.querySelector("[data-list=models] tbody")?.innerText.includes("${LONG[0]}")`, `${where}: the list`);
+    await sleep(1200);  // the memory figures come later and make a column wider
+    const got = await evaluate(`(() => { const d = document.querySelector("[data-list=models]"), box = d.querySelector(".dlw").getBoundingClientRect();
+      return { stacked: d.classList.contains("stack"), cut: [...d.querySelectorAll(".lname b, .lname small, .note")].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.innerText || e.value),
+        out: [...d.querySelectorAll("button, textarea")].filter(b => { const r = b.getBoundingClientRect(); return b.checkVisibility({ visibilityProperty: true }) && b.closest(".dlw") && (r.right > box.right + 1 || r.left < box.left - 1); }).length }; })()`);
+    if (got.stacked !== stacked) fail(where, stacked ? "the rows are not stacked" : "the columns do not fit, so the rows are stacked");
+    if (got.cut.length) fail(where, `cut off: ${got.cut.join(", ")}`);
+    if (got.out) fail(where, `${got.out} controls are out of reach`);
+  }
+}
+
 async function sortEveryList() {
+  await longNames();
   await open({ lang: "en", scheme: "dark" }, { w: 1440, h: 900, mobile: false });
   const of = (id) => `document.querySelector('[data-list="${id}"]')`;
   const state = (id) => evaluate(`(() => { const d = ${of(id)}; if (!d) return null; const th = [...d.querySelectorAll("thead th")];
@@ -637,7 +663,7 @@ async function takeShots(dir) {
 let code = 1;
 try {
   let target;
-  for (let i = 0; i < 60 && !target; i++) { await sleep(200); try { target = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find(t => t.type === "page"); } catch {} }
+  for (let i = 0; i < 225 && !target; i++) { await sleep(200);  /* 45 s: a busy machine */ try { target = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find(t => t.type === "page"); } catch {} }
   if (!target) throw new Error("the browser did not start");
   for (let i = 0; i < 60 && !site; i++) { try { if ((await fetch(base + "/api/status")).ok) break; } catch {} await sleep(200); }
   ws = new WebSocket(target.webSocketDebuggerUrl);
