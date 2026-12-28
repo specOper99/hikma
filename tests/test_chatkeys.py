@@ -292,3 +292,166 @@ def test_the_command_line_makes_lists_and_stops_keys(door, monkeypatch, capsys):
     assert cli.main(["chat-key", "off", "nobody"]) == 1 and "no key is called 'nobody'" in capsys.readouterr().err
     assert cli.main(["chat-key", "limit", "phone app"]) == 1 and cli.main(["chat-key", "new"]) == 1
     assert cli.main(["chat-key", "remove", "phone app"]) == 0 and ask(door, "GET", "/v1/models", key)[0] == 401
+
+
+def raw(door, text: bytes) -> tuple[int, str]:
+    """A request written by hand, for what no proper client would send."""
+    import socket
+
+    with socket.create_connection(("127.0.0.1", door.port), timeout=5) as s:
+        s.sendall(text)
+        s.shutdown(socket.SHUT_WR)
+        got = b""
+        while chunk := s.recv(65536):
+            got += chunk
+    return int(got.split()[1]), got.partition(b"\r\n\r\n")[2].decode()
+
+
+@pytest.mark.parametrize(
+    "headers,body,code,kind",
+    [
+        ("", b"", 411, "length_required"),
+        ("Content-Length: many\r\n", b"", 411, "length_required"),
+        ("Content-Length: -1\r\n", b"{}", 400, "not a size"),
+        ("Content-Length: 99000000\r\n", b"{}", 413, "request_too_large"),
+        ("Content-Length: 3\r\n", b"{{{", 400, "not a JSON object"),
+        ("Content-Length: 2\r\n", b"[]", 400, "not a JSON object"),
+    ],
+)
+def test_a_request_without_a_proper_body_is_refused(door, headers, body, code, kind):
+    head = f"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {make()}\r\n{headers}Connection: close\r\n\r\n"
+    got, said = raw(door, head.encode() + body)
+    assert (got, kind in said) == (code, True), said
+    assert door.asked == []
+
+
+def test_the_limits_of_a_key_are_numbers_and_there_are_not_endless_keys(door, monkeypatch):
+    for daily in ("lots", -1, 10**13):
+        with pytest.raises(HikmaError, match="number of tokens"):
+            make(daily=daily)
+    make("one")
+    with pytest.raises(HikmaError, match="already exists"):
+        make("one")
+    monkeypatch.setattr(chatkeys, "KEYS_MOST", 2)
+    make("two")
+    with pytest.raises(HikmaError, match="remove one first"):
+        make("three")
+    ids = {k["name"]: k["id"] for k in chatkeys.view()["keys"]}
+    assert "limited to 50" in chatkeys.key_set({"id": ids["one"], "daily": 50, "on": True})
+    chatkeys.key_set({"id": ids["one"], "daily": 50})  # nothing new
+    chatkeys.count("someone removed meanwhile", 1, 1)
+    chatkeys.count(ids["two"], 5, 5)
+    used = chatkeys.view()["keys"][1]["last_used"]
+    chatkeys.count(ids["two"], 5, 5)
+    assert chatkeys.view()["keys"][1]["last_used"] == used, "written at most once a minute"
+    chatkeys.key_remove({"id": ids["one"]})  # it was never used
+    chatkeys.key_remove({"id": ids["two"]})
+    assert "two" not in chatkeys._usage_file().read_text() and chatkeys.view()["keys"] == []
+
+
+@pytest.mark.parametrize("asked,days", [({}, 30), (None, 30), ({"days": "7"}, 7), ({"days": "x"}, 30), ({"days": 9999}, 100)])
+def test_the_days_of_the_key_list(door, asked, days):
+    assert chatkeys.view(asked)["days"] == days
+
+
+@pytest.mark.parametrize("shares", [[], [{"name": "chat", "on": True, "url": "x"}], [{"name": "dashboard", "on": False, "url": "x"}]])
+def test_the_address_for_apps_is_the_local_one_when_nothing_is_shared(door, monkeypatch, shares):
+    monkeypatch.setattr(tailscale, "shares", lambda: shares)
+    assert chatkeys.view()["address"]["tailscale"] is None
+    out = "\n".join(chatkeys.report())
+    assert "http://127.0.0.1:" in out and "On this machine" not in out
+    monkeypatch.setattr(tailscale, "tailscale_info", lambda refresh=False: {"dns": None})
+    assert chatkeys.view()["address"]["tailscale"] is None
+
+
+@pytest.mark.parametrize(
+    "answer,counted",
+    [
+        ({"message": {"usage": {"input_tokens": 3}}}, [3, 0]),
+        ({"message": {"role": "assistant"}, "response": {"usage": {"output_tokens": 4}}}, [0, 4]),
+        ({"message": None, "response": {}, "usage": {"prompt_tokens": True, "completion_tokens": "9"}}, [0, 0]),
+        ({"timings": {"prompt_n": 5, "predicted_n": False}}, [5, 0]),
+        ({"timings": {"prompt_n": "5"}}, [0, 0]),
+        (["not", "an", "object"], [0, 0]),
+    ],
+)
+def test_tokens_are_counted_in_whatever_shape_they_come(answer, counted):
+    seen = [0, 0]
+    chatkeys._tokens(answer, seen)
+    assert seen == counted
+
+
+class Handler:
+    """The little of a request handler that the door needs."""
+
+    def __init__(self, path="/v1/models", key=""):
+        self.path, self.headers, self.sent, self.close_connection = path, {"Authorization": f"Bearer {key}"}, [], False
+        self.wfile = self
+        self.out = b""
+
+    def send(self, code, body, kind="application/json"):
+        self.sent.append((code, body, kind))
+
+    def send_response(self, code):
+        self.sent.append(code)
+
+    def send_header(self, *a):
+        pass
+
+    headers_common = end_headers = flush = lambda self: None
+
+    def write(self, data):
+        self.out += data
+
+
+def test_a_stream_is_passed_on_whole_also_what_nobody_understands(door):
+    import io
+
+    last = b'{"choices": [], "usage": {"prompt_tokens": 2, "completion_tokens": 1}}'
+    lines = b"event: ping\ndata: {broken\n\ndata: [1]\n\ndata: " + last + b"\n\ndata: [DONE]"
+    for hide, kept in ((True, False), (False, True)):
+        r, h, seen = io.BytesIO(lines), Handler(), [0, 0]
+        r.status = 200
+        chatkeys._pass_stream(h, r, hide, seen)
+        assert (b"{broken" in h.out, b"[1]" in h.out, b"[DONE]" in h.out, b"usage" in h.out) == (True, True, True, kept)
+        assert seen == [2, 1]
+
+
+def test_the_counts_of_a_stream_are_asked_for(door):
+    body = {"stream": True, "stream_options": "yes"}
+    assert chatkeys._ask_for_counts(body, "/v1/chat/completions") is True and body["stream_options"] == {"include_usage": True}
+    assert chatkeys._ask_for_counts({"stream": True, "stream_options": {"include_usage": True}}, "/v1/completions") is False
+    assert chatkeys._ask_for_counts({"stream": True}, "/v1/messages") is False and chatkeys._ask_for_counts({}, "/v1/completions") is False
+
+
+def test_a_chat_server_that_is_gone_and_a_client_that_leaves(door, monkeypatch):
+    key = make()
+
+    class Gone(Handler):
+        def send(self, *a):
+            raise BrokenPipeError
+
+    h = Gone(key=key)
+    chatkeys.door(h, "GET")
+    assert h.close_connection and chatkeys.view()["keys"][0]["today"]["requests"] == 1, "what the chat server did is still counted"
+    monkeypatch.setattr(chatkeys, "LLAMA", "http://127.0.0.1:9")
+    h = Handler(key=key)
+    chatkeys.door(h, "GET")
+    assert h.sent[0][0] == 502 and chatkeys.view()["keys"][0]["today"]["requests"] == 1, "and what it never got is not"
+
+
+def test_an_answer_that_is_not_json_is_passed_on(door, monkeypatch):
+    monkeypatch.setattr(ChatServer, "do_GET", lambda self: self._send(200, b"plain words", "text/plain; charset=utf-8"))
+    h = Handler(key=make())
+    chatkeys.door(h, "GET")
+    assert h.sent == [(200, b"plain words", "text/plain")]
+
+
+def test_no_model_loaded_or_no_server_is_said(door, monkeypatch):
+    key = make()
+    assert ask(door, "POST", "/v1/chat/completions", key, {"model": "", "messages": []})[0] == 200
+    assert door.asked[-1][2]["model"] == "atlas-27b"
+    door.models[0]["status"] = "unloaded"
+    assert ask(door, "POST", "/v1/chat/completions", key, CHAT)[1]["error"]["code"] == "no_model_loaded"
+    monkeypatch.setattr(chatkeys.llm, "models", lambda: None)
+    assert ask(door, "POST", "/v1/chat/completions", key, CHAT)[1]["error"]["code"] == "server_not_running"

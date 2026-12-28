@@ -121,3 +121,39 @@ def test_lists_that_show_other_people_or_the_owners_account_need_more_than_viewe
     for path in ("/api/processes", "/api/sessions", "/api/hf/search?q=x", "/api/hf/files?repo=a/b"):
         assert req(port, "GET", path, as_user("friend@example.com"))[0] == 403, path
     assert access.route_role("/api/processes") == "operator" and access.route_role("/api/hf/search") == "admin"
+
+
+def test_who_is_who(monkeypatch):
+    monkeypatch.setattr(access, "ACCESS_USERS", {"a@example.com": "viewer", "b@example.com": "king"})
+    assert access.user_role("owner@example.com", "owner@example.com") == "admin"
+    assert access.user_role("a@example.com", "owner@example.com") == "viewer"
+    assert access.user_role("a@example.com", None) == "viewer"
+    assert access.user_role("b@example.com", None) is None, "a role that does not exist is none"
+    assert access.user_role("", None) is None and access.user_role("c@example.com", "owner@example.com") is None
+    assert access.rank(None) == -1 and not access.allows(None, "viewer") and access.allows("admin", "operator")
+
+
+def test_tokens_have_their_own_names_and_only_the_named_one_goes(tmp_data, monkeypatch):
+    monkeypatch.setattr(access, "DATA", tmp_data)
+    monkeypatch.setattr(access.events, "log_event", lambda *a, **k: None)
+    one, two = (access.token_create({"name": n, "role": "viewer"})["token"] for n in ("one", "two"))
+    with pytest.raises(access.HikmaError, match="already exists"):
+        access.token_create({"name": "two", "role": "admin"})
+    for header in (None, "", "Basic abc", "Bearer ", "Bearer hk_no"):
+        assert access.token_identity(header) is None
+    assert access.token_identity(f"Bearer {two}") == {"role": "viewer", "who": "token two"}
+    used = access.tokens()[1]["last_used"]
+    access.token_identity(f"Bearer {two}")
+    assert used and access.tokens()[1]["last_used"] == used, "written at most once a minute"
+    with pytest.raises(access.HikmaError, match="no such token"):
+        access.token_revoke({"id": "nothing"})
+    access.token_revoke({"id": access.tokens()[1]["id"]})
+    assert access.token_identity(f"Bearer {one}") and access.token_identity(f"Bearer {two}") is None
+    assert [t["name"] for t in access.summary()["tokens"]] == ["one"]
+
+
+def test_the_phone_alert_address_is_only_for_admins():
+    full = {"notify": {"topic": "secret", "deep_link": "x", "enabled": True}, "a": 1}
+    assert access.redact(full, "admin") is full and access.redact({"a": 1}, "viewer") == {"a": 1}
+    assert access.redact(full, "operator") == {"notify": {"enabled": True}, "a": 1} and full["notify"]["topic"] == "secret"
+    assert access.redact({"notify": None}, "viewer") == {"notify": {}}

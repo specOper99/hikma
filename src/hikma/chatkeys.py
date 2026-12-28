@@ -289,6 +289,8 @@ def _body(h) -> dict:
         n = int(h.headers.get("Content-Length") or "")
     except ValueError:
         raise _Refused(411, "length_required", "Send the request with a Content-Length.") from None
+    if n < 0:  # would be read without an end
+        raise _Refused(400, "invalid_request_error", "The Content-Length is not a size.")
     if n > BODY_MOST:
         raise _Refused(413, "request_too_large", f"The request is larger than {BODY_MOST // 1_000_000} MB.")
     try:

@@ -185,3 +185,13 @@ def test_an_error_in_hikma_itself_is_answered_and_can_be_found_in_the_log(port, 
 
 def test_a_parameter_that_makes_no_sense_is_a_bad_request(port):
     assert req(port, "GET", "/api/events?n=many")[0] == 400
+
+
+@pytest.mark.parametrize("length,body", [("-1", b"{}"), ("x", b"{}"), ("2", b"[]"), ("3", b"{{{")])
+def test_a_request_that_is_not_what_it_says_is_refused_at_once(port, length, body):
+    import socket
+
+    head = f"POST /api/prefs HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Hikma: 1\r\nContent-Length: {length}\r\n\r\n"
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as s:
+        s.sendall(head.encode() + body)  # and the connection stays open: reading to its end would never return
+        assert s.recv(65536).split()[1] == b"400"

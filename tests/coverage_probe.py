@@ -9,7 +9,13 @@ import os
 import sys
 from pathlib import Path
 
-SRC = str(Path(__file__).resolve().parents[1] / "src/hikma") + os.sep
+ROOT = Path(__file__).resolve().parents[1]
+SRC = str(ROOT / "src/hikma") + os.sep
+HELPER = str(ROOT / "root/hikma-root")  # what runs as root is measured too
+
+
+def name(path: str) -> str | None:
+    return path[len(SRC) :] if path.startswith(SRC) else "hikma-root" if path == HELPER else None
 
 
 def start(folder: str) -> None:
@@ -18,13 +24,13 @@ def start(folder: str) -> None:
     turns: set[tuple[str, int, int, int]] = set()  # file, first line of the function, from, to (places in its bytecode)
 
     def line(code, n):
-        if code.co_filename.startswith(SRC):
-            lines.add((code.co_filename[len(SRC) :], n))
+        if f := name(code.co_filename):
+            lines.add((f, n))
         return mon.DISABLE
 
     def branch(code, a, b):
-        if code.co_filename.startswith(SRC):
-            turns.add((code.co_filename[len(SRC) :], code.co_firstlineno, a, b))
+        if f := name(code.co_filename):
+            turns.add((f, code.co_firstlineno, a, b))
         return mon.DISABLE
 
     mon.use_tool_id(tool, "hikma-tests")

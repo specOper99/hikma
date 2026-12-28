@@ -388,7 +388,12 @@ class Handler(BaseHTTPRequestHandler):
     def body(self, most: int) -> dict:
         """The JSON object of a request; ValueError when it is not one, or longer than `most` bytes."""
         n = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(min(n, most)) or b"{}")
+        if n < 0:  # would be read without an end
+            raise ValueError("the Content-Length is not a size")
+        body = json.loads(self.rfile.read(min(n, most)) or b"{}")
+        if not isinstance(body, dict):
+            raise ValueError("the request is not a JSON object")
+        return body
 
     def own_request(self) -> bool:
         """Browsers send cookies and Tailscale identity on their own, so a browser request must prove it comes from
@@ -425,7 +430,7 @@ class Handler(BaseHTTPRequestHandler):
     def act(self, name: str) -> None:
         """Carry out one action and say what came of it."""
         body = self.body(LONG_BODIES.get(name, 10_000))
-        if isinstance(body, dict) and body.get("force") and not access.allows(self.ident["role"], "admin"):
+        if body.get("force") and not access.allows(self.ident["role"], "admin"):
             # "force" skips a memory check that keeps the computer from freezing
             return self.send(403, {"ok": False, "error": "only an admin can do this past the memory check"})
         if name == "prefs":  # about the person who asks, whom an action does not know
