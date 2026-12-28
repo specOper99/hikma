@@ -321,6 +321,7 @@ API_HELP = {
         "_": "answers the question a running tool asked (see docs/tools.md); marks are for a choice that says it needs them",
     },
     "GET /api/ledger?n=60&steps=": "finished jobs and tool runs, newest first: time, peak memory, GPU energy (steps=1: tools' jobs too)",
+    "GET /api/glance": "what needs a look: the checks by group with their warnings and problems, and what failed, with links to it",
     "GET /api/now": "everything that runs (chat, ComfyUI, tools, downloads), what waits, the cost so far, and what slows it down",
     "GET /api/preview": "live preview: whether it is on, and the newest picture of the running job (a data: URL) when there is one",
     "POST /api/live-preview": {"on": True, "_": "show the picture forming for jobs queued from here; each step takes a little longer"},

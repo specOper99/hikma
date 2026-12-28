@@ -79,4 +79,45 @@ def view(s: dict | None = None, now: float | None = None) -> dict:
     }
 
 
+def strip(s: dict, now: float | None = None) -> list[dict]:
+    """What runs, in one line each, for the strip on every page: {"kind", "id", "label", "pct", "left", "ask", "page"}.
+    `left` in seconds: from the steps still to do, else from how long such a job took before."""
+    now = time.time() if now is None else now
+    c, out = s.get("comfy") or {}, []
+    tools = (s.get("tools") or {}).get("running", [])
+    if c.get("running") and c.get("job_id") and not any(t.get("gpu") for t in tools):  # a tool's own jobs are the tool's
+        run = next((j for j in (s.get("comfy_jobs") or {}).get("jobs") or [] if j["state"] == "running"), None) or {}
+        p = c.get("progress") or {}
+        usual = ledger.usual("comfy", run.get("sig") or "")
+        left = _left(usual, c.get("elapsed") or 0)
+        label = studio._nice_name(run, "ComfyUI job") if run.get("models") or run.get("output") else (c.get("model") or "ComfyUI job")
+        pct = int(100 * p["step"] / p["total"]) if p.get("total") else None
+        out.append({"kind": "comfy", "id": c["job_id"], "label": label, "icon": run.get("kind") or "image", "pct": pct, "page": "now"})
+        out[-1]["left"] = p.get("eta") if left is None else left
+    for r in tools:
+        left = _left(ledger.usual("tool", r.get("tool") or ""), now - (r.get("started") or now))
+        out.append({"kind": "tool", "id": r["id"], "label": r.get("label"), "icon": r.get("icon"), "pct": r.get("progress"), "left": left})
+        out[-1] |= {"ask": r.get("ask"), "page": "tools" if r.get("ask") else "now"}
+    for t in s.get("tasks") or []:
+        if t.get("status") == "running":
+            out.append(
+                {
+                    "kind": t.get("kind"),
+                    "id": t["id"],
+                    "label": t.get("title"),
+                    "icon": "download" if t.get("kind") == "download" else "refresh-cw",
+                }
+            )
+            out[-1] |= {
+                "pct": t.get("progress"),
+                "left": t.get("eta"),
+                "page": "models" if t.get("kind") in ("download", "models") else "system",
+            }
+    out += [
+        {"kind": "other", "id": n, "label": n, "icon": "cpu", "pct": None, "left": None, "page": "processes"}
+        for n in s.get("gpu_others") or []
+    ]
+    return out
+
+
 GET = {"/api/now": lambda p: view()}

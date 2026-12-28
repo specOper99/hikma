@@ -23,7 +23,7 @@ for (let i = 0; i < css.length; i++) {
   } else if (css[i] === "}") { depth--; if (depth === 0) start = i + 1; }
 }
 const dir = "src/hikma/static/", code = [readFileSync(dir + "index.html", "utf8"), ...["js/", "js/pages/", "vendor/"].flatMap(d => readdirSync(dir + d).filter(f => f.endsWith(".js")).map(f => readFileSync(dir + d + f, "utf8")))].join("\n");
-const MADE = /^c\d$|^cg$/;  // put together from a number in the page's code
+const MADE = /^c\d$/;  // put together from a number in the page's code
 const words = new Set(code.match(/[A-Za-z][\w-]*/g));
 for (const c of new Set(css.replace(/\{[^{}]*\}/g, "{}").match(/\.[a-zA-Z][\w-]*/g))) if (!words.has(c.slice(1)) && !MADE.test(c.slice(1))) { console.error(`${c} is styled and no page uses it`); bad++; }
 /* A colour belongs in a token, so that every theme can change it. What was here before this check is a debt: the number
@@ -37,5 +37,8 @@ const STEPS = new Set([0, 1, 2, 4, 6, 8, 10, 12, 14, 20, 28]);
 for (const m of rules.matchAll(/(?<![\w-])font(?:-size)?:[^;}]*?(?<![\w-])([\d.]+)px/g)) if (!/max\(16px/.test(m[0])) { console.error(`line ${lineAt(m.index)}: text of ${m[1]}px is not on the scale: use --t1 to --t7`); bad++; }
 for (const m of rules.matchAll(/(?<![\w-])(?:padding|margin|gap|row-gap|column-gap)[a-z-]*:([^;}]*)/g)) for (const n of m[1].matchAll(/(?<![\w.])([\d.]+)px/g))
   if (+n[1] <= 28 && !STEPS.has(+n[1])) { console.error(`line ${lineAt(m.index)}: a space of ${n[1]}px is not on the scale: ${[...STEPS].join(", ")}`); bad++; }
+/* start and end, never left and right: the page is mirrored in Arabic, Kurdish and Urdu */
+for (const m of css.matchAll(/(?<![\w-])(?:(?:left|right|(?:margin|padding|border|scroll-margin)-(?:left|right)[a-z-]*):|(?:text-align|float|clear): *(?:left|right))/g)) {
+  console.error(`line ${lineAt(m.index)}: "${m[0]}" is a side of the screen: use start or end`); bad++; }
 console.log(bad ? `${bad} problem(s) with styles` : `${seen.size} classes, each defined once`);
 process.exit(bad ? 1 : 0);

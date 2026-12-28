@@ -1,9 +1,44 @@
 /* Hikma dashboard · overview.js */
 import { html, useState, useEffect, useRef, useMemo } from "./preact.js";
-import { Box, Panel, Toggle, chip } from "./components.js";
+import { Box, Panel, Toggle, chip, useJSON } from "./components.js";
 import { DataList, Name, Rows, When } from "./list.js";
+import { Wait } from "./messages.js";
 import { ago, api, cap, clock, dur, EV, fmtN, GB, GiB, hasService, I, liveModel, loc, METRICS, mname, modeConfirm, modesFor, now, rgb, svcState, upFor,
   uptime } from "./lib.js";
+
+/* ---------------- what needs a look: the checks as a bar whose parts open their list, and a tile for what went wrong ---------------- */
+const TILES = { asks: ["message-circle", "Tools that need your answer"], failed: ["circle-x", "Jobs that failed today"],
+  downloads: ["download", "Downloads that failed"], updates: ["refresh-cw", "System updates to install"] };
+const checksOf = (group, state) => {
+  const p = new URLSearchParams();
+  if (group) p.set("checks.f.group", encodeURIComponent(group));
+  if (state) p.set("checks.f.state", state);
+  return "#health?" + p;
+};
+export function Attention({ span }) {
+  const [G, reload, err] = useJSON("glance", [], 60000);
+  useEffect(() => { if (G && !G.t) { const t = setTimeout(reload, 4000); return () => clearTimeout(t); } }, [G]);  // the first round of checks is on its way
+  const sum = (k) => G.parts.reduce((n, p) => n + p[k], 0);
+  return html`<${Panel} id="attention" span=${span} title="Needs a look" icon="heart-pulse"
+    acts=${G?.t && html`<a class="muted sm" href="#health"><${When} t=${G.t} /></a>`}>
+    ${!G ? html`<${Wait} cls="quiet mx" err=${err} again=${reload} />` : html`
+    ${G.t && html`<nav class="hbar" aria-label="Checks by group">${G.parts.map(p => {
+      const bad = p.bad + p.warn;
+      return html`<a key=${p.id} class=${p.bad ? "bad" : p.warn ? "warn" : "ok"} style=${{ "--n": p.n }} href=${checksOf(p.id, bad ? "bad,warn" : "")}>
+        <span class="hb" aria-hidden="true">${[["bad", p.bad], ["warn", p.warn], ["ok", p.n - bad]].map(([c, n]) => n > 0
+          && html`<i class=${c} style=${{ flex: n }}></i>`)}</span>
+        <b>${p.id}</b><small>${bad ? `${bad} of ${p.n} to look at` : "all fine"}</small></a>`;
+    })}</nav>`}
+    <div class="tiles">
+      ${G.t && sum("bad") > 0 && html`<a class="tile bad" href=${checksOf("", "bad")}><${I} n="triangle-alert" /><b class="num">${sum("bad")}</b>
+        <span>Checks with a problem</span></a>`}
+      ${G.tiles.map(t => html`<a class=${"tile " + t.level} href=${t.href} key=${t.id}><${I} n=${TILES[t.id][0]} /><b class="num">${t.n}</b>
+        <span>${TILES[t.id][1]}</span></a>`)}
+      ${!G.t ? html`<span class="muted sm">Checking…</span>` : !sum("bad") && !G.tiles.length
+        && html`<span class="allok"><${I} n="circle-check" c="ok" />${sum("warn") ? "No problems." : "Everything is fine."}</span>`}
+    </div>`}
+  <//>`;
+}
 
 /* ---------------- console (hero) ---------------- */
 export function Console({ S, ui, span }) {
@@ -126,7 +161,6 @@ export function Trends({ H, prefs, ui, span, stamp }) {
 /* ---------------- jobs & gallery ---------------- */
 export function Jobs({ S, ui, span }) {
   const c = S.comfy, cs = S.services.find(v => v.name === "comfyui");
-  const p = c.progress;
   const acts = html`
     ${c.up && html`<button class="btn sm" disabled=${ui.busy.has("comfyfree") || c.running > 0 || c.pending > 0}
         title=${c.running ? "Wait for the job to finish" : "Unload ComfyUI's models now to free memory for chat"}
@@ -134,12 +168,6 @@ export function Jobs({ S, ui, span }) {
     ${c.up && cs && cs.url && html`<a class="btn sm primary" href=${cs.url} target="_blank" rel="noopener"><${I} n="external-link" />Open ComfyUI</a>`}`;
   return html`<${Panel} id="jobs" span=${span} title="Gallery" icon="image" acts=${acts}>
     ${!c.up ? html`<div class="empty"><span class="led"></span>ComfyUI is stopped. Start it in Services or switch to Video mode.</div>`
-      : false ? html`<div class="job">
-          <div class="top-line"><span class="led warn blink"></span><b>Generating${c.model ? " · " + c.model : ""}</b>
-            ${c.pending ? html`<span class="tag">${c.pending} waiting</span>` : null}</div>
-          <div class="track"><i style=${{ width: (p ? p.step / p.total * 100 : 2) + "%" }}></i></div>
-          <div class="steps-line"><span>${p ? `step ${p.step}/${p.total}` : "starting…"}${c.elapsed ? ` · ${dur(c.elapsed)} in` : ""}</span>
-            <span>${p && p.eta != null ? `~${dur(p.eta)} left` : ""}</span></div></div>`
       : (S.outputs || []).length === 0 ? html`<div class="empty">Nothing made yet. Finished images and videos appear here.</div>` : null}
     ${(S.outputs || []).length > 0 && html`<div class="gallery">
       ${S.outputs.map(o => {

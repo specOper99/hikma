@@ -4,7 +4,7 @@
    It also presses the main buttons: chat, model settings, Create, and a mode switch.
 
      node scripts/browser-test.mjs                 run the checks
-     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, lists, access, theme, large or rules (each on ports of its own, so they can run together)
+     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, lists, access, theme, large, rules or shell (each on ports of its own, so they can run together)
      node scripts/browser-test.mjs --only access   can everyone use every page? With AXE=<path of axe.min.js> also axe's checks (CI has them)
      node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
      node scripts/browser-test.mjs --site <url>    check a built browser demo (scripts/build-demo-site.py) at that address
@@ -23,7 +23,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
-const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists", "access", "theme", "large", "rules"], part = (p) => !only || only === p;
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists", "access", "theme", "large", "rules", "shell"], part = (p) => !only || only === p;
 if (only && !PARTS.includes(only)) { console.error(`--only takes one of: ${PARTS.join(", ")}`); process.exit(2); }
 const step = only ? PARTS.indexOf(only) * 100 + 100 : 0;
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097 + step), CDP = +(process.env.HIKMA_CDP_PORT || 9334 + step);
@@ -702,7 +702,9 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
   const themes = themeTests({ send, evaluate, until, fail, click, open, visit, sleep, base, errors, SIZES, PAGES });
   if (!site && part("theme")) await themes.theme();
   if (!site && part("large")) await themes.large();
-  if (!site && part("rules")) await rulesTests({ send, evaluate, until, fail, click, open, sleep, base, errors, SIZES }).rules();
+  const rules = rulesTests({ send, evaluate, until, fail, click, type, open, sleep, base, errors, SIZES, PAGES });
+  if (!site && part("rules")) await rules.rules();
+  if (!site && part("shell")) await rules.pages();
   if (site) {
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
     errors.length = 0;

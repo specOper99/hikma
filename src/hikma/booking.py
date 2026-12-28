@@ -171,6 +171,7 @@ def using(s: dict) -> list[dict]:
             out.append({"kind": "tool", "text": f"the tool {r.get('label', '')}".strip()})
     for j in s.get("chat_jobs") or []:
         out.append({"kind": "chat", "text": f"a chat request to {j.get('name') or j.get('model')}"})
+    out += [{"kind": "other", "text": f"{name}, which Hikma did not start"} for name in s.get("gpu_others") or []]
     return out
 
 

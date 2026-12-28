@@ -63,6 +63,7 @@ token need the header `X-Hikma: 1` for POST. Bodies are JSON. Every POST answers
 | `/api/tools` | viewer | your own tools (from the settings) with their forms, and their runs with progress and results |
 | `/api/tool-log?id=<run id>` | operator | what a tool printed |
 | `/api/ledger?n=60&steps=` | viewer | finished jobs and tool runs, newest first: time, peak memory, GPU energy (steps=1: tools' jobs too) |
+| `/api/glance` | viewer | what needs a look: the checks by group with their warnings and problems, and what failed, with links to it |
 | `/api/now` | viewer | everything that runs (chat, ComfyUI, tools, downloads), what waits, the cost so far, and what slows it down |
 | `/api/preview` | viewer | live preview: whether it is on, and the newest picture of the running job (a data: URL) when there is one |
 | `/api/tool-sound?list=<list>&value=<choice>` | operator | the sound of one choice of a tool's list, such as a saved voice |

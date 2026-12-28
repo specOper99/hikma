@@ -4,7 +4,7 @@ import { Box, Model3D, Modal, useJSON } from "../components.js";
 import { ListBar, ListState, Name, Pager, When, serverPages, useView } from "../list.js";
 import { active } from "../listcore.js";
 import { Compare } from "./compare.js";
-import { ago, api, GB, go, I, KIND_ICON, loc } from "../lib.js";
+import { key, ago, api, GB, go, I, KIND_ICON, loc } from "../lib.js";
 
 export function Card({ it, onOpen, selecting, selected, onSelect, v }) {
   const [bad, setBad] = useState(false);
@@ -104,7 +104,7 @@ export function GalleryPage({ ui }) {
               <button type="button" class="btn sm ghost" onClick=${() => {
               setSelecting(false); setSel(new Set());
             }}>Done</button>`
-            : html`<button type="button" class="btn sm ghost" onClick=${() => setSelecting(true)}><${I} n="circle-check" />Select</button>`}<//>
+            : html`<button type="button" class="btn sm ghost" aria-keyshortcuts=${key("s")} onClick=${() => setSelecting(true)}><${I} n="circle-check" />Select</button>`}<//>
         ${ListState({ items: G && (G.all ?? G.count) ? G.items.length || active(view) ? [1] : [] : G ? [] : null, shown: G?.items.length, error: err,
           retry: reload, view, change: move, empty: "Nothing made yet." })
           || html`<div class="cards">${G.items.map(it => html`<${Card} key=${it.rel} it=${it} selecting=${selecting} selected=${sel.has(it.rel)}

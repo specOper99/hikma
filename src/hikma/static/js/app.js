@@ -3,12 +3,12 @@ import { html, render, useState, useEffect, useRef, useMemo, useCallback } from 
 import { buildActions } from "./actions.js";
 import { initLang } from "./i18n.js";
 import { Confirm, Guard, Logs, Mark, Media, Modal, layout } from "./components.js";
-import { I, PAGES, api, cap, loadPrefs, modeConfirm, now, pageOf, pagesFor, savePrefs, theme } from "./lib.js";
-import { Activity, Alerts, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
+import { I, PAGES, api, cap, loadPrefs, modeConfirm, single, now, pageOf, pagesFor, panelsFor, savePrefs, theme } from "./lib.js";
+import { Activity, Alerts, Attention, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
 import { LOST, Says, ahead, busyHere, follow, here, later, say, pageTurned } from "./messages.js";
 import { Palette, Sheet } from "./palette.js";
 import { CutOff } from "./pages/power.js";
-import { Bell, GO_KEYS, Shortcuts } from "./shell.js";
+import { Bell, GO_KEYS, Running, Shortcuts, pageKeys, pressKey } from "./shell.js";
 
 /* the code of a page is fetched when it is first opened, or before that while nothing else goes on */
 const admin = () => import("./pages/admin.js"), health = () => import("./pages/health.js"), ops = () => import("./pages/ops.js");
@@ -39,7 +39,7 @@ export function App() {
   useEffect(() => {
     setTimeout(() => document.querySelector('.sidenav [aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }), 50);
   }, [view, !!S]);
-  prefsRef.current = prefs;
+  prefsRef.current = prefs; single.on = prefs.keys !== false;
 
   /* toasts are only for what happened elsewhere; what you did yourself is answered where you did it (messages.js) */
   const toast = useCallback((msg, err) => {
@@ -101,13 +101,17 @@ export function App() {
     document.addEventListener("visibilitychange", vis);
     const keys = (e) => {
       const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "");
-      if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing && !document.querySelector("dialog[open]"))) {
-        e.preventDefault(); setPalette(true); return;
-      }
-      if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+      const search = () => { e.preventDefault(); setPalette(true); };
+      if (e.key === "k" && (e.ctrlKey || e.metaKey)) return search();
+      if (!single.on || typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+      if (e.key === "/") return search();
       if (e.key === "?") { e.preventDefault(); setKeysHelp(true); return; }
       if (e.key === "g") { keys.g = Date.now(); return; }
       if (keys.g && Date.now() - keys.g < 1500 && GO_KEYS[e.key]) { e.preventDefault(); location.hash = "#" + GO_KEYS[e.key]; }
+      else if (!e.repeat) {
+        const b = pageKeys()[e.key];
+        if (b) { e.preventDefault(); pressKey(b); }
+      }
       keys.g = 0;
     };
     addEventListener("keydown", keys);
@@ -171,17 +175,17 @@ export function App() {
       ? { title: "Switch to Video mode?", text: p.text, more: "The next chat message loads a model again (about 30 s).", yes: "Switch" }
       : { title: "Switch to Video mode?", text: p.text, yes: "Keep it loaded", alt: { label: "Unload anyway", body: { unload: true } } });
   };
-  const ui = { videoMode, act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), say, setPref, setMedia, setPalette, setSheet,
+  const ui = { view: prefs.view, videoMode, act, busy, setMedia2, ask: (c) => new Promise(res => setAsk({ ...c, res })), say, setPref, setMedia, setPalette, setSheet,
     setReview, openLogs: setLogs,
     togglePin: (id) => setPref({ pins: prefsRef.current.pins.includes(id) ? prefsRef.current.pins.filter(x => x !== id) : [...prefsRef.current.pins, id] }),
     ownTheme: async (on) => { setPref({ ownTheme: on }); if (!on && !await takeTheme()) sendTheme(); },
     toggleScheme: () => setPref({ scheme: document.documentElement.dataset.scheme === "dark" ? "light" : "dark" }) };
 
-  const actions = useMemo(() => S ? buildActions(S, ui) : [], [S, busy]);
+  const actions = useMemo(() => S ? buildActions(S, ui) : [], [S, busy, prefs.view]);
   const fresh = Date.now() - ok < 12000;
 
   if (!S) return html`<div id="boot">${ok === 0 && Date.now() - performance.timeOrigin > 8000 ? "Can't reach the server." : "Connecting…"}</div>`;
-  const panels = { console: Console, now: Now, trends: Trends, jobs: Jobs, models: Models, services: Services, activity: Activity, network: Network,
+  const panels = { attention: Attention, console: Console, now: Now, trends: Trends, jobs: Jobs, models: Models, services: Services, activity: Activity, network: Network,
     alerts: Alerts, storage: Storage, help: Help };
   return html`
     <header class="top"><div class="top-in">
@@ -193,14 +197,15 @@ export function App() {
           disabled=${a.disabled}
             title=${a.title} onClick=${a.run}><${I} n=${a.icon} />${a.short ? a.title : a.title.replace(/ mode$/, "")}</button>`)}
       </nav>
-      <button class="cmdk" onClick=${() => setPalette(true)} aria-label="Actions" aria-keyshortcuts="/"><${I} n="search" /><span class="lab">Actions</span>
-        <kbd aria-hidden="true">/</kbd></button>
+      <button class="cmdk" onClick=${() => setPalette(true)} aria-label="Actions"
+        aria-keyshortcuts=${prefs.keys === false ? "Control+K" : "/"}><${I} n="search" /><span class="lab">Actions</span>
+        <kbd aria-hidden="true">${prefs.keys === false ? "Ctrl K" : "/"}</kbd></button>
       <button class="btn icon ghost" aria-label="Customize dashboard" title="Customize" onClick=${() => setSheet(true)}><${I} n="sliders-horizontal" /></button>
       <${Bell} S=${S} />
       <span class="live" role="status"><span class="led ${fresh ? "ok" : "bad"}"></span><span class="lab">${fresh ? "live" : "offline"}</span></span>
     </div></header>
     <nav class=${"sidenav" + (prefs.navSmall ? " small" : "")} aria-label="Pages">
-      ${pagesFor(S).map(([v, t, ic, grp], i, list) => {
+      ${pagesFor(S, prefs.view).map(([v, t, ic, grp], i, list) => {
         const badge = v === "models" && (S.tasks || []).some(x => x.status === "running" && x.kind === "download") ? "dot"
           : v === "system" && (S.tasks || []).some(x => x.status === "running" && x.kind === "updates") ? "dot"
           : v === "tools" && (S.tools?.running || []).length ? "dot" : null;
@@ -212,6 +217,8 @@ export function App() {
         onClick=${() => setMore(true)}>
         <${I} n="layout-dashboard" /><span>More</span>${(S.tasks || []).some(x => x.status === "running") && html`<i class="dot"></i>`}</button>
       <span class="grow"></span>
+      ${prefs.view === "simple" && html`<button class="navsize" onClick=${() => setPref({ view: "full" })} title="Show all pages"
+        aria-label=${prefs.navSmall ? "Show all pages" : null}><${I} n="layout-grid" /><span>Show all pages</span></button>`}
       <button class="navsize" onClick=${() => setPref({ navSmall: !prefs.navSmall })} aria-label=${prefs.navSmall ? "Show page names" : null}
         title=${prefs.navSmall ? "Show page names" : "Hide page names"}>
         <${I} n=${prefs.navSmall ? "chevron-right" : "arrow-left"} /><span>Collapse</span></button>
@@ -225,13 +232,14 @@ export function App() {
         ${a.action === "video" && html`<button class="btn sm"
           onClick=${() => act("mode", "mode", { mode: "video", unload: true }, modeConfirm(S, "video"))}>Unload the chat model</button>`}
         ${a.service && html`<button class="btn sm" onClick=${() => setLogs(a.service)}>Logs</button>`}</div>`)}</div>`}
+      <${Running} S=${S} view=${view} />
       <${CutOff} S=${S} ui=${ui} />
       ${S.demo && html`<div class="alerts"><div class="alert" role="note"><${I} n="info" />
         <span>${S.static ? "This is the demo in your browser: the machine, its models and its jobs are made up, and buttons only answer with a message."
         : "This is the demo: the machine, its models and its jobs are made up, and the buttons change nothing real."}</span></div></div>`}
       ${PAGE_VIEWS[view]
         ? html`<${Guard} key=${view} name=${PAGES.find(p => p[0] === view)[1]}><${PAGE_VIEWS[view]} S=${S} ui=${ui} /><//>` : html`<h1 class="sr">Overview</h1>
-          <div class="grid">${layout(prefs.panels.filter(p => p.show)).map(block => {
+          <div class="grid">${layout(panelsFor(prefs)).map(block => {
         const one = (p) => {
           const C = panels[p.id];
           return html`<${Guard} key=${p.id} name=${p.id}><${C} S=${S} H=${H} ui=${ui} prefs=${prefs} span=${p.span} stamp=${stamp} /><//>`;
@@ -249,13 +257,15 @@ export function App() {
     ${review && html`<${TranslateReview} ui=${ui} onClose=${() => setReview(false)} />`}
     ${media && html`<${Media} o=${media} onClose=${() => setMedia(null)} />`}
     ${media2 && html`<${Viewer} it=${media2} ui=${ui} onClose=${() => setMedia2(null)} onChanged=${media2._reload} />`}
-    ${keysHelp && html`<${Shortcuts} onClose=${() => setKeysHelp(false)} />`}
+    ${keysHelp && html`<${Shortcuts} S=${S} ui=${ui} prefs=${prefs} onClose=${() => setKeysHelp(false)} />`}
     ${more && html`<${Modal} cls="sheet more" onClose=${() => setMore(false)} label="All pages">
       <div class="ph"><h2>All pages</h2><div class="acts"><button class="btn sm icon ghost" aria-label="Close" onClick=${() => setMore(false)}>
         <${I} n="x" /></button></div></div>
-      ${["Use", "Manage", "Watch"].map(g => html`<div class="moregrp" key=${g}><div class="navgrp">${g}</div><div class="moregrid">
-        ${pagesFor(S).filter(p => p[3] === g).map(([v, t, ic]) => html`<a href=${"#" + v} key=${v} aria-current=${view === v ? "page" : null}
+      ${(prefs.view === "simple" ? ["Use"] : ["Use", "Manage", "Watch"]).map(g => html`<div class="moregrp" key=${g}><div class="navgrp">${g}</div><div class="moregrid">
+        ${pagesFor(S, prefs.view).filter(p => p[3] === g).map(([v, t, ic]) => html`<a href=${"#" + v} key=${v} aria-current=${view === v ? "page" : null}
           onClick=${() => setMore(false)}><${I} n=${ic} s=${20} /><span>${t}</span></a>`)}</div></div>`)}
+      ${prefs.view === "simple" && html`<div class="moregrp"><button class="btn" onClick=${() => setPref({ view: "full" })}>
+        <${I} n="layout-grid" />Show all pages</button></div>`}
     <//>`}
     ${ask && html`<${Confirm} c=${ask} onDone=${(v) => { ask.res(v); setAsk(null); }} />`}
   `;

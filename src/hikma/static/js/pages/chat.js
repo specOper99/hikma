@@ -2,7 +2,7 @@
 import { html, useState, useEffect, useRef } from "../preact.js";
 import { Box, Panel, Seg, bar, useJSON } from "../components.js";
 import { DataList, Name, When } from "../list.js";
-import { ago, api, I, loc, lsGet, lsSet, mname, modeConfirm, now } from "../lib.js";
+import { key, ago, api, I, loc, lsGet, lsSet, mname, modeConfirm, now } from "../lib.js";
 
 /* message text: paragraphs and ``` code blocks, no HTML injection */
 export function Rich({ text }) {
@@ -213,7 +213,7 @@ export function ChatPage({ S, ui }) {
         <button class="btn sm ghost end-f" onClick=${() => setShowSys(!showSys)}><${I} n="sliders-horizontal" />Settings</button>
         <button class="btn sm ghost end-f" aria-expanded=${String(showList)} disabled=${!saved.length} onClick=${() => setShowList(!showList)}>
           <${I} n="history" />${`Saved chats (${saved.length})`}</button>
-        <button class="btn sm ghost end-f" disabled=${busy || !msgs.length} onClick=${fresh}><${I} n="plus" />New chat</button>
+        <button class="btn sm ghost end-f" aria-keyshortcuts=${key("n")} disabled=${busy || !msgs.length} onClick=${fresh}><${I} n="plus" />New chat</button>
       </div>
       ${showSys && html`<div class="sysbox">
         <textarea class="inp ta" rows="3" placeholder="Instructions the model follows for this chat (a system prompt), e.g. Answer briefly, in English."

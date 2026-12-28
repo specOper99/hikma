@@ -2,7 +2,7 @@
 import { html, useState, useEffect } from "../preact.js";
 import { Box, Modal, NumberInput, Seg, TextModal, Toggle, useJSON } from "../components.js";
 import { DataList, Name, When } from "../list.js";
-import { GB, I, KINDS, KIND_ICON, Kind, ago, api, clock, dur, kindOf, lsGet, lsSet, now, riskText } from "../lib.js";
+import { key, GB, I, KINDS, KIND_ICON, Kind, ago, api, clock, dur, kindOf, lsGet, lsSet, now, riskText } from "../lib.js";
 import { Wait } from "../messages.js";
 import { usualText } from "./now.js";
 
@@ -484,7 +484,8 @@ export function ToolsPage({ S, ui }) {
   return html`<div class="grid page">
     <div class="pagehead withact"><div><h1>Tools</h1>
       <p class="muted">Your own programs, started from any device. Hikma runs them, shows how far they are, keeps what they make and tells your phone when they end.</p></div>
-      ${T.editor && admin && html`<button class="btn" onClick=${() => setEdit({ name: null })}><${I} n="plus" />Add a tool</button>`}</div>
+      ${T.editor && admin && html`<button class="btn" aria-keyshortcuts=${key("n")}
+        onClick=${() => setEdit({ name: null })}><${I} n="plus" />Add a tool</button>`}</div>
     ${T.problems.map(p => html`<div class="alert warn" data-span="12" key=${p}><${I} n="triangle-alert" />
       <span>A tool in the settings was left out: <span translate="no">${p}</span></span></div>`)}
     ${!T.tools.length ? html`<${Box} at="tools-1">

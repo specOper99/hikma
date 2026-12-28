@@ -67,7 +67,9 @@ export function buildActions(S, ui) {
   if (S.notify) add({ id: "notify-test", group: "Phone alerts", icon: "bell", title: "Send a test alert to my phone",
     run: () => ui.act("notify-test", "notify-test", {}) });
   add({ id: "ui:settings", group: "Dashboard", icon: "sliders-horizontal", title: "Customize dashboard", run: () => ui.setSheet(true) });
-  add({ id: "ui:scheme", group: "Dashboard", icon: "sun-moon", title: "Switch light / dark", run: () => ui.toggleScheme() });
+  add({ id: "ui:scheme", group: "Dashboard", icon: "sun-moon", title: "Switch theme (light or dark)", run: () => ui.toggleScheme() });
+  add({ id: "ui:view", group: "Dashboard", icon: "layout-grid", title: ui.view === "simple" ? "Show all pages" : "Show only the simple pages",
+    run: () => ui.setPref({ view: ui.view === "simple" ? "full" : "simple" }) });
   add({ id: "guide", group: "Pages", icon: "file-text", title: "Read the guides", run: () => window.open("guide.html", "_blank", "noopener") });
   const now = document.documentElement.dataset;
   for (const [l, name] of Object.entries(theme.LOOKS))

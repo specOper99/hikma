@@ -94,6 +94,10 @@ function Theme({ prefs, ui }) {
     <${Pick} label="Motion" value=${prefs.motion} onPick=${(motion) => set({ motion })} options=${[["auto", "Auto"], ["reduced", "Reduced"]]} />
     <div class="setting"><span>Colours for kinds<small>A colour each for pictures, video, sound, 3D and text. Off: only their icons.</small></span>
       <${Toggle} checked=${prefs.kinds} label="Colours for kinds" onChange=${(kinds) => set({ kinds })} /></div>
+    <${Pick} label="Pages" hint="Simple: Overview, Chat, Create, Gallery and Tools." value=${prefs.view} onPick=${(view) => set({ view })}
+      options=${[["full", "All"], ["simple", "Simple"]]} />
+    <div class="setting"><span>Single-key shortcuts<small>Press ? for the list. Ctrl K works also without them.</small></span>
+      <${Toggle} checked=${prefs.keys} label="Single-key shortcuts" onChange=${(keys) => set({ keys })} /></div>
     <div class="setting"><span>Only on this device<small>
       ${prefs.ownTheme ? "This device keeps a theme of its own." : "Your theme is saved with your login, so every device you use shows it."}</small></span>
       <${Toggle} checked=${prefs.ownTheme} label="Only on this device" onChange=${ui.ownTheme} /></div>`;

@@ -1,7 +1,7 @@
 /* Hikma dashboard · pages/ops.js */
 import { html, useState, useEffect } from "../preact.js";
 import { Box, NumberInput, Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
-import { api, cap, GB, GiB, I, loc, MB, mname, now, rate, tstamp, uptime } from "../lib.js";
+import { key, api, cap, GB, GiB, I, loc, MB, mname, now, rate, tstamp, uptime } from "../lib.js";
 import { Wait } from "../messages.js";
 import { DataList, Name, Rows, When } from "../list.js";
 import { readAddress } from "../listcore.js";
@@ -217,7 +217,8 @@ export function LogsPage() {
             ${new Date(e.t * 1000).toLocaleString(loc(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>` },
           { id: "level", label: "Level", get: e => e.p, cell: e => html`<span class="tag ${LV[e.p]}">${LEVEL(e.p)}</span>` },
           { id: "unit", label: "Source", get: e => e.src, cell: e => html`<span class="mono sm muted" translate="no">${e.src}</span>` },
-          { id: "msg", label: "Message", main: true, get: e => e.msg, sort: false, cell: e => html`<span class="msg mono" translate="no">${e.msg}</span>` }]}
+          { id: "msg", label: "Message", main: true, get: e => e.msg, sort: false,
+            cell: e => html`<span class="logline mono" translate="no">${e.msg}</span>` }]}
         filters=${[{ id: "level", label: "Level", get: e => LEVEL(e.p) }, { id: "unit", label: "Source", get: e => e.src }]} />
       ${L?.truncated && html`<p class="pnote">These are the newest 400. Narrow the search to see older ones.</p>`}
     <//>
@@ -276,7 +277,7 @@ export function SchedulePage({ S, ui }) {
     <div class="pagehead"><h1>Schedule</h1>
       <p class="muted">Let the server switch modes, check for updates or tidy up on its own, at set times. Times are the server's local time.</p></div>
     <${Panel} id="sc-list" span=${12} title="Scheduled actions" icon="calendar-clock"
-      acts=${!edit && html`<button class="btn sm primary" onClick=${() => setEdit({})}><${I} n="plus" />Add</button>`}>
+      acts=${!edit && html`<button class="btn sm primary" aria-keyshortcuts=${key("n")} onClick=${() => setEdit({})}><${I} n="plus" />Add</button>`}>
       ${edit && !edit.id && html`<${ScheduleEditor} S=${S} spec=${D} item=${edit} onSave=${save} onCancel=${() => setEdit(null)} />`}
       ${D.items.length ? html`<${DataList} id="plan" label="Scheduled actions" items=${D.items} sort="next" rowKey=${it => it.id} rowName=${it => it.title}
         rowCls=${it => it.enabled ? "" : "off"} cols=${[

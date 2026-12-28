@@ -25,7 +25,7 @@ import urllib.parse
 from http.server import ThreadingHTTPServer
 from typing import Any
 
-from . import __version__, chatkeys, prefs, problems, studio
+from . import __version__, chatkeys, health, prefs, problems, studio
 from .server import MANIFEST, STATIC, Handler
 from .util import HikmaError
 
@@ -509,6 +509,21 @@ class World:
     # ---------- GET ----------
 
     def status(self) -> dict:
+        s = self._status()
+        s["running"] = [
+            {"kind": "comfy", "id": "job", "label": TEMPLATES[self.jobs[0]["tpl"]][1], "icon": TEMPLATES[self.jobs[0]["tpl"]][2],
+             "pct": int(100 * p["step"] / p["total"]), "left": p.get("eta"), "page": "now"}
+            for p in [s["comfy"].get("progress")] if p and self.jobs
+        ]  # fmt: skip
+        for r in s["tools"]["running"]:
+            left = max(0, int(TOOL_SECS[r["tool"]] - (self.now() - r["started"])))
+            s["running"].append(
+                {"kind": "tool", **{k: r.get(k) for k in ("id", "label", "icon", "ask")}, "pct": r["progress"], "left": left}
+            )
+            s["running"][-1]["page"] = "tools" if r.get("ask") else "now"
+        return s
+
+    def _status(self) -> dict:
         m = self.machine()
         chat = max(0, m["gpu"]["mem_used"] - (0 if "comfyui" in self.off else int(2.5 * GIB)) - int(0.4 * GIB) - self.tts())
         return {
@@ -1452,6 +1467,7 @@ class World:
             "/api/tools": self.tools,
             "/api/gpu": self.gpu,
             "/api/now": self.now_view,
+            "/api/glance": lambda: health.glance_of(self.checks(), 1, sum(bool(r.get("ask")) for r in self.tools()["runs"]), 0, 0),
             "/api/ledger": lambda: {"rows": self.ledger()[: int(p.get("n", 60))], "total": len(self.ledger())},
             "/api/preview": lambda: {"on": self.preview_on, "t": None, "job": None},
             "/api/tool-editor": lambda: {

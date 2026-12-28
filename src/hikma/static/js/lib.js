@@ -36,6 +36,11 @@ export const cap = (s) => s[0].toUpperCase() + s.slice(1);
 export const I = ({ n, s, c, label }) => html`<svg class=${"i" + (c ? " " + c : "")} width=${s || 16} height=${s || 16} role=${label ? "img" : null}
   aria-label=${label} aria-hidden=${label ? null : "true"}><use href=${"/static/icons.svg?v=12#" + n} /></svg>`;
 
+/* Shortcuts of one key. A button says its own with aria-keyshortcuts=${key("n")}: the page listens for it, and the list
+   that "?" opens shows what is on the page now. A person can turn them all off (they get in the way of dictation). */
+export const single = { on: true };
+export const key = (k) => single.on ? k : null;
+
 export async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? { cache: "no-store" } :
     { method: "POST", headers: { "Content-Type": "application/json", "X-Hikma": "1" }, body: JSON.stringify(body) });
@@ -44,6 +49,7 @@ export async function api(path, body) {
 
 /* ---------------- preferences: the layout per device, the theme with the login ---------------- */
 export const PANELS = {
+  attention: { title: "Needs a look", icon: "heart-pulse", span: 12 },
   console: { title: "Console", icon: "gauge", span: 12 },
   now: { title: "Now running", icon: "columns-2", span: 12 },
   trends: { title: "Trends", icon: "activity", span: 12 },
@@ -156,5 +162,8 @@ export const hasService = (S, name) => (S.services || []).some(v => v.name === n
 /* the page an address names: "#models?files.sort=-size" is the Models page, with a list sorted by size */
 export const pageOf = (hash) => (PAGES.find(p => "#" + p[0] === hash.split("?")[0]) || PAGES[0])[0];
 /* Create needs ComfyUI; Tools shows once the owner has listed a tool in the settings */
-export const pagesFor = (S) => PAGES.filter(p => p[0] === "create" ? hasService(S, "comfyui") : p[0] === "tools" ? S.tools?.n > 0 : true);
+/* the Simple view: its pages, and the parts of its Overview */
+const SIMPLE = new Set(["overview", "chat", "create", "gallery", "tools"]), SIMPLE_PANELS = new Set(["attention", "console", "now", "jobs", "activity"]);
+export const panelsFor = (prefs) => prefs.panels.filter(p => p.show && (prefs.view !== "simple" || SIMPLE_PANELS.has(p.id)));
+export const pagesFor = (S, view) => PAGES.filter(p => view === "simple" && !SIMPLE.has(p[0]) ? false : p[0] === "create" ? hasService(S, "comfyui") : p[0] === "tools" ? S.tools?.n > 0 : true);
 export const modesFor = (S) => MODES.filter(m => m[0] !== "video" || hasService(S, "comfyui"));

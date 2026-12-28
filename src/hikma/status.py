@@ -10,6 +10,7 @@ from . import (
     booking,
     comfy,
     events,
+    gpuuse,
     health,
     jobmem,
     ledger,
@@ -136,12 +137,16 @@ def status(full=True) -> dict:
             "ups_minutes": settings.ups_minutes(),
         }
         s["interrupted"] = recovery.pending()
+        s["gpu_others"] = gpuuse.busy()
         from . import blackbox  # imported here: the black box imports this module
 
         s["power_risk"] = None if s["ups"] else blackbox.risk_now()  # a UPS rides through a cut
         s["tasks"] = admin.tasks_public()
         s["tools"] = tools.summary()
         s["gpu"] = booking.view(s)
+        from . import now
+
+        s["running"] = now.strip(s)
     return s
 
 
@@ -263,6 +268,14 @@ def follow(cur) -> None:
     ledger.tick(running, (m.get("gpu") or {}).get("power"), m["ram"]["total"] - m["ram"]["used"] if m["ram"]["total"] else None)
 
 
+def note_others(cur) -> None:
+    """Is a program that Hikma did not start working on the GPU? Asked only when something is, and it is nothing of ours."""
+    load = (cur["machine"].get("gpu") or {}).get("busy")
+    if (load or 0) < gpuuse.BUSY or cur["comfy"].get("running") or any(r["gpu"] for r in tools.summary()["running"]):
+        return
+    gpuuse.note(load, not llm.chat_jobs(cur["models"]))
+
+
 def sampler() -> None:
     global LATEST
     prev = None
@@ -279,7 +292,8 @@ def sampler() -> None:
             studio.run_held()
             jobmem.tick(cur["comfy"].get("job_id"), next((v.get("pid") for v in cur["services"] if v["name"] == "comfyui"), None))
             follow(cur)
-            tools.pump(bool(cur["comfy"].get("running") or cur["comfy"].get("pending")))
+            note_others(cur)
+            tools.pump(bool(cur["comfy"].get("running") or cur["comfy"].get("pending") or gpuuse.busy()))
             seen_now = set()
             for al in alerts(cur):
                 key = al.get("key")
