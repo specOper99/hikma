@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
 ### Added
 - **Answers where you acted.** What a button did is said beside it, not in a corner of the screen; it stays until you
   close it when it went wrong, with the next step. Every error has a code, and says what to do next.
