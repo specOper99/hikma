@@ -760,9 +760,14 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
 } catch (e) {
   console.error("browser test failed to run:", e.message);
 } finally {
+  const gone = chrome.exitCode === null && chrome.signalCode === null ? new Promise(r => chrome.once("exit", r)) : null;
+  demo?.kill();
+  if (ws?.readyState === 1) send("Browser.close").catch(() => {});  // ends its helpers too, which a kill leaves writing for a moment
+  else chrome.kill();
+  await Promise.race([gone, sleep(5000)]);
   try { ws?.close(); } catch {}
-  chrome.kill(); demo?.kill();
-  await sleep(300);
-  rmSync(profile, { recursive: true, force: true });
+  chrome.kill();
+  // a folder that stays is no fault of a page
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch (e) { console.error(`  left behind: ${profile} (${e.code})`); }
 }
 process.exit(code);
