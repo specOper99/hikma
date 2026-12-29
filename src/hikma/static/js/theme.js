@@ -4,7 +4,7 @@
    What each setting may be is also written in prefs.py, which keeps the theme with a person's login. */
 (() => {
   const DEFAULTS = { scheme: "auto", look: "instrument", night: null, accent: null, contrast: "auto", size: 100,
-    density: "comfortable", corners: "look", motion: "auto", kinds: true };
+    density: "comfortable", corners: "look", motion: "auto", kinds: true, view: "full", keys: true };
   const LOOKS = { instrument: "Instrument", paper: "Paper", terminal: "Terminal" };
   const ACCENTS = ["#f5a524", "#b4f461", "#38d0e8", "#ff6b5b", "#b197fc", "#5b9cff"];
   const SIZES = [90, 100, 110, 125];

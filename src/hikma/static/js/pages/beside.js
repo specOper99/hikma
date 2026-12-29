@@ -65,8 +65,7 @@ function Run({ run, ui, reload, can }) {
     ${run.blind && n.open > 0 && html`<p class="pnote">The names and speeds of this run appear once every pair has a pick.</p>`}
     ${run.rows.map((row, i) => html`<${Row} key=${i} run=${run} row=${row} i=${i} ui=${ui} reload=${reload} can=${can} />`)}
     ${can && run.status !== "running" && html`<div class="sbs-acts"><button class="btn sm ghost" disabled=${ui.busy.has("sbs-rm:" + run.id)}
-      onClick=${() => ui.act("sbs-rm:" + run.id, "side-by-side-remove", { id: run.id },
-        { title: "Remove this run?", text: "Its answers and your picks are deleted.", yes: "Remove", danger: true }).then(reload)}>
+      onClick=${() => ui.act("sbs-rm:" + run.id, "side-by-side-remove", { id: run.id }).then(reload)}>
         <${I} n="trash-2" />Remove this run</button></div>`}</div>`;
 }
 

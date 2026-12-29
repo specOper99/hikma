@@ -36,8 +36,7 @@ export function buildActions(S, ui) {
     run: () => ui.act("comfy-cancel", "comfy-cancel", { id: runningJob.id },
       { title: "Stop the running job?", text: "ComfyUI stops after the current step. The partial result is not saved.", yes: "Stop job", danger: true }) });
   if (cj?.jobs?.some(j => j.state === "queued")) add({ id: "comfy-clear", group: "Image & video", icon: "eraser", title: "Clear the ComfyUI queue",
-    run: () => ui.act("comfy-clear", "comfy-clear", {}, { title: "Clear the queue?", text: "Every waiting job is removed. The running job continues.",
-      yes: "Clear queue", danger: true }) });
+    run: () => ui.act("comfy-clear", "comfy-clear", {}) });
   if (cj?.done?.[0]) add({ id: "comfy-rerun-last", group: "Image & video", icon: "repeat", title: "Run the last ComfyUI job again (new seed)",
     hint: cj.done[0].models[0] || "", run: () => ui.act("comfy-rerun", "comfy-rerun", { id: cj.done[0].id, new_seed: true }) });
   for (const x of S.models || []) if (S.settings && S.settings.default_model !== x.id)
@@ -68,7 +67,9 @@ export function buildActions(S, ui) {
   if (S.notify) add({ id: "notify-test", group: "Phone alerts", icon: "bell", title: "Send a test alert to my phone",
     run: () => ui.act("notify-test", "notify-test", {}) });
   add({ id: "ui:settings", group: "Dashboard", icon: "sliders-horizontal", title: "Customize dashboard", run: () => ui.setSheet(true) });
-  add({ id: "ui:scheme", group: "Dashboard", icon: "sun-moon", title: "Switch light / dark", run: () => ui.toggleScheme() });
+  add({ id: "ui:scheme", group: "Dashboard", icon: "sun-moon", title: "Switch theme (light or dark)", run: () => ui.toggleScheme() });
+  add({ id: "ui:view", group: "Dashboard", icon: "layout-grid", title: ui.view === "simple" ? "Show all pages" : "Show only the simple pages",
+    run: () => ui.setPref({ view: ui.view === "simple" ? "full" : "simple" }) });
   add({ id: "guide", group: "Pages", icon: "file-text", title: "Read the guides", run: () => window.open("guide.html", "_blank", "noopener") });
   const now = document.documentElement.dataset;
   for (const [l, name] of Object.entries(theme.LOOKS))

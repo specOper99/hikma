@@ -62,7 +62,7 @@ def test_results_go_to_the_trash_and_nothing_else_does(page):
             studio.output_delete({"files": files})
     page.says["gio trash"] = ""
     assert "Moved 1 file to the trash" in studio.output_delete({"files": ["a.png"]})
-    assert page.ran == [f"gio trash {page.out / 'a.png'}"]
+    assert page.ran == ["gio trash --list", f"gio trash {page.out / 'a.png'}"]
     page.says["gio trash"] = (1, "no trash here")
     with pytest.raises(HikmaError, match="no trash here"):
         studio.output_delete({"files": ["a.png"]})
@@ -86,14 +86,14 @@ def receiver(monkeypatch):
             self.wfile.write(raw)
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, args=(0.01,), daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}", got
     srv.shutdown()
 
 
 def test_a_picture_is_handed_to_comfyui(page, monkeypatch, receiver):
     url, got = receiver
-    picture = base64.b64encode(b"\x89PNG picture").decode()
+    picture = base64.b64encode(b"\x89PNG\r\n\x1a\n picture").decode()
     with pytest.raises(HikmaError, match="not running"):
         studio.comfy_upload({"name": "a.png", "data": picture})
     monkeypatch.setattr(comfy, "comfy", lambda: {"up": True})
@@ -103,7 +103,7 @@ def test_a_picture_is_handed_to_comfyui(page, monkeypatch, receiver):
             studio.comfy_upload(body)
     assert studio.comfy_upload({"name": 'my"boat\r\n.png', "data": picture}) == "in/boat.png"
     path, _, sent = got[0]
-    assert path == "/upload/image" and b"\x89PNG picture" in sent and b'filename="my_boat__.png"' in sent
+    assert path == "/upload/image" and b"\n picture" in sent and b'filename="my_boat__.png"' in sent
 
 
 def test_a_phone_alert_is_sent_with_its_weight(page, monkeypatch, receiver):

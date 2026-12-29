@@ -25,7 +25,7 @@ import urllib.parse
 from http.server import ThreadingHTTPServer
 from typing import Any
 
-from . import __version__, chatkeys, prefs, studio
+from . import __version__, accepts, chatkeys, health, prefs, problems, studio
 from .server import MANIFEST, STATIC, Handler
 from .util import HikmaError
 
@@ -98,6 +98,13 @@ def wave(t: float, period: float, low: float, high: float, shift: float = 0.0) -
     return low + (high - low) * (0.5 + 0.5 * math.sin(2 * math.pi * (t / period + shift)))
 
 
+# what the demo takes back with Undo, as the real dashboard does
+REMOVALS = {
+    "comfy-cancel", "comfy-clear", "held-cancel", "model-updates-hide", "mute", "output-delete", "schedule-delete", "side-by-side-remove",
+    "template", "tool-cancel", "tool-delete", "tool-forget", "webhook-delete",
+}  # fmt: skip
+
+
 class World:
     """The invented machine. It only lives in memory and starts from the same state every time."""
 
@@ -113,6 +120,7 @@ class World:
         self.jobs: list[dict] = []  # queued by Create: {id, tpl, start, secs}
         self.extra_events: list[dict] = []
         self.notes: dict[str, str] = {}
+        self.undos: dict[str, tuple[dict, list]] = {}  # what an action removed, by the id that brings it back
         self.newer_hidden: list[str] = []  # findings the visitor took off the Newer models list
         self.newer_words: list[str] = []
         self.newer_checked = self.t0 - 2 * 86400
@@ -501,6 +509,21 @@ class World:
     # ---------- GET ----------
 
     def status(self) -> dict:
+        s = self._status()
+        s["running"] = [
+            {"kind": "comfy", "id": "job", "label": TEMPLATES[self.jobs[0]["tpl"]][1], "icon": TEMPLATES[self.jobs[0]["tpl"]][2],
+             "pct": int(100 * p["step"] / p["total"]), "left": p.get("eta"), "page": "now"}
+            for p in [s["comfy"].get("progress")] if p and self.jobs
+        ]  # fmt: skip
+        for r in s["tools"]["running"]:
+            left = max(0, int(TOOL_SECS[r["tool"]] - (self.now() - r["started"])))
+            s["running"].append(
+                {"kind": "tool", **{k: r.get(k) for k in ("id", "label", "icon", "ask")}, "pct": r["progress"], "left": left}
+            )
+            s["running"][-1]["page"] = "tools" if r.get("ask") else "now"
+        return s
+
+    def _status(self) -> dict:
         m = self.machine()
         chat = max(0, m["gpu"]["mem_used"] - (0 if "comfyui" in self.off else int(2.5 * GIB)) - int(0.4 * GIB) - self.tts())
         return {
@@ -979,6 +1002,19 @@ class World:
             },
         }
 
+    def levels(self) -> dict:
+        kept = {"ok": True, "goal": 100.0}
+        return {
+            "days": 30,
+            "seconds": 29 * 86400,
+            "levels": [
+                {"id": "answers", "goal": 99.5, "value": 99.96, "ok": True, "down": 1010, "allowed": 12528},
+                {"id": "quick", "goal": 95.0, "value": 98.41, "ok": True, "reads": 214300, "slow": 3407},
+                {"id": "kept", **kept, "value": 100.0, "kept": 23, "lost": 0},
+                {"id": "files", "goal": 0, "value": 0, "ok": True, "names": []},
+            ],
+        }
+
     def uptime(self, rng: str) -> dict:
         hours = 168 if rng == "7d" else 24
         n, start = 48, int(self.now()) - hours * 3600
@@ -1426,6 +1462,7 @@ class World:
             "/api/gallery": lambda: self.gallery(p),
             "/api/media-info": lambda: next((g for g in self.gallery()["items"] if g["rel"] == p.get("f")), {}),
             "/api/checks": self.checks,
+            "/api/levels": self.levels,
             "/api/uptime": lambda: self.uptime(p.get("range", "24h")),
             "/api/stats": lambda: self.stats(min(90, int(p.get("days", 30)))),
             "/api/hardware": self.hardware,
@@ -1442,8 +1479,10 @@ class World:
             "/api/chat-keys": lambda: self.chat_keys_view(max(1, min(100, int(p.get("days") or 30)))),
             "/api/held": lambda: [{k: h[k] for k in ("id", "title", "due", "added", "count")} for h in self.held],
             "/api/tools": self.tools,
+            "/api/tool-words": lambda: TOOL_WORDS.get(p.get("lang", ""), {}),
             "/api/gpu": self.gpu,
             "/api/now": self.now_view,
+            "/api/glance": lambda: health.glance_of(self.checks(), 1, sum(bool(r.get("ask")) for r in self.tools()["runs"]), 0, 0),
             "/api/ledger": lambda: {"rows": self.ledger()[: int(p.get("n", 60))], "total": len(self.ledger())},
             "/api/preview": lambda: {"on": self.preview_on, "t": None, "job": None},
             "/api/tool-editor": lambda: {
@@ -1750,7 +1789,25 @@ class World:
     def post(self, name: str, b: dict) -> str | dict:
         """Carry out an action on the invented machine: do_<action> below. Most only say that the demo changes nothing."""
         act = getattr(self, "do_" + name.replace("-", "_"), None)
-        return act(b) if act else "This is the demo: nothing was changed."
+        if name not in REMOVALS:
+            return act(b) if act else "This is the demo: nothing was changed."
+        before = {k: list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else set(v) for k, v in vars(self).items()
+                  if isinstance(v, (list, dict, set)) and k != "undos"}  # fmt: skip
+        rows = [(r, dict(r)) for r in self.tool_runs]
+        said = act(b) if act else "Removed"
+        key = f"undo{len(self.undos) + 1}"
+        self.undos[key] = (before, rows)
+        return {"message": said, "undo": key}
+
+    def do_undo(self, b: dict) -> str | dict:
+        if b.get("id") not in self.undos:
+            raise ValueError("this can no longer be undone")
+        before, rows = self.undos.pop(b["id"])
+        for r, was in rows:
+            r.clear()
+            r.update(was)
+        vars(self).update(before)
+        return "It is back"
 
     def do_mode(self, b: dict) -> str | dict:
         mode = self.chosen = b.get("mode")
@@ -2065,6 +2122,99 @@ class World:
 def _f(name: str, kind: str, label: str, required: bool = False, hint: str = "", **more) -> dict:
     return {"name": name, "kind": kind, "label": label, "required": required, "hint": hint, **more}
 
+
+# what an owner might write under [tools.words.<language>]
+TOOL_WORDS = {
+    "ar": {
+        "Idea to film": "من فكرة إلى فيلم",
+        "A story, then a picture, narration and a clip with sound for each scene, joined into one video.": "قصة، ثم صورة وتعليق صوتي ومقطع بصوته لكل مشهد، تُجمع في فيديو واحد.",
+        "What is the film about?": "عمّ يتحدث الفيلم؟",
+        "Scenes": "المشاهد",
+        "Shape": "الشكل",
+        "wide": "عريض",
+        "tall": "طويل",
+        "square": "مربع",
+        "Scenes flow into each other": "المشاهد متصلة ببعضها",
+        "Let me approve the pictures first": "دعني أوافق على الصور أولًا",
+        "The film waits for your answer before the slow clips.": "ينتظر الفيلم جوابك قبل المقاطع البطيئة.",
+        "Recording to minutes": "من تسجيل إلى محضر",
+        "A transcript with who spoke when, then a summary, the decisions and a to-do list.": "نص يبيّن من تكلم ومتى، ثم ملخص والقرارات وقائمة مهام.",
+        "Recording": "التسجيل",
+        "Language of the minutes": "لغة المحضر",
+        "Picture to 3D model": "من صورة إلى مجسّم",
+        "Cuts the object out of its background and builds a textured 3D model of it.": "يفصل الجسم عن خلفيته ويبني له مجسّمًا ملوّنًا.",
+        "Photo of one object": "صورة لجسم واحد",
+        "Quicker, with painted colours": "أسرع، بألوان مرسومة",
+        "About three minutes in place of five.": "نحو ثلاث دقائق بدل خمس.",
+        "Text to voice": "من نص إلى صوت",
+        "Says a text in a voice you choose: a saved one, one you describe, or the voice of a recording.": "يقرأ نصًا بصوت تختاره: صوت محفوظ أو صوت تصفه أو صوت من تسجيل.",
+        "What to say": "ما يُقال",
+        "A saved voice": "صوت محفوظ",
+        "Voice": "الصوت",
+        "Saved": "محفوظ",
+        "Describe": "بالوصف",
+        "Copy a recording": "من تسجيل",
+        "Language": "اللغة",
+        "Tone": "النبرة",
+        "Speed": "السرعة",
+        "Reading": "القراءة",
+        "Sharpen a video": "تحسين فيديو",
+        "Makes a video twice as large with more detail, and twice as smooth.": "يضاعف حجم الفيديو بتفاصيل أكثر ويجعله أنعم بمرتين.",
+        "Video": "الفيديو",
+        "Do": "المطلوب",
+        "both": "كلاهما",
+        "larger": "أكبر",
+        "smoother": "أنعم",
+        "Picture to layers": "من صورة إلى طبقات",
+        "Takes a picture apart into its objects, each on a layer of its own with a clear background.": "يفكك الصورة إلى أجسامها، كل جسم في طبقة بخلفية شفافة.",
+        "Picture": "الصورة",
+        "Layers": "الطبقات",
+        "Document to speech": "من مستند إلى صوت",
+        "Reads a document aloud: the text is taken from its pages, tidied for speaking and spoken.": "يقرأ المستند بصوت عالٍ: يؤخذ النص من صفحاته ويُهيّأ للقراءة ثم يُقال.",
+        "Document": "المستند",
+        "Translate into": "الترجمة إلى",
+        "Leave empty to read it in its own language.": "اتركه فارغًا ليُقرأ بلغته.",
+        "arabic": "العربية",
+        "english": "الإنجليزية",
+        "french": "الفرنسية",
+    },
+    "fr": {
+        "Idea to film": "De l'idée au film",
+        "Recording to minutes": "De l'enregistrement au compte rendu",
+        "Picture to 3D model": "De l'image au modèle 3D",
+        "Text to voice": "Du texte à la voix",
+        "Sharpen a video": "Améliorer une vidéo",
+        "Picture to layers": "De l'image aux calques",
+        "Document to speech": "Du document à la parole",
+    },
+    "tr": {
+        "Idea to film": "Fikirden filme",
+        "Recording to minutes": "Kayıttan tutanağa",
+        "Picture to 3D model": "Resimden 3B modele",
+        "Text to voice": "Metinden sese",
+        "Sharpen a video": "Videoyu keskinleştir",
+        "Picture to layers": "Resimden katmanlara",
+        "Document to speech": "Belgeden konuşmaya",
+    },
+    "ur": {
+        "Idea to film": "خیال سے فلم",
+        "Recording to minutes": "ریکارڈنگ سے روداد",
+        "Picture to 3D model": "تصویر سے 3D ماڈل",
+        "Text to voice": "متن سے آواز",
+        "Sharpen a video": "ویڈیو کو نکھاریں",
+        "Picture to layers": "تصویر سے تہیں",
+        "Document to speech": "دستاویز سے تقریر",
+    },
+    "ckb": {
+        "Idea to film": "لە بیرۆکەوە بۆ فیلم",
+        "Recording to minutes": "لە تۆمارەوە بۆ کۆنووس",
+        "Picture to 3D model": "لە وێنەوە بۆ مۆدێلی 3D",
+        "Text to voice": "لە دەقەوە بۆ دەنگ",
+        "Sharpen a video": "ڤیدیۆ ڕوونتر بکە",
+        "Picture to layers": "لە وێنەوە بۆ چین",
+        "Document to speech": "لە بەڵگەنامەوە بۆ قسە",
+    },
+}
 
 TOOLS = [  # what an owner might list in the settings: scripts that chain several models
     {
@@ -2440,7 +2590,7 @@ class DemoHandler(Handler):
 
     def get(self) -> Any:
         if not self.allowed():
-            return self.send(403, {"error": "forbidden: open the demo from the computer it runs on"})
+            return self.send(403, problems.plain("forbidden", "forbidden: open the demo from the computer it runs on"))
         parsed = urllib.parse.urlsplit(self.path)
         path, params = parsed.path, dict(urllib.parse.parse_qsl(parsed.query))
         if path in ("/", "/index.html"):
@@ -2455,6 +2605,10 @@ class DemoHandler(Handler):
             return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
         if path.startswith("/static/"):
             return self.send_static(path.removeprefix("/static/"))
+        try:
+            accepts.check_query(path, params)
+        except HikmaError as e:
+            return self.send(400, problems.answer(e))
         if path == "/api/output" and params.get("f") in MODELS_3D:
             kind = {"stl": "model/stl", "glb": "model/gltf-binary"}.get(params["f"].rsplit(".", 1)[-1], "application/octet-stream")
             return self.send(200, model_file(params["f"]), kind)
@@ -2465,14 +2619,14 @@ class DemoHandler(Handler):
         try:
             body = self.world.get(path, params)
         except ValueError as e:
-            return self.send(400, {"error": str(e)})
-        return self.send(404, {"error": "not in the demo"}) if body is None else self.send(200, body)
+            return self.send(400, problems.answer(e))
+        return self.send(404, problems.plain("unknown", "not in the demo")) if body is None else self.send(200, body)
 
     def post(self) -> None:
         if not self.allowed():
-            return self.send(403, {"error": "forbidden"})
+            return self.send(403, problems.plain("forbidden", "forbidden"))
         if "1" not in (self.headers.get("X-Hikma"), self.headers.get("X-AICTL")) or not self.demo_origin():
-            return self.send(403, {"error": "missing header X-Hikma: 1"})
+            return self.send(403, problems.plain("forbidden", "missing header X-Hikma: 1"))
         name = self.path.split("?")[0].removeprefix("/api/")
         n = int(self.headers.get("Content-Length") or 0)
         if name == "tool-upload":  # the file is not read: the demo keeps nothing
@@ -2481,14 +2635,16 @@ class DemoHandler(Handler):
         try:
             body = json.loads(self.rfile.read(min(n, 400_000)) or b"{}")
         except ValueError:
-            return self.send(400, {"ok": False, "error": "bad request"})
+            return self.send(400, problems.plain("bad_request", "bad request"))
         if name == "chat-stream":
             return self.stream()
         try:
-            said = self.world.post(name, body if isinstance(body, dict) else {})
+            body = body if isinstance(body, dict) else {}
+            accepts.check_body(name, body)
+            said = self.world.post(name, body)
             return self.send(200, {"ok": True, **said} if isinstance(said, dict) else {"ok": True, "message": said})
-        except (ValueError, TypeError) as e:
-            return self.send(400, {"ok": False, "error": str(e)})
+        except (HikmaError, ValueError, TypeError) as e:
+            return self.send(400, problems.answer(e))
 
     def demo_origin(self) -> bool:
         site, origin = self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")

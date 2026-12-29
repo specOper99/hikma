@@ -14,6 +14,7 @@ from . import (
     doctor,
     health,
     ledger,
+    levels,
     library,
     llm,
     modes,
@@ -31,6 +32,7 @@ from . import (
     system,
     tailscale,
     tools,
+    undo,
     webhooks,
 )
 
@@ -67,6 +69,7 @@ ACTIONS.update(
         **newer.ACTIONS,
         **beside.ACTIONS,
         **chatkeys.ACTIONS,
+        **undo.ACTIONS,
     }
 )
 GET_ROUTES: dict[str, Callable[[dict], Any]] = {
@@ -86,6 +89,7 @@ for _m in (
     library,
     tools,
     ledger,
+    levels,
     now,
     preview,
     newer,
@@ -97,6 +101,7 @@ for _m in (
 
 API_HELP = {
     "GET /api/status": "everything as JSON (services, models, ComfyUI, alerts, activity, ...)",
+    "GET /api/levels": "what Hikma promises about itself over thirty days (answering, quick, nothing lost), and whether it keeps to it",
     "GET /api/history?range=3600": "GPU memory, load, temperatures, power; range 900-21600 s (at most 360 points)",
     "GET /api/logs?name=<service>&n=100": "recent log lines",
     "GET /api/output?f=<path>": "a file from ~/Pictures/AI",
@@ -194,6 +199,7 @@ API_HELP = {
     "GET /livez": "no login: the word ok while Hikma can answer at all",
     "GET /readyz": "no login: ok once the first look at the machine is done, until then 503",
     "GET /api/prefs": "the theme you saved with your login, and when",
+    "POST /api/undo": {"id": "<the 'undo' of an answer>", "_": "put back what an action just removed; for ten minutes"},
     "GET /api/release": "this version and the newest one on GitHub (checked at most once a day)",
     "GET /api/help": "this reference, as JSON",
     "GET /api/events?n=100": "the activity log: who changed what, jobs, alerts and problems",
@@ -297,6 +303,7 @@ API_HELP = {
     "POST /api/held-cancel": {"id": "<held job id>"},
     "GET /api/held": "Create requests that wait for their time: id, title, when they are due",
     "POST /api/comfy-upload": {"name": "photo.jpg", "data": "<base64>"},
+    "GET /api/tool-words?lang=ar": "what the owner's tools say, in that language (from [tools.words.<language>] in the settings)",
     "GET /api/tools": "your own tools (from the settings) with their forms, and their runs with progress and results",
     "GET /api/tool-log?id=<run id>": "what a tool printed",
     "POST /api/tool-run": {
@@ -318,6 +325,7 @@ API_HELP = {
         "_": "answers the question a running tool asked (see docs/tools.md); marks are for a choice that says it needs them",
     },
     "GET /api/ledger?n=60&steps=": "finished jobs and tool runs, newest first: time, peak memory, GPU energy (steps=1: tools' jobs too)",
+    "GET /api/glance": "what needs a look: the checks by group with their warnings and problems, and what failed, with links to it",
     "GET /api/now": "everything that runs (chat, ComfyUI, tools, downloads), what waits, the cost so far, and what slows it down",
     "GET /api/preview": "live preview: whether it is on, and the newest picture of the running job (a data: URL) when there is one",
     "POST /api/live-preview": {"on": True, "_": "show the picture forming for jobs queued from here; each step takes a little longer"},

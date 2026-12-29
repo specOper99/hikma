@@ -25,7 +25,26 @@ for (const f of files) {
     }
   }
 }
-/* a call `name(` or a component `<${Name} ` that another module exports, in a file that neither imports nor makes it */
+/* later(() => import("./x.js"), "Name"), with the import written there or kept in a constant of the same file */
+for (const f of files) {
+  const src = readFileSync(f, "utf8"), kept = Object.fromEntries([...src.matchAll(/(\w+) = \(\) => import\("([^"]+)"\)/g)].map(m => [m[1], m[2]]));
+  for (const m of src.matchAll(/later\((?:\(\) => import\("([^"]+)"\)|(\w+)), "(\w+)"\)/g)) {
+    const from = m[1] || kept[m[2]];
+    if (!from || !exportsOf(resolve(dirname(f), from)).has(m[3])) { console.error(`${f.replace(root + "/", "")}: ${m[3]} is not exported by ${from || m[2]}`); bad++; }
+  }
+}
+/* what the browser is told to fetch at once: index.html names all that app.js imports, first.js what each page adds to it */
+const all = (f, seen = []) => { if (!seen.includes(f)) { seen.push(f);
+  for (const m of readFileSync(f, "utf8").matchAll(/^import [^;]*? from "([^"]+)";/gm)) all(resolve(dirname(f), m[1]), seen); } return seen; };
+const short = f => f.replace(root + "/", ""), start = all(join(root, "app.js")), app = readFileSync(join(root, "app.js"), "utf8");
+const same = (where, told, want) => { const lack = want.filter(x => !told.includes(x)), more = told.filter(x => !want.includes(x));
+  if (lack.length || more.length) { console.error(`${where}: ${lack.length ? "lacks " + lack.join(", ") : ""} ${more.length ? "need not name " + more.join(", ") : ""}`); bad++; } };
+same("index.html, modulepreload", [...readFileSync("src/hikma/static/index.html", "utf8").matchAll(/rel="modulepreload" href="\/static\/js\/([^"]+)"/g)].map(m => m[1]), start.map(short));
+const told = Object.fromEntries([...readFileSync(join(root, "first.js"), "utf8").matchAll(/^ {4}(\w+): \[(.*)\],$/gm)].map(m => [m[1], [...m[2].matchAll(/"([^"]+)"/g)].map(x => x[1])]));
+const lazy = Object.fromEntries([...app.matchAll(/(\w+) = \(\) => import\("([^"]+)"\)/g)].map(m => [m[1], m[2]]));
+for (const m of app.matchAll(/(\w+): later\((?:\(\) => import\("([^"]+)"\)|(\w+)), /g))
+  same(`first.js, ${m[1]}`, told[m[1]] || [], all(resolve(root, m[2] || lazy[m[3]])).filter(f => !start.includes(f)).map(short));
+/* a call `name( or a component `<${Name} ` that another module exports, in a file that neither imports nor makes it */
 const owner = new Map();
 for (const f of files) for (const n of exportsOf(f)) owner.set(n, f);
 for (const f of files) {

@@ -1,0 +1,30 @@
+name: Do the tests notice
+
+# Once a week: breaks one small thing at a time in the files where a mistake costs most, and looks whether the tests
+# notice (scripts/mutation.py). Fails when fewer mistakes are noticed than recorded in scripts/mutation-scores.json.
+on:
+  schedule:
+    - cron: "17 3 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [access, chatkeys, tools]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --require-hashes -r .github/requirements/test.txt
+      # this machine is thrown away afterwards, so no box is needed
+      - run: python scripts/mutation.py ${{ matrix.file }} --list --no-box --workers 4

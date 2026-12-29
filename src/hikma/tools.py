@@ -31,10 +31,10 @@ import time
 import uuid
 from pathlib import Path
 
-from . import booking, events, ledger, log, store
+from . import booking, events, filetype, ledger, levels, log, store, undo
 from .config import CFG, DATA, ENV, HOME, OUTPUT_TYPES, OUTPUTS
 from .shapes import ToolRun
-from .util import HikmaError, file_in, run, tail_text
+from .util import HikmaError, file_in, read, run, tail_text
 
 KINDS = ("text", "number", "choice", "tags", "check", "file")
 LIST_ITEMS = 200  # the most choices a list on the machine gives
@@ -60,6 +60,22 @@ _lock = threading.RLock()
 RUNS: dict[str, dict] = {}
 PROCS: dict[str, subprocess.Popen] = {}  # runs started as plain processes (no systemd user manager)
 _state = {"loaded": False, "watching": False, "launcher": None}
+
+
+def parse_words(raw) -> tuple[dict[str, dict[str, str]], list[str]]:
+    """The names, fields, hints and choices of the owner's tools in other languages, from [tools.words.<language>]:
+    the text as the tool says it = the text in that language."""
+    out: dict[str, dict[str, str]] = {}
+    problems = []
+    for lang, words in raw.items() if isinstance(raw, dict) else []:
+        if not re.fullmatch(r"[a-z]{2,3}", str(lang)) or not isinstance(words, dict):
+            problems.append(f"words: [tools.words.{lang}] must be named after a language, such as ar, and hold texts")
+            continue
+        good = {k: v for k, v in words.items() if isinstance(v, str) and v.strip() and len(v) <= 400 and len(k) <= 400}
+        if len(good) < len(words):
+            problems.append(f"words: {len(words) - len(good)} of the texts under [tools.words.{lang}] are empty, too long or no text")
+        out[lang] = dict(list(good.items())[:1000])
+    return out, problems
 
 
 # ---------- lists: choices that live on the machine ----------
@@ -491,6 +507,9 @@ def upload(stream, length: int, name: str, source: str = "hikma") -> dict:
                 left -= len(chunk)
         if left:
             raise HikmaError("the upload was cut short; send the file again")
+        with open(part, "rb") as f:
+            if not filetype.fits(name, f.read(64)):
+                raise HikmaError(f"{name} is not the kind of file that its ending says")
         path.parent.mkdir(mode=0o700)
         part.replace(path)
     finally:
@@ -946,10 +965,8 @@ def _watch() -> None:
     def loop() -> None:
         while True:
             time.sleep(1.5)
-            try:
+            with log.going_on("tools", "the watcher of the runs failed"):  # a watcher that dies would leave every run "running" for ever
                 tick()
-            except Exception as e:  # noqa: BLE001 - a watcher that dies would leave every run "running" for ever
-                log.error("tools", "the watcher of the runs failed", e)
 
     threading.Thread(target=loop, daemon=True).start()
 
@@ -1174,11 +1191,23 @@ def tool_resume(body: dict, source: str = "hikma", auto: bool = False) -> dict:
     return {"message": f"{r['label']} carries on where it stopped", "id": r["id"]}
 
 
+def _wait_again(before: dict[str, dict]) -> str:
+    """Runs that were taken off the queue wait again, at the place they had."""
+    with _lock:
+        for k, x in before.items():
+            if RUNS.get(k, {}).get("status") != "queued":
+                RUNS[k] = x
+        _save()
+    return "Back in the queue"
+
+
 def tool_cancel(body: dict, source: str = "hikma") -> str:
     _load()
     with _lock:
         r = RUNS.get(str(body.get("id", "")))
         if r and r["status"] == "queued":
+            before = {k: dict(x) for k, x in RUNS.items() if x["status"] == "queued"}
+            undo.offer(f"took {r['label']} off the queue", lambda: _wait_again(before))
             _drop(r, "you took it off the queue", "action")
             for x in RUNS.values():  # what was to follow it goes too
                 if x["status"] == "queued" and x.get("after") == r["id"]:
@@ -1218,11 +1247,23 @@ def tool_forget(body: dict, source: str = "hikma") -> str:
         ids = [k for k, r in RUNS.items() if r["status"] not in OPEN and (named is None or k in named)]
         if named is not None and not ids:
             raise HikmaError("that run is still running or waiting, or is not on the list")
+        gone = {k: (RUNS[k], tail_text(LOGS / f"{k}.log", 2_000_000)) for k in ids}
         for k in ids:
             del RUNS[k]
             (LOGS / f"{k}.log").unlink(missing_ok=True)
             shutil.rmtree(ANSWERS / k, ignore_errors=True)
         _save()
+
+    def back() -> str:
+        with _lock:
+            for k, (r, printed) in gone.items():
+                RUNS[k] = r
+                if printed:
+                    store.write_text(LOGS / f"{k}.log", printed)
+            _save()
+        return "Back on the list" if len(gone) == 1 else f"{len(gone)} are back on the list"
+
+    undo.offer("took finished tool runs off the list", back)
     return f"{len(ids)} removed from the list" if len(ids) != 1 else "Removed from the list"
 
 
@@ -1231,7 +1272,8 @@ def start(wait: float = 90) -> None:
     _load()
     with _lock:
         live = [r for r in RUNS.values() if r["status"] in LIVE or r["status"] == "cancelling"]
-    again = []
+    again, alone = [], 0
+    booted = time.time() - float((read("/proc/uptime") or "0").split()[0])
     for r in live:
         where, _ = ("gone", None) if r["status"] == "cancelling" else _where(r)
         if where in ("gone", "unknown") and r.get("launcher") != "systemd":
@@ -1247,6 +1289,10 @@ def start(wait: float = 90) -> None:
             _finish(r, "cancelled" if r["status"] == "cancelling" else "interrupted", "it was cut off")
             if carry:
                 again.append(r["id"])
+            elif r["status"] == "interrupted" and (r.get("started") or 0) > booted:
+                alone += 1  # the computer stayed on, so it should have stayed too
+    waiting = sum(r["status"] in (*LIVE, "queued") for r in RUNS.values())
+    levels.went_on(kept=waiting + len(again), lost=alone)
     if live:
         _watch()
     if again:
@@ -1378,8 +1424,17 @@ def tool_delete(body: dict, source: str = "hikma") -> str:
         if any(r["tool"] == name and r["status"] in OPEN for r in RUNS.values()):
             raise HikmaError("it is running or waiting; remove it afterwards")
         label = TOOLS[name]["label"]
-        _write_made([x for x in _read_made() if x.get("name") != name])
+        was = _read_made()
+        _write_made([x for x in was if x.get("name") != name])
         load_tools()
+
+    def back() -> str:
+        with _lock:
+            _write_made([*(x for x in _read_made() if x.get("name") != name), *(x for x in was if x.get("name") == name)])
+            load_tools()
+        return f"{label} is back"
+
+    undo.offer(f"removed the tool {label}", back)
     events.log_event("action", f"Tool {label} removed", source)
     return f"{label} removed"
 
@@ -1387,8 +1442,9 @@ def tool_delete(body: dict, source: str = "hikma") -> str:
 # read the settings last: checking a field's default needs the functions above
 _opts = CFG["tools"]
 LISTS, _list_problems = parse_lists(_opts.get("lists", {}))
+WORDS, _word_problems = parse_words(_opts.get("words", {}))
 _from_settings, _settings_problems = parse(_opts.get("list", []))
-_settings_problems = _list_problems + _settings_problems
+_settings_problems = _list_problems + _word_problems + _settings_problems
 UPLOAD_MAX = int(float(_opts.get("upload_max_gib", 4)) * 2**30)
 AUTO_RESUME = bool(_opts.get("auto_resume", True))
 EDITOR_DIRS = [str(d) for d in _opts.get("editor_dirs") or [] if isinstance(d, str) and d]
@@ -1408,6 +1464,7 @@ ACTIONS = {
 }
 GET = {
     "/api/tools": lambda p: view(),
+    "/api/tool-words": lambda p: WORDS.get(p.get("lang", ""), {}),
     "/api/tool-log": lambda p: log_text(p.get("id", "")),
     "/api/tool-editor": lambda p: editor_view(),
 }

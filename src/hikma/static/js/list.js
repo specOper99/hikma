@@ -17,7 +17,7 @@
    empty    what to say when there is nothing at all; under: a row's own second line, over its full width
    find     false where the page has its own search box, which asks the server */
 import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "./preact.js";
-import { I, ago, loc, lsGet, lsSet } from "./lib.js";
+import { key, I, ago, loc, lsGet, lsSet } from "./lib.js";
 import { SIZES, active, choices, defaults, filterRows, nextSort, pack, pageOf, readAddress, sortRows, unpack, writeAddress } from "./listcore.js";
 
 /* ---------------- the view: what a person set, kept in the browser and in the address ---------------- */
@@ -139,7 +139,7 @@ export function ListBar({ label, rows, cols, filters = [], view, change, base, a
   if (few && !(stack && rows.length > 1 && sortable.length > 1)) return children ? html`<div class="lbar">${children}</div>` : null;
   if (few) { find = false; filters = []; }
   return html`<div class="lbar">
-    ${find && html`<div class="inp-i sm-s lq"><${I} n="search" /><input class="inp" type="search" placeholder="Search" aria-label=${`Search: ${label}`}
+    ${find && html`<div class="inp-i sm-s lq"><${I} n="search" /><input class="inp" type="search" aria-keyshortcuts=${key("f")} placeholder="Search" aria-label=${`Search: ${label}`}
       value=${view.q} onInput=${e => change({ q: e.currentTarget.value })} /></div>`}
     ${filters.map(f => html`<${Filter} key=${f.id} f=${f} rows=${rows} view=${view} change=${change} />`)}
     ${active(view) && html`<button type="button" class="btn sm ghost" onClick=${() => change({ q: "", f: {} })}><${I} n="x" />Clear filters</button>`}
@@ -244,8 +244,8 @@ export function DataList({ id, label, items, cols, sort, filters, size, rowKey, 
       <button type="button" class="btn sm ghost" onClick=${() => setPicked(new Set())}>Clear selection</button></div>`}
     ${state || html`<div class="dlw"><table role="table" aria-label=${label}>
       <thead role="rowgroup"><tr role="row">
-        ${ticks && html`<th role="columnheader" scope="col" class="pickc"><input type="checkbox" aria-label="Select the rows on this page" checked=${all}
-          indeterminate=${!all && here.some(r => picked.has(rowKey(r)))} disabled=${!here.length} onChange=${() => pick(here, !all)} /></th>`}
+        ${ticks && html`<th role="columnheader" scope="col" class="pickc"><label class="hit"><input type="checkbox" aria-label="Select the rows on this page" checked=${all}
+          indeterminate=${!all && here.some(r => picked.has(rowKey(r)))} disabled=${!here.length} onChange=${() => pick(here, !all)} /></label></th>`}
         ${vis.map(c => { const o = order(c); return html`<th role="columnheader" scope="col" key=${c.id} class=${(c.num ? "n " : "") + (c.main ? "main" : "")}
           style=${c.width ? { width: c.width } : null} aria-sort=${o?.k === 0 ? (o.down ? "descending" : "ascending") : null}>
           ${c.get && c.sort !== false ? html`<button type="button" class=${o ? "on" : ""} title="Sort. Ctrl+click adds it as a second column"
@@ -255,8 +255,8 @@ export function DataList({ id, label, items, cols, sort, filters, size, rowKey, 
         ${acts && html`<th role="columnheader" scope="col" class="ends"><span class="sr">Actions</span></th>`}</tr></thead>
       <tbody role="rowgroup">${p.rows.map(r => { const k = rowKey(r), more = under?.(r), on = picked.has(k);
         return html`<tr role="row" key=${k} class=${(on ? "sel-row " : "") + (rowCls?.(r) || "")}>
-        ${ticks && html`<td role="cell" class="pickc"><input type="checkbox" aria-label=${`Select: ${rowName(r)}`} checked=${on && can(r)} disabled=${!can(r)}
-          onChange=${() => pick([r], !on)} /></td>`}
+        ${ticks && html`<td role="cell" class="pickc"><label class="hit"><input type="checkbox" aria-label=${`Select: ${rowName(r)}`}
+          checked=${on && can(r)} disabled=${!can(r)} onChange=${() => pick([r], !on)} /></label></td>`}
         ${vis.map(c => html`<td role="cell" key=${c.id} class=${(c.num ? "n " : "") + (c.main ? "main " : "") + (c.cls || "")} data-l=${c.label}>
           ${c.cell ? c.cell(r) : c.get(r) ?? html`<span class="faint">–</span>`}</td>`)}
         ${acts && html`<td role="cell" class=${"ends" + (!ticks && lone(acts(r)) ? " lone" : "")}>

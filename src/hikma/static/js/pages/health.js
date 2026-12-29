@@ -1,8 +1,9 @@
 /* Hikma dashboard · pages/health.js */
 import { html, useState } from "../preact.js";
-import { Panel, Seg, Stat, useJSON } from "../components.js";
+import { Box, Panel, Seg, Stat, StatsSoon, useJSON } from "../components.js";
 import { DataList, Name, Rows } from "../list.js";
-import { clock, dur, EV, I, loc, now, tstamp } from "../lib.js";
+import { key, clock, dur, EV, I, loc, now, tstamp } from "../lib.js";
+import { Wait } from "../messages.js";
 import { CheckList, WebhooksPanel } from "./setup.js";
 
 /* ---------------- health and activity pages ---------------- */
@@ -31,23 +32,45 @@ export function MutePanel({ ui }) {
     </div><//>`;
 }
 
+/* What Hikma promises about itself, and how it stands: one line each, with a bar for the outage that is allowed */
+const LEVEL = {
+  answers: v => ["Hikma answers", `Goal: ${v.goal}% of the time the computer is on`,
+    `${dur(v.down)} without an answer, ${dur(v.allowed)} allowed`],
+  quick: v => ["Answers are quick", `Goal: ${v.goal}% within 0.3 seconds`, `${v.slow.toLocaleString(loc())} of ${v.reads.toLocaleString(loc())} took longer`],
+  kept: v => ["Work goes on after a restart", "Goal: all downloads, tools and held jobs", `${v.kept} went on, ${v.lost} did not`],
+  files: v => ["No data file is lost", "Goal: none", v.value ? v.names.join(", ") : "none was damaged beyond repair"] };
+function LevelsPanel() {
+  const [L, reload, err] = useJSON("levels", [], 60000);
+  return html`<${Panel} id="hl-levels" span=${12} title="Service levels" icon="gauge">
+    <p class="pnote">What Hikma promises about itself, measured over the last 30 days. Time when the computer was off does not count.</p>
+    ${!L ? html`<${Wait} cls="quiet mx" err=${err} again=${reload} />` : html`<${Rows}>${L.levels.map(v => {
+      const [name, goal, said] = LEVEL[v.id](v);
+      return html`<div key=${v.id}><div class="nm"><b><span class=${"led " + (v.ok == null ? "off" : v.ok ? "ok" : "bad")}></span>${name}</b>
+        <small>${goal}</small></div>
+        <div class="end"><b class="mono">${v.value == null ? "–" : v.id === "files" ? v.value : v.value + "%"}</b>
+          <small>${v.ok == null ? "not enough measured yet" : said}</small>
+          ${v.ok === false && html`<span class="tag bad">goal missed</span>`}</div></div>`; })}<//>`}<//>`;
+}
+
 export function HealthPage({ S, ui }) {
   const [rng, setRng] = useState("24h");
-  const [U] = useJSON("uptime?range=" + rng, [rng], 60000);
+  const [U, reloadU, uerr] = useJSON("uptime?range=" + rng, [rng], 60000);
   const [C, rerun, cerr] = useJSON("checks", [], 0);
   const [running, setRunning] = useState(false);
   const again = async () => { setRunning(true); await rerun(); setRunning(false); };
   return html`<div class="grid page">
     <div class="pagehead"><h1>Health</h1><p class="muted">Is everything working, and has it been? Checks run when you open this page.</p></div>
-    ${C && html`<div class="stats" data-span="12">
+    ${!C ? html`<${StatsSoon} names=${["Checks passed", "Warnings", "Problems", "Overall"]} err=${cerr} />` : html`<div class="stats" data-span="12">
       <${Stat} k="Checks passed" v=${`${C.summary.ok} / ${C.items.length}`} sub=${"ran " + clock(C.t)} />
       <${Stat} k="Warnings" v=${C.summary.warn} sub=${C.summary.warn ? "worth a look" : "none"} />
       <${Stat} k="Problems" v=${C.summary.bad} sub=${C.summary.bad ? "need attention" : "none"} />
-      <${Stat} k="Overall" v=${C.summary.bad ? "Attention" : C.summary.warn ? "Mostly fine" : "All good"} sub=${"checked " + C.items.length + " things"} />
-    </div>`}
+      <${Stat} k="Overall" v=${C.summary.bad ? "Attention" : C.summary.warn ? "Mostly fine" : "All good"}
+        sub=${"checked " + C.items.length + " things"} /></div>`}
     <${Panel} id="hl-checks" span=${12} title="Checks" icon="circle-check"
-      acts=${html`<button class="btn sm" disabled=${running} onClick=${again}><${I} n="refresh-cw" />${running ? "Checking…" : "Run again"}</button>`}>
-      <${CheckList} id="checks" label="Checks" items=${C && C.items} error=${cerr} retry=${again} words=${{ ok: "passed", warn: "warning", bad: "problem" }} />
+      acts=${html`<button class="btn sm" aria-keyshortcuts=${key("r")} disabled=${running}
+        onClick=${again}><${I} n="refresh-cw" />${running ? "Checking…" : "Run again"}</button>`}>
+      <div class=${C || cerr ? "" : "roomy"}><${CheckList} id="checks" label="Checks" items=${C && C.items} error=${cerr}
+        retry=${again} words=${{ ok: "passed", warn: "warning", bad: "problem" }} /></div>
       ${C?.items.some(x => x.group === "Strix Halo tuning")
         && html`<p class="pnote"><a class="doclink" href="guide.html?doc=strix-halo" target="_blank"
         rel="noopener noreferrer">Why the Strix Halo settings, with sources</a></p>`}
@@ -56,7 +79,7 @@ export function HealthPage({ S, ui }) {
       acts=${html`<${Seg} label="Range" value=${rng} onChange=${setRng} options=${[["24h", "24 hours"], ["7d", "7 days"]]} />`}>
       <div class="legend pad"><span><i class="s-up"></i>running</span><span><i class="s-down"></i>failed or not answering</span>
         <span><i class="s-off"></i>turned off</span><span><i class="s-none"></i>no data (computer off)</span></div>
-      ${!U ? html`<div class="quiet mx">Loading…</div>` : html`<div class="uptable">${U.services.map(s => html`<div class="ur" key=${s.name}>
+      ${!U ? html`<${Wait} cls="quiet mx" err=${uerr} again=${reloadU} />` : html`<div class="uptable">${U.services.map(s => html`<div class="ur" key=${s.name}>
         <div class="nm"><b>${s.label}</b>
           <small>${s.availability == null ? (s.minutes.off ? "turned off the whole time" : "no data yet") : `${s.availability}% while on`}
           ${s.incidents.length ? ` · ${s.incidents.length} outage${s.incidents.length > 1 ? "s" : ""}` : ""}</small></div>
@@ -73,6 +96,7 @@ export function HealthPage({ S, ui }) {
         ${U.first > U.start && html`<p class="pnote">Recording began ${new Date(U.first * 1000).toLocaleString(loc(),
           { dateStyle: "medium", timeStyle: "short" })}, so earlier times show no data.</p>`}`}
     <//>
+    <${LevelsPanel} />
     <div class="duo"><div class="col"><${MutePanel} ui=${ui} /><${WebhooksPanel} S=${S} ui=${ui} /></div>
       <div class="col"><${BackupPanel} S=${S} ui=${ui} /></div></div>
   </div>`;
@@ -94,7 +118,7 @@ function BackupBox({ ui }) {
       if (!["hikma-backup", "aictl-backup"].includes(b.kind)) throw new Error("not a dashboard backup");
       setFile({ name: f.name, b });
     }
-    catch (x) { ui.toast("Can't use that file: " + x.message, true); }
+    catch (x) { ui.say("Can't use that file: " + x.message, true); }
     e.currentTarget.value = "";
   };
   const restore = () => ui.act("restore", "restore", { backup: file.b, parts }, { title: "Restore these settings?",
@@ -140,7 +164,7 @@ export function ActivityPage() {
     <div class="pagehead"><h1>Activity</h1>
       <p class="muted">Who changed what, and what happened on its own.${E
       ? ` ${E.length.toLocaleString(loc())} entries so far; the newest 3,000 are kept.` : ""}</p></div>
-    <section class="panel padtop" data-span="12">
+    <${Box} at="health-1" cls="padtop">
       <${DataList} id="events" label="Activity" always items=${E && E.map((e, i) => ({ ...e, i }))} error=${err} retry=${reload} sort="-time" size=${100}
         rowKey=${e => e.t + e.text + e.i} rowName=${e => e.text} cols=${[
           { id: "time", label: "Time", get: e => e.t, cell: e => html`<time class="num sm" title=${new Date(e.t * 1000).toLocaleString(loc())}>
@@ -156,6 +180,6 @@ export function ActivityPage() {
             get: e => SPANS.filter(s => now() - e.t < s[2] * 86400).map(s => s[0]) }]}
         tools=${shown => html`<button type="button" class="btn sm" onClick=${() => saveCsv(shown)} disabled=${!shown.length}>
           <${I} n="download" />Export CSV</button>`} />
-    </section>
+    <//>
   </div>`;
 }

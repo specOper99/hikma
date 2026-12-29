@@ -27,8 +27,8 @@ export function ChatKeysPanel({ S, ui }) {
   const address = A.address.tailscale || A.address.local;
   const create = async () => {
     const d = await api("chat-key-create", { name: name.trim(), daily: daily === "" ? 0 : +daily });
-    if (!d.ok) return ui.toast(d.error, true);
-    if (d.key) setMade({ name: name.trim(), key: d.key }); else ui.toast(d.message);
+    if (!d.ok) return ui.say(d);
+    if (d.key) setMade({ name: name.trim(), key: d.key }); else ui.say(d);
     setName(""); setDaily(""); reload();
   };
   const set = (k, body) => ui.act("ckey:" + k.id, "chat-key-set", { id: k.id, ...body }).then(reload);
@@ -40,7 +40,7 @@ export function ChatKeysPanel({ S, ui }) {
     <p class="pnote">One key for each person or app that uses the chat model from outside this dashboard. Each has its own count, can have a daily limit, and can be switched off without touching the others.</p>
     <div class="padded keyaddr"><small class="muted">Address for apps (the "base URL")</small>
       <div class="copyline"><code translate="no">${address}</code><button class="btn sm" onClick=${() => {
-        navigator.clipboard?.writeText(address); ui.toast("Address copied");
+        navigator.clipboard?.writeText(address); ui.say("Address copied");
       }}><${I} n="copy" />Copy</button></div>
       ${A.address.tailscale && html`<small class="muted">On this machine itself: <code translate="no">${A.address.local}</code></small>`}</div>
     <${DataList} id="keys" label="Chat API keys" items=${A.keys} sort="name" rowKey=${k => k.id} rowName=${k => k.name} rowCls=${k => k.on ? "" : "off"}
@@ -65,7 +65,7 @@ export function ChatKeysPanel({ S, ui }) {
         { label: "Remove", icon: "trash-2", danger: true, disabled: ui.busy.has("ckey:" + k.id), run: () => remove(k) }]} />
     ${made ? html`<div class="padded"><div class="tokenbox"><b>${`Copy the key for "${made.name}" now: it won't be shown again.`}</b>
         <div class="copyline"><code translate="no">${made.key}</code><button class="btn sm" onClick=${() => {
-          navigator.clipboard?.writeText(made.key); ui.toast("Key copied");
+          navigator.clipboard?.writeText(made.key); ui.say("Key copied");
         }}><${I} n="copy" />Copy</button></div>
         <small class="muted">In the app, enter it as the API key, with the address above as the base URL.</small>
         <button class="btn sm ghost" onClick=${() => setMade(null)}>Done</button></div></div>`

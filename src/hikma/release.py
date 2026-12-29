@@ -5,10 +5,8 @@ from __future__ import annotations
 import json
 import re
 import time
-import urllib.error
-import urllib.request
 
-from . import __version__
+from . import __version__, outside
 from .config import UPDATE_CHECK, UPDATE_REPO
 
 _cache: dict = {"t": 0.0, "v": None}
@@ -39,15 +37,12 @@ def check() -> dict:
     if not UPDATE_CHECK:
         return {"current": __version__, "latest": None, "newer": False, "enabled": False}
     if _cache["v"] is None or time.time() - _cache["t"] > 86400:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{UPDATE_REPO}/tags?per_page=50",
-            headers={"User-Agent": "hikma", "Accept": "application/vnd.github+json"},
-        )
+        url = f"https://api.github.com/repos/{UPDATE_REPO}/tags?per_page=50"
         try:
-            with urllib.request.urlopen(req, timeout=8) as r:
+            with outside.ask(url, {"User-Agent": "hikma", "Accept": "application/vnd.github+json"}, timeout=8) as r:
                 tags = [t["name"] for t in json.loads(r.read())]
             _cache.update(t=time.time(), v=compare(__version__, newest(tags)))
-        except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
+        except (OSError, ValueError, KeyError, TypeError):
             return {**compare(__version__, None), "error": "could not reach GitHub"}
     return _cache["v"] or {}
 

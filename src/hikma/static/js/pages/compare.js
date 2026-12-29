@@ -33,7 +33,7 @@ export function Compare({ items, onClose }) {
     ${mode === "wipe" ? html`<div class="cmp-stage" dir="ltr">
         <div class="cmp-layer">${one(a, va, true)}</div>
         <div class="cmp-layer" style=${{ clipPath: `inset(0 0 0 ${at}%)` }}>${one(b, vb, false)}</div>
-        <i class="cmp-line" style=${{ left: at + "%" }}></i>
+        <i class="cmp-line" style=${{ insetInlineStart: at + "%" }}></i>
         <input class="cmp-range" type="range" min="0" max="100" step="0.5" value=${at} aria-label="Where the two meet"
           onInput=${e => setAt(+e.currentTarget.value)} />
         <span class="cmp-name l" translate="no">${a.rel.split("/").pop()}<small>${facts(a)}</small></span>

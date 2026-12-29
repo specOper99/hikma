@@ -13,6 +13,7 @@ HELPER = Path(__file__).resolve().parents[1] / "root/hikma-root"
 
 @pytest.fixture
 def helper(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", os.environ["PATH"])  # the helper narrows it for itself; the tests after this one want theirs back
     loader = importlib.machinery.SourceFileLoader("hikma_root", str(HELPER))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("hikma_root", loader))
     loader.exec_module(mod)
@@ -296,7 +297,7 @@ def as_root(helper, monkeypatch, tmp_path):
 
 
 def test_each_command_runs_only_its_own_program(as_root, capsys):
-    assert as_root.call("status") == (0, []) and "hikma-root 4" in capsys.readouterr().out
+    assert as_root.call("status") == (0, []) and "hikma-root 5" in capsys.readouterr().out
     assert as_root.call("reboot") == (0, [["systemctl", "reboot"]])
     assert as_root.call("poweroff") == (0, [["systemctl", "poweroff"]])
     assert as_root.call("journal-vacuum") == (0, [["journalctl", "--vacuum-size=1G"]])
@@ -362,8 +363,132 @@ def test_it_runs_only_through_sudo_from_an_ordinary_account(as_root, monkeypatch
 def test_started_by_hand_it_only_says_how_it_is_meant(monkeypatch, capsys):
     import runpy
 
+    monkeypatch.setenv("PATH", os.environ["PATH"])
     monkeypatch.delenv("SUDO_UID", raising=False)
     monkeypatch.setattr("sys.argv", ["hikma-root", "reboot"])
     with pytest.raises(SystemExit) as end:
         runpy.run_path(str(HELPER), run_name="__main__")
     assert end.value.code == 2 and "run through sudo" in capsys.readouterr().err
+
+
+def test_the_staging_folder_is_not_left_by_two_dots(helper, tmp_path):
+    (tmp_path / "beside.gguf").write_text("x")
+    for name in (f"{helper.STAGING}/../beside.gguf", "../beside.gguf", "a/../../beside.gguf"):
+        assert refused(helper.install_model, name, "new")
+    assert (tmp_path / "beside.gguf").exists() and not (helper.MODELS / "new").exists()
+
+
+@pytest.mark.parametrize("args", [["x"] * 201, ["x" * 1001], ["a\nb"], ["\x1b[2J"], ["a\u2028b"]])
+def test_too_many_too_long_or_unprintable_arguments(as_root, args):
+    assert as_root.call("remove-files", *args) == (2, [])
+
+
+def test_folders_come_from_the_settings_or_from_the_home_of_who_called(helper):
+    none = {"staging_dir": "", "templates_dir": "", "presets": "/etc/llama/llama.ini"}
+    assert helper.folders(none, "/home/a") == (Path("/home/a/.local/share/hikma/staging"), Path("/etc/llama/templates"))
+    own = none | {"staging_dir": "/big/staging", "templates_dir": "/srv/templates"}
+    assert helper.folders(own, "/home/a") == (Path("/big/staging"), Path("/srv/templates"))
+
+
+def test_the_caller_is_who_sudo_says(monkeypatch):
+    monkeypatch.setenv("SUDO_UID", str(os.getuid()))
+    loader = importlib.machinery.SourceFileLoader("hikma_root_again", str(HELPER))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("hikma_root_again", loader))
+    loader.exec_module(mod)
+    assert mod.CALLER.pw_uid == os.getuid() and pwd.getpwuid(os.getuid()).pw_name == mod.USER
+
+
+ODD_INI = "\n".join(
+    [
+        "lost = 1",  # before any section
+        "[*]",
+        "; model = /not/this",
+        "# model = /nor/this",
+        "a line that says nothing",
+        "[a]",
+        "model = {used}",
+        "[not a section",
+        "ctx-size = 2048",
+        "; ctx-size = 9",
+        "[b]",
+        "model = {used}",
+        "",
+    ]
+)
+
+
+def test_a_presets_file_that_somebody_wrote_by_hand(helper):
+    used = str(helper.MODELS / "sub/used.gguf")
+    text = ODD_INI.format(used=used)
+    helper.INI.write_text(text)
+    assert helper.ini_sections(text) == [("*", {}), ("a", {"model": used, "ctx-size": "2048"}), ("b", {"model": used})]
+    helper.preset_set("a", [f"model={used}", "ctx-size=4096", "lora="])  # a setting that is not there is taken out in peace
+    assert helper.INI.read_text() == text.replace("ctx-size = 2048", "ctx-size = 4096")
+    helper.preset_remove("a")
+    assert helper.INI.read_text() == text.split("[a]")[0] + text[text.index("[b]") :]
+    assert refused(helper.preset_add, "b", [f"model={used}"])
+
+
+def test_the_model_folder_itself_and_what_is_no_model(helper):
+    assert refused(helper.in_models, helper.MODELS)
+    (helper.MODELS / "sub/folder.gguf").mkdir()
+    (helper.MODELS / "sub/notes.txt").write_text("x")
+    for name in ("sub/folder.gguf", "sub/notes.txt"):
+        assert refused(helper.remove_files, [helper.MODELS / name])
+        assert refused(helper.checked, "model", str(helper.MODELS / name))
+
+
+def test_a_template_must_be_a_file_of_the_right_kind(helper):
+    helper.TEMPLATES.mkdir()
+    (helper.TEMPLATES / "folder.jinja").mkdir()
+    (helper.TEMPLATES / "a.txt").write_text("x")
+    (helper.TEMPLATES / "a.jinja").write_text("x")
+    for name in ("folder.jinja", "a.txt", "none.jinja", "../llama.ini"):
+        assert refused(helper.checked, "chat-template-file", str(helper.TEMPLATES / name))
+    assert helper.checked("chat-template-file", str(helper.TEMPLATES / "a.jinja")) == str(helper.TEMPLATES / "a.jinja")
+
+
+def test_a_template_that_grows_while_it_is_read(helper, monkeypatch):
+    (helper.STAGING / "x.jinja").write_text("a" * 50)
+    monkeypatch.setattr(helper, "TEMPLATE_MAX", 40)
+    real = helper.staged_file
+
+    def small(*a):
+        folder, name, fd, _ = real(*a)
+        return folder, name, fd, type("St", (), {"st_size": 10})
+
+    monkeypatch.setattr(helper, "staged_file", small)
+    assert refused(helper.install_template, "x.jinja", "x")
+
+
+def test_a_staged_file_of_somebody_else_and_a_place_that_is_taken(helper, monkeypatch):
+    (helper.STAGING / "new.gguf").write_text("x")
+    (helper.MODELS / "sub/new.gguf").symlink_to("/nowhere")
+    monkeypatch.setattr(helper.os, "chown", lambda *a: None)
+    assert refused(helper.install_model, "new.gguf", "sub"), "a link that leads nowhere is there all the same"
+    monkeypatch.setattr(helper.pwd, "getpwnam", lambda n: type("P", (), {"pw_uid": os.getuid() + 1}))
+    assert refused(helper.install_model, "new.gguf", "other")
+
+
+@pytest.mark.parametrize("change", [{"st_mode": 0o40755}, {"st_nlink": 2}, {"st_ino": 1}, {"st_dev": 1}])
+def test_what_was_installed_must_be_what_was_checked(helper, monkeypatch, change):
+    """Whatever differs between the open file and what then stands under the new name: it goes back, nothing is installed."""
+    (helper.STAGING / "new.gguf").write_text("x")
+    monkeypatch.setattr(helper.os, "chown", lambda *a: None)
+    real = os.lstat
+
+    def other(p):
+        st = real(p)
+        seen = {k: getattr(st, k) for k in ("st_mode", "st_nlink", "st_ino", "st_dev")}
+        return type("St", (), seen | change)
+
+    monkeypatch.setattr(helper.os, "lstat", other)
+    assert refused(helper.install_model, "new.gguf", "fresh")
+    monkeypatch.setattr(helper.os, "lstat", real)
+    assert (helper.STAGING / "new.gguf").exists() and not (helper.MODELS / "fresh/new.gguf").exists()
+
+
+def test_a_number_is_plain_digits_within_its_range(helper):
+    assert helper.number("16", 0, 16) and helper.number("0", 0, 16)
+    for v in ("17", "-1", "", "1.0", " 1", "٣", "³", "0" * 9 + "1"):
+        assert not helper.number(v, 0, 16), v

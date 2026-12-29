@@ -1,8 +1,8 @@
 /* Hikma dashboard · pages/chat.js: chatting with a loaded model; the conversations stay in this browser. */
 import { html, useState, useEffect, useRef } from "../preact.js";
-import { Panel, Seg, bar, useJSON } from "../components.js";
+import { Box, Panel, Seg, bar, useJSON } from "../components.js";
 import { DataList, Name, When } from "../list.js";
-import { ago, api, I, loc, lsGet, lsSet, mname, modeConfirm, now } from "../lib.js";
+import { key, ago, api, I, loc, lsGet, lsSet, mname, modeConfirm, now } from "../lib.js";
 
 /* message text: paragraphs and ``` code blocks, no HTML injection */
 export function Rich({ text }) {
@@ -59,7 +59,7 @@ export function ChatPage({ S, ui }) {
       n.list = n.list.filter(x => x !== old);
       ok = store();
     }
-    if (!ok) setTimeout(() => ui.toast("This browser has no room left to save chats.", true), 0);
+    if (!ok) setTimeout(() => ui.say("This browser has no room left to save chats.", true), 0);
     return n;
   });
   const chat = chats.list.find(c => c.id === chats.cur) || chats.list[0];
@@ -79,7 +79,7 @@ export function ChatPage({ S, ui }) {
   const attach = async (file) => {
     if (!file) return;
     try { const id = Date.now().toString(36); FULL.set(id, await shrink(file, 1536, 0.85)); setPic({ id, thumb: await shrink(file, 220, 0.7) }); }
-    catch (e) { ui.toast(e.message, true); }
+    catch (e) { ui.say(e.message, true); }
   };
   /* what the chat server gets: text, and a picture only while it is still held in full */
   const wire = (history, to) => {
@@ -133,7 +133,7 @@ export function ChatPage({ S, ui }) {
     const history = [...msgs, { role: "user", content: text, ...(pic ? { imgId: pic.id, img: pic.thumb } : {}) }];
     setMsgs(history); setInput(""); setPic(null); setBusy(true);
     try { const a = await ask(model, history); setMsgs([...history, { role: "assistant", ...a }]); }
-    catch (e) { ui.toast(e.message, true); setMsgs(msgs); setInput(text); }
+    catch (e) { ui.say(e.message, true); setMsgs(msgs); setInput(text); }
     setBusy(false);
   };
 
@@ -157,7 +157,7 @@ export function ChatPage({ S, ui }) {
       }
       const a = await ask(id, msgs.slice(0, i));
       setMsgs(cur => cur.map((m, k) => k === i ? { ...m, alts: [...(m.alts || []), a] } : m));
-    } catch (e) { setLive(null); ui.toast(e.message, true); }
+    } catch (e) { setLive(null); ui.say(e.message, true); }
     setBusy(false);
   };
 
@@ -171,7 +171,7 @@ export function ChatPage({ S, ui }) {
       a.stats.tps && `${a.stats.tps.toFixed(1)} tok/s`, a.stats.wait != null
         && `first word after ${a.stats.wait.toFixed(1)} s`].filter(Boolean).join(" · ")}` : ""}
       <button class="btn sm icon ghost" title="Copy" aria-label="Copy answer" onClick=${() => {
-        navigator.clipboard?.writeText(a.content); ui.toast("Copied");
+        navigator.clipboard?.writeText(a.content); ui.say("Copied");
       }}><${I} n="copy" /></button></div>
   </div>`;
   const bubble = (m, i) => m.role === "assistant" ? html`<div class=${"msg assistant" + (m.alts?.length ? " wide" : "")} key=${i}>
@@ -194,7 +194,7 @@ export function ChatPage({ S, ui }) {
   const saved = chats.list.filter(c => c.msgs.length);
   return html`<div class="grid page chatpage">
     <div class="pagehead"><h1>Chat</h1><p class="muted">Talk to the loaded model straight from the dashboard, and measure its speed.</p></div>
-    <section class="panel chatbox" data-span="12">
+    <${Box} at="chat-1" cls="chatbox">
       <div class=${"chatbar" + (showSys ? " open" : "")}>
         <label class="field"><span>Model</span><select class="sel" value=${model} onChange=${e => setCfg({ model: e.currentTarget.value })}>
           ${ms.map(m => html`<option value=${m.id}>${mname(m)}${["loaded", "sleeping"].includes(m.status) ? "" : " (not loaded)"}</option>`)}</select></label>
@@ -213,7 +213,7 @@ export function ChatPage({ S, ui }) {
         <button class="btn sm ghost end-f" onClick=${() => setShowSys(!showSys)}><${I} n="sliders-horizontal" />Settings</button>
         <button class="btn sm ghost end-f" aria-expanded=${String(showList)} disabled=${!saved.length} onClick=${() => setShowList(!showList)}>
           <${I} n="history" />${`Saved chats (${saved.length})`}</button>
-        <button class="btn sm ghost end-f" disabled=${busy || !msgs.length} onClick=${fresh}><${I} n="plus" />New chat</button>
+        <button class="btn sm ghost end-f" aria-keyshortcuts=${key("n")} disabled=${busy || !msgs.length} onClick=${fresh}><${I} n="plus" />New chat</button>
       </div>
       ${showSys && html`<div class="sysbox">
         <textarea class="inp ta" rows="3" placeholder="Instructions the model follows for this chat (a system prompt), e.g. Answer briefly, in English."
@@ -261,7 +261,7 @@ export function ChatPage({ S, ui }) {
         ${busy ? html`<button type="button" class="btn danger" onClick=${() => ctrl.current?.abort()}><${I} n="square" />Stop</button>`
           : html`<button class="btn primary" disabled=${!ready || (!input.trim() && !pic)}><${I} n="arrow-right" />Send</button>`}
       </form>
-    </section>
+    <//>
     <${Panel} id="c-speed" span=${12} title="Speed tests" icon="gauge"
       acts=${html`<button class="btn sm" disabled=${!ready || busy || ui.busy.has("speedtest")} onClick=${speed}>
         <${I} n="zap" />${ui.busy.has("speedtest") ? "Testing…" : `Test ${mObj ? mname(mObj) : ""}`}</button>`}>

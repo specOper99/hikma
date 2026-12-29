@@ -76,7 +76,7 @@ def test_the_power_calendar_of_the_demo_shows_a_pattern(world):
 def test_the_demo_server_serves_the_pages_and_refuses_other_sites():
     demo.DemoHandler.world = demo.World()
     srv = ThreadingHTTPServer(("127.0.0.1", 0), demo.DemoHandler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, args=(0.01,), daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     try:
         assert b"<title>Hikma" in urllib.request.urlopen(base + "/", timeout=5).read()

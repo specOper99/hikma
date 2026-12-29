@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from hikma import admin, llm, newer, system
+from hikma import admin, llm, newer, outside, system
 from hikma.util import HikmaError
 
 Room = namedtuple("Room", "total used free")
@@ -70,7 +70,7 @@ class Shop(BaseHTTPRequestHandler):
 def shop(machine, tmp_path, monkeypatch):
     Shop.files, Shop.mood = {"robin-Q4_K_M.gguf": MODEL, "mmproj-robin.gguf": VISION}, {}
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, args=(0.01,), daemon=True).start()
     models, comfy = tmp_path / "models", tmp_path / "comfy/models"
     (comfy / "loras").mkdir(parents=True)
     models.mkdir()
@@ -86,6 +86,7 @@ def shop(machine, tmp_path, monkeypatch):
         "DL_FILE": tmp_path / "downloads.json",
     }.items():
         monkeypatch.setattr(admin, name, value)
+    monkeypatch.setattr(outside, "may_ask", lambda url, hosts: True)  # the shop is on this machine; the list: test_security.py
     monkeypatch.setattr(newer, "ORIGINS", tmp_path / "origins.json", raising=False)
     monkeypatch.setattr(admin.Path, "home", lambda: tmp_path)  # no login of the owner's goes along
     monkeypatch.setattr(admin.time, "sleep", lambda s: None)
@@ -110,6 +111,7 @@ def finished(t=None):
     end = time.monotonic() + 10
     while t["ended"] is None and time.monotonic() < end:
         threading.Event().wait(0.01)
+    t["_h"].thread.join(5)  # it says that it ended before the list of downloads is on the disk
     return t
 
 
@@ -177,7 +179,7 @@ def test_a_refused_file_and_a_connection_that_never_works(shop, monkeypatch):
         raise ConnectionResetError("reset")
 
     files = admin.hf_files("maker/robin-gguf")["groups"][1]["files"]
-    monkeypatch.setattr(admin.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(outside, "ask", broken)
     t = admin.task("download", "x", admin._download, "maker/robin-gguf", files, "comfy:loras", "loras", None)
     assert "kept failing" in finished(t)["detail"] and admin.KEPT in t["detail"]
 

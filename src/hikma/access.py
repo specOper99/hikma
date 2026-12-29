@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import events, store
+from . import events, log, store
 from .config import ACCESS_LOCAL, ACCESS_USERS, DATA
 from .util import HikmaError
 
@@ -67,6 +67,7 @@ OPERATOR_ACTIONS = {
     "tool-answer",
     "tool-forget",
     "tool-upload",
+    "undo",  # its id is a secret that only who did the action was told
 }  # not "schedule-run": a scheduled item can be an admin's action (restart, updates), so running it now is one too
 # read-only routes that need more than viewer
 GET_ROLES = {
@@ -120,6 +121,49 @@ def user_role(login: str, owner: str | None) -> str | None:
     return role if role in ROLES else None
 
 
+# ---------- wrong tokens and keys ----------
+
+TRIES, WINDOW = 10, 60  # so many wrong ones in so many seconds, and the next ones are not looked at so soon
+_wrong: dict[str, list[float]] = {}
+
+
+def wrong(source: str, what: str = "token") -> int:
+    """Somebody sent a token or a key that is not one. Returns how many seconds they must wait, 0 for not yet.
+
+    A right token is let in all the same, so nobody can lock the owner out by guessing. Guessing 256 bits is hopeless
+    anyway; what this keeps small is the noise, and it tells the owner that somebody tries."""
+    now = time.time()
+    with _lock:
+        for k in [k for k, v in _wrong.items() if now - v[-1] > WINDOW]:
+            del _wrong[k]
+        if source not in _wrong and len(_wrong) >= 1000:
+            source = "others"
+        tries = _wrong[source] = [*(t for t in _wrong.get(source, [])[-TRIES:] if now - t < WINDOW), now]
+    if len(tries) == 1:
+        log.warning("access", f"a wrong {what} was refused", source=source)
+    if len(tries) == TRIES:
+        events.log_event("error", f"Somebody sent {TRIES} wrong {what}s within a minute", source)
+    return int(tries[0] + WINDOW - now) + 1 if len(tries) >= TRIES else 0
+
+
+MOST = {"POST": 120, "GET": 3000}  # requests a minute from one person, token or device; the busiest page stays far below
+_asked: dict[tuple[str, str], tuple[int, int]] = {}
+
+
+def too_many(who: str, method: str) -> int:
+    """Seconds to wait for somebody whose program asks without end; 0 while all is well."""
+    now = time.time()
+    minute, key = int(now // 60), (who, method)
+    with _lock:
+        for k in [k for k, (m, _) in _asked.items() if m != minute]:
+            del _asked[k]
+        n = _asked.get(key, (minute, 0))[1] + 1
+        _asked[key] = (minute, n)
+    if n == MOST[method] + 1:
+        log.warning("access", f"more than {MOST[method]} requests within a minute; the next ones wait", source=who)
+    return int(60 - now % 60) + 1 if n > MOST[method] else 0
+
+
 # ---------- API tokens ----------
 
 
@@ -135,13 +179,23 @@ def _save(items: list[dict]) -> None:
     store.write_json(_file(), items, backup=False)  # no version before: it could bring back a removed token
 
 
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+HASHES = {"sha256": lambda text: hashlib.sha256(text.encode()).hexdigest()}
+HASH = "sha256"  # for new tokens and keys; each one says how its own was made, so another can be put here later
+
+
+def hashed(token: str) -> dict:
+    """What is kept of a token: its hash, and how it was made."""
+    return {"hash": HASHES[HASH](token), "how": HASH}
+
+
+def is_token(kept: dict, token: str) -> bool:
+    make = HASHES.get(kept.get("how", "sha256"))
+    return bool(make) and hmac.compare_digest(kept.get("hash", ""), make(token))
 
 
 def tokens() -> list[dict]:
     """Tokens without their hashes, for the dashboard."""
-    return [{k: v for k, v in t.items() if k != "hash"} for t in _load()]
+    return [{k: v for k, v in t.items() if k not in ("hash", "how")} for t in _load()]
 
 
 def token_create(body: dict, source: str = "hikma") -> dict:
@@ -156,9 +210,7 @@ def token_create(body: dict, source: str = "hikma") -> dict:
         items = _load()
         if any(t["name"] == name for t in items):
             raise HikmaError("a token with that name already exists")
-        items.append(
-            {"id": secrets.token_hex(4), "name": name, "role": role, "hash": _hash(token), "created": time.time(), "last_used": None}
-        )
+        items.append({"id": secrets.token_hex(4), "name": name, "role": role, **hashed(token), "created": time.time(), "last_used": None})
         _save(items)
     events.log_event("action", f"Created API token '{name}' ({role})", source)
     return {"message": f"Token '{name}' created. Copy it now: it is shown only once.", "token": token}
@@ -179,11 +231,11 @@ def token_identity(header: str | None) -> dict | None:
     """{'role', 'who'} for a valid 'Bearer hk_...' header, else None."""
     if not header or not header.startswith("Bearer "):
         return None
-    h = _hash(header[7:].strip())
+    token = header[7:].strip()
     with _lock:
         items = _load()
         for t in items:
-            if hmac.compare_digest(t["hash"], h):
+            if is_token(t, token):
                 if not t.get("last_used") or time.time() - t["last_used"] > 60:
                     t["last_used"] = time.time()
                     _save(items)

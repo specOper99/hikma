@@ -142,10 +142,8 @@ def step(u: dict | None, now: float) -> None:
 
 def _loop() -> None:
     while True:
-        try:
+        with log.going_on("ups", "a reading failed"):  # a UPS that answers oddly must not stop the watching
             step(read_ups(), time.time())
-        except Exception as e:  # noqa: BLE001 - a UPS that answers oddly must not stop the watching
-            log.error("ups", "a reading failed", e)
         time.sleep(10 if _state["v"] else 60)
 
 

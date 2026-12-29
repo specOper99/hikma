@@ -9,10 +9,11 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
-from . import events, log, notify, ops, status, store, system, tailscale, tuning
+from . import admin, events, log, notify, ops, status, store, system, tailscale, tuning
 from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL, TAILSCALE
-from .util import BAD_DATA, NET_ERRORS, HikmaError, read, run
+from .util import BAD_DATA, NET_ERRORS, HikmaError, ask_here, read, run
 
 UP_KEEP = 7 * 1440
 
@@ -117,7 +118,7 @@ def uptime(rng="24h") -> dict:
 
 def _get(url, timeout=4) -> tuple:
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "hikma"}), timeout=timeout) as r:
+        with ask_here(urllib.request.Request(url, headers={"User-Agent": "hikma"}), timeout=timeout) as r:
             return r.status, r.read(4000)
     except urllib.error.HTTPError as e:
         return e.code, b""
@@ -249,12 +250,13 @@ def checks() -> dict:
         "Install a memory guard: see docs/strix-halo.md",
     )
     helper = os.path.exists(HELPER)
+    safe = helper and admin.root_only(HELPER)
     add(
         "Safety",
         "Root helper installed",
-        helper,
-        HELPER if helper else "missing",
-        None if helper else "sudo bash root/install.sh (from the Hikma folder)",
+        safe,
+        HELPER if safe else f"{HELPER} can be changed by somebody other than root" if helper else "missing",
+        None if safe else "sudo bash root/install.sh (from the Hikma folder)",
     )
     if "alerts" in SERVICES:
         nc = notify.notify_config()
@@ -297,6 +299,54 @@ def checks() -> dict:
             "bad": sum(1 for r in res if r["ok"] is False),
         },
     }
+
+
+_last: dict[str, Any] = {"v": None, "t": 0.0}  # what the checks said last, for the Overview
+CHECKS_OLD = 600  # seconds
+_checking = threading.Lock()
+
+
+def run_checks() -> dict:
+    """The checks, remembered."""
+    v = checks()
+    _last.update(v=v, t=time.time())
+    return v
+
+
+def _look_again() -> None:
+    if _checking.acquire(blocking=False):  # one round at a time
+        try:
+            run_checks()
+        finally:
+            _checking.release()
+
+
+def glance() -> dict:
+    """What needs a person, in a few numbers: the checks by group (from the last round; an old one is repeated in the
+    background, which takes some seconds), and what else went wrong. Each part says where to look, with the filter set."""
+    if time.time() - _last["t"] > CHECKS_OLD and not _checking.locked():
+        threading.Thread(target=_look_again, daemon=True).start()
+    s, day = status.cached_status(), time.time() - 86400
+    failed = [e for e in events.events(300) if e.get("kind") == "job_failed" and e["t"] > day]
+    asks = [r for r in (s.get("tools") or {}).get("running", []) if r.get("ask")]
+    lost = [t for t in s.get("tasks") or [] if t.get("status") == "failed"]
+    return glance_of(_last["v"], len(failed), len(asks), len(lost), len(admin._updates["items"]))
+
+
+def glance_of(found: dict | None, failed: int, asks: int, lost: int, updates: int) -> dict:
+    parts: dict[str, dict] = {}
+    for x in (found or {}).get("items", []):
+        p = parts.setdefault(x["group"], {"id": x["group"], "n": 0, "warn": 0, "bad": 0})
+        p["n"] += 1
+        p["warn"] += x["ok"] is None
+        p["bad"] += x["ok"] is False
+    tiles = [
+        {"id": "asks", "n": asks, "level": "warn", "href": "#tools"},
+        {"id": "failed", "n": failed, "level": "bad", "href": "#activity?events.f.kind=job_failed&events.f.when=day"},
+        {"id": "downloads", "n": lost, "level": "bad", "href": "#models"},
+        {"id": "updates", "n": updates, "level": "info", "href": "#system"},
+    ]
+    return {"t": (found or {}).get("t"), "parts": list(parts.values()), "tiles": [t for t in tiles if t["n"]]}
 
 
 BACKUP_PARTS = ("settings.json", "schedule.json", "notify.json", "webhooks.json", "templates.json")
@@ -414,7 +464,8 @@ ACTIONS = {
 
 GET = {
     "/api/uptime": lambda p: uptime(p.get("range", "24h")),
-    "/api/checks": lambda p: checks(),
+    "/api/checks": lambda p: run_checks(),
+    "/api/glance": lambda p: glance(),
     "/api/mute": lambda p: notify.mute_state(),
     "/api/backups": lambda p: backup_list(),
 }

@@ -12,7 +12,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from . import layout, tailscale, ups
+from . import admin, layout, tailscale, ups
 from .config import (
     CHAT_MODELS,
     COMFY_DIR,
@@ -95,6 +95,9 @@ def check_helper(path: str, exists: bool, status: str) -> dict:
         return item(
             "Hikma", "Root helper", None, "not installed (model installs, updates and restarts are off)", "sudo bash root/install.sh"
         )
+    if not admin.root_only(path):
+        said = f"{path} or its folder can be changed by somebody other than root, and it runs as root"
+        return item("Hikma", "Root helper", False, said, "sudo bash root/install.sh")
     last = (status.split() or ["?"])[-1]
     if last.isdigit() and int(last) < HELPER_VERSION:
         fix = "sudo bash root/install.sh"

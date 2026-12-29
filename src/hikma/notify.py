@@ -5,9 +5,9 @@ import threading
 import time
 import urllib.request
 
-from . import events, log, settings, store, tailscale, webhooks
+from . import events, log, settings, store, tailscale, undo, webhooks
 from .config import DATA, NTFY_URL, SHARES
-from .util import NET_ERRORS, HikmaError, http
+from .util import NET_ERRORS, HikmaError, ask_here, http
 
 NOTIFY_FILE = DATA / "notify.json"
 
@@ -62,7 +62,7 @@ def push(text, kind="test", title="Hikma") -> bool:
         headers["Click"] = address
     req = urllib.request.Request(f"{NTFY_LOCAL}/{c['topic']}", data=text.encode(), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with ask_here(req, timeout=5) as r:
             return r.status == 200
     except NET_ERRORS:
         return False
@@ -70,7 +70,7 @@ def push(text, kind="test", title="Hikma") -> bool:
 
 def maybe_push(kind, text, meta) -> None:
     """Send an event to the phone and to webhooks, unless it is muted or a job too short to matter."""
-    try:
+    with log.going_on("alerts", "an alert could not be sent"):  # alerts never break the action that caused them
         if kind not in NOTIFY_KINDS or is_muted(meta.get("key")):
             return
         c = notify_config()
@@ -81,8 +81,6 @@ def maybe_push(kind, text, meta) -> None:
         webhooks.send_all(kind, text)
         if c.get("enabled") and c.get("kinds", {}).get(kind, True):  # a kind added after the choices were saved is on
             threading.Thread(target=push, args=(text, kind), daemon=True).start()
-    except Exception as e:  # noqa: BLE001 - alerts never break the action that caused them
-        log.error("alerts", "an alert could not be sent", e)
 
 
 def notify_status() -> dict:
@@ -160,6 +158,8 @@ def mute_set(body, source="hikma") -> str:
         what = "all phone alerts"
     s["mute"] = m
     store.write_json(settings.SETTINGS_FILE, s)
+    if hours:
+        undo.offer(f"muted {what}", lambda: mute_set({"key": key, "hours": 0}, source))
     msg = f"Muted {what} for {hours:g} h" if hours else f"Unmuted {what}"
     events.log_event("action", msg, source)
     return msg

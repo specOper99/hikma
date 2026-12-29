@@ -5,6 +5,56 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
+### Added
+- **Answers where you acted.** What a button did is said beside it, not in a corner of the screen; it stays until you
+  close it when it went wrong, with the next step. Every error has a code, and says what to do next.
+- **Undo** for ten minutes after removing an output, a queued or held job, a template, a scheduled action, a webhook, a
+  tool or its runs, or muting alerts, in place of the question before it. What cannot be brought back still asks first.
+- **What runs, on every page**: one line at the top with the job's progress and the time it still needs.
+- **An Overview that starts with what needs a look**: the checks by group, and what failed, each with a link to it.
+- **A Simple view** (Customize) with only the pages for using the models, not for managing the machine.
+- **Keys for what a page does**, shown with `?`, besides the ones that change pages. They can be switched off.
+- **Your tools in your language**: `[tools.words.<language>]` in the settings translates what your own tools say.
+- **Service levels** on the Health page: how much of the time Hikma answered, how quick it was, what went on after a
+  restart, and whether a data file was lost, over thirty days, each with its goal. Time when the computer was off does
+  not count.
+- **The API as a promise.** [`docs/openapi.json`](docs/openapi.json) describes every request and answer, for programs
+  that read OpenAPI; [`docs/compatibility.md`](docs/compatibility.md) says what will not change without notice, and
+  how long the notice is.
+- **Releases anybody can check.** The files are built on two machines and must be the same byte for byte, signed with
+  a statement of where they come from, and come with a list of the parts that others made. How to check them:
+  [`docs/releasing.md`](docs/releasing.md).
+- [`docs/security.md`](docs/security.md): what Hikma defends against and what not, and the 253 requirements of
+  OWASP's ASVS 5.0 one by one, with the evidence.
+
+### Changed
+- **Unknown fields and parameters are refused**, with a list of what the action takes. A script with a misspelt field
+  was told that all is well before. An answer that is an error still has its `error` text, and now `code`, and `hint`
+  or `page` where they help.
+- Ten wrong tokens or keys within a minute make that sender wait; so do more than 120 changes or 3,000 reads.
+- The page runs only Hikma's own scripts and styles: the policy the browser gets allows nothing inline.
+- **The root helper is version 5.** It refuses a file outside the staging folder that is named with `..`, and
+  arguments that are too long or hold control characters. The one before goes on working; to update it run
+  `sudo bash root/install.sh`.
+- Words that count follow each language's own grammar (Arabic has six forms), and a name of a model or file keeps its
+  order inside Arabic, Kurdish and Urdu text.
+- Every button can be hit with a finger, and each page's code is fetched when it is opened.
+- **Pages open sooner on a slow line**, because the browser asks for all the parts at once, and what you read does not
+  jump when the numbers arrive.
+- `[dashboard] hsts = true` tells browsers to use only https for this machine's name. It is off, because it would hold
+  for every other port of that name too.
+- **For developers**: `scripts/mutation.py` breaks one small thing at a time in the files that decide who may do what
+  and that start programs, and looks whether a test notices. Lighthouse runs on every change. The tools of the tests
+  and of the build are pinned by their sums.
+
+### Fixed
+- **The Hugging Face token was sent along** to the file servers that Hugging Face redirects a download to. It goes to
+  huggingface.co only now.
+- A chat key's tokens were counted a moment after the answer left, so a quick second request could pass the daily limit.
+- The *Logs* page sat a few points further to the right than the other pages.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

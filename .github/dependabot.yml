@@ -1,4 +1,4 @@
-# Keeps the pinned actions current: one pull request a month with all of them. Hikma itself has no dependencies.
+# Keeps the pinned actions and the tools of the tests and the build current: one pull request a month for each. Hikma itself has no dependencies.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -7,4 +7,11 @@ updates:
       interval: monthly
     groups:
       actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule:
+      interval: monthly
+    groups:
+      tools:
         patterns: ["*"]

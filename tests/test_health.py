@@ -44,3 +44,27 @@ def test_a_restore_puts_back_only_what_saving_by_hand_would_allow():
     ):
         with pytest.raises(HikmaError):
             health.check_part("webhooks.json", hostile)
+
+
+def test_a_glance_counts_the_checks_by_group_and_says_only_what_went_wrong():
+    items = [{"group": "Network", "ok": True}, {"group": "Safety", "ok": None}, {"group": "Safety", "ok": False}]
+    g = health.glance_of({"t": 5, "items": items}, 2, 0, 0, 3)
+    assert g["parts"] == [{"id": "Network", "n": 1, "warn": 0, "bad": 0}, {"id": "Safety", "n": 2, "warn": 1, "bad": 1}]
+    assert [(t["id"], t["n"]) for t in g["tiles"]] == [("failed", 2), ("updates", 3)]
+    assert health.glance_of(None, 0, 0, 0, 0) == {"t": None, "parts": [], "tiles": []}
+
+
+def test_old_checks_are_repeated_in_the_background(monkeypatch):
+    import time
+
+    ran = []
+    monkeypatch.setattr(health, "_last", {"v": None, "t": 0.0})
+    monkeypatch.setattr(health, "checks", lambda: ran.append(1) or {"t": 1, "items": [{"group": "Network", "ok": True}]})
+    monkeypatch.setattr(health.status, "cached_status", lambda: {})
+    monkeypatch.setattr(health.events, "events", lambda n: [])
+    health.glance()
+    for _ in range(100):
+        if health._last["v"] and not health._checking.locked():
+            break
+        time.sleep(0.01)
+    assert health.glance()["parts"][0]["n"] == 1 and len(ran) == 1

@@ -1,9 +1,44 @@
 /* Hikma dashboard · overview.js */
 import { html, useState, useEffect, useRef, useMemo } from "./preact.js";
-import { Panel, Toggle, chip } from "./components.js";
+import { Box, Panel, Toggle, chip, useJSON } from "./components.js";
 import { DataList, Name, Rows, When } from "./list.js";
+import { Wait } from "./messages.js";
 import { ago, api, cap, clock, dur, EV, fmtN, GB, GiB, hasService, I, liveModel, loc, METRICS, mname, modeConfirm, modesFor, now, rgb, svcState, upFor,
   uptime } from "./lib.js";
+
+/* ---------------- what needs a look: the checks as a bar whose parts open their list, and a tile for what went wrong ---------------- */
+const TILES = { asks: ["message-circle", "Tools that need your answer"], failed: ["circle-x", "Jobs that failed today"],
+  downloads: ["download", "Downloads that failed"], updates: ["refresh-cw", "System updates to install"] };
+const checksOf = (group, state) => {
+  const p = new URLSearchParams();
+  if (group) p.set("checks.f.group", encodeURIComponent(group));
+  if (state) p.set("checks.f.state", state);
+  return "#health?" + p;
+};
+export function Attention({ span }) {
+  const [G, reload, err] = useJSON("glance", [], 60000);
+  useEffect(() => { if (G && !G.t) { const t = setTimeout(reload, 4000); return () => clearTimeout(t); } }, [G]);  // the first round of checks is on its way
+  const sum = (k) => G.parts.reduce((n, p) => n + p[k], 0);
+  return html`<${Panel} id="attention" span=${span} title="Needs a look" icon="heart-pulse"
+    acts=${G?.t && html`<a class="muted sm" href="#health"><${When} t=${G.t} /></a>`}>
+    ${!G ? html`<${Wait} cls="quiet mx" err=${err} again=${reload} />` : html`
+    ${G.t && html`<nav class="hbar" aria-label="Checks by group">${G.parts.map(p => {
+      const bad = p.bad + p.warn;
+      return html`<a key=${p.id} class=${p.bad ? "bad" : p.warn ? "warn" : "ok"} style=${{ "--n": p.n }} href=${checksOf(p.id, bad ? "bad,warn" : "")}>
+        <span class="hb" aria-hidden="true">${[["bad", p.bad], ["warn", p.warn], ["ok", p.n - bad]].map(([c, n]) => n > 0
+          && html`<i class=${c} style=${{ flex: n }}></i>`)}</span>
+        <b>${p.id}</b><small>${bad ? `${bad} of ${p.n} to look at` : "all fine"}</small></a>`;
+    })}</nav>`}
+    <div class="tiles">
+      ${G.t && sum("bad") > 0 && html`<a class="tile bad" href=${checksOf("", "bad")}><${I} n="triangle-alert" /><b class="num">${sum("bad")}</b>
+        <span>Checks with a problem</span></a>`}
+      ${G.tiles.map(t => html`<a class=${"tile " + t.level} href=${t.href} key=${t.id}><${I} n=${TILES[t.id][0]} /><b class="num">${t.n}</b>
+        <span>${TILES[t.id][1]}</span></a>`)}
+      ${!G.t ? html`<span class="muted sm">Checking…</span>` : !sum("bad") && !G.tiles.length
+        && html`<span class="allok"><${I} n="circle-check" c="ok" />${sum("warn") ? "No problems." : "Everything is fine."}</span>`}
+    </div>`}
+  <//>`;
+}
 
 /* ---------------- console (hero) ---------------- */
 export function Console({ S, ui, span }) {
@@ -30,7 +65,7 @@ export function Console({ S, ui, span }) {
     ["System RAM", m.ram.used / 2 ** 30, "GiB", 1, m.ram.used / m.ram.total * 100, 90, 97],
     ["CPU load", m.cpu.load, "", 1, Math.min(100, m.cpu.load / 32 * 100), 999, 999],
   ];
-  return html`<section class="panel console" id="p-console" data-span=${span} aria-label="Console">
+  return html`<${Box} at="p-console" id="p-console" cls="console" span=${span} label="Console">
     <div>
       <div class="lbl"><span>Mode</span></div>
       <div class="modes" role="group" aria-label="Mode">
@@ -66,13 +101,18 @@ export function Console({ S, ui, span }) {
           <div class="gauge"><i class=${lvl(pct || 0, w, b)} style=${{ width: Math.max(2, Math.min(100, pct || 0)) + "%" }}></i></div></div>`)}
       </div>
     </div>
-  </section>`;
+  <//>`;
 }
 
 /* ---------------- trends (uPlot small multiples, synced crosshair) ---------------- */
+let plots = null;  // the library that draws the charts, fetched with the first of them
+const library = () => plots ??= new Promise((good, bad) => document.head.append(
+  Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/static/vendor/uplot.css" }),
+  Object.assign(document.createElement("script"), { src: "/static/vendor/uplot.js", onload: good, onerror: bad })));
 export function Chart({ metric, data, stamp }) {
-  const box = useRef(), plot = useRef(), [hover, setHover] = useState(null);
+  const box = useRef(), plot = useRef(), latest = useRef(), [hover, setHover] = useState(null);
   const series = useMemo(() => [data.map(r => r[0]), data.map(r => r[metric.k])], [data, metric.k]);
+  latest.current = series;
   useEffect(() => {
     const [ar, ag, ab] = rgb("--accent"), accent = `rgb(${ar},${ag},${ab})`;
     const faint = `rgb(${rgb("--faint")})`, line = `rgb(${rgb("--line2")})`;
@@ -92,10 +132,15 @@ export function Chart({ metric, data, stamp }) {
       series: [{}, { stroke: accent, width: 2, fill, points: { show: false } }],
       hooks: { setCursor: [(u) => setHover(u.cursor.idx == null ? null : u.cursor.idx)] },
     };
-    plot.current = new uPlot(opts, series, box.current);
-    const ro = new ResizeObserver(() => plot.current.setSize({ width: box.current.clientWidth, height: 96 }));
-    ro.observe(box.current);
-    return () => { ro.disconnect(); plot.current.destroy(); };
+    let gone = false, ro = null;
+    library().then(() => {
+      if (gone) return;
+      opts.width = box.current.clientWidth;
+      plot.current = new uPlot(opts, latest.current, box.current);
+      ro = new ResizeObserver(() => plot.current.setSize({ width: box.current.clientWidth, height: 96 }));
+      ro.observe(box.current);
+    }, () => { plots = null; });
+    return () => { gone = true; ro?.disconnect(); plot.current?.destroy(); plot.current = null; };
   }, [stamp]);
   useEffect(() => { plot.current && plot.current.setData(series); }, [series]);
   const i = hover ?? series[1].length - 1;
@@ -126,7 +171,6 @@ export function Trends({ H, prefs, ui, span, stamp }) {
 /* ---------------- jobs & gallery ---------------- */
 export function Jobs({ S, ui, span }) {
   const c = S.comfy, cs = S.services.find(v => v.name === "comfyui");
-  const p = c.progress;
   const acts = html`
     ${c.up && html`<button class="btn sm" disabled=${ui.busy.has("comfyfree") || c.running > 0 || c.pending > 0}
         title=${c.running ? "Wait for the job to finish" : "Unload ComfyUI's models now to free memory for chat"}
@@ -134,12 +178,6 @@ export function Jobs({ S, ui, span }) {
     ${c.up && cs && cs.url && html`<a class="btn sm primary" href=${cs.url} target="_blank" rel="noopener"><${I} n="external-link" />Open ComfyUI</a>`}`;
   return html`<${Panel} id="jobs" span=${span} title="Gallery" icon="image" acts=${acts}>
     ${!c.up ? html`<div class="empty"><span class="led"></span>ComfyUI is stopped. Start it in Services or switch to Video mode.</div>`
-      : false ? html`<div class="job">
-          <div class="top-line"><span class="led warn blink"></span><b>Generating${c.model ? " · " + c.model : ""}</b>
-            ${c.pending ? html`<span class="tag">${c.pending} waiting</span>` : null}</div>
-          <div class="track"><i style=${{ width: (p ? p.step / p.total * 100 : 2) + "%" }}></i></div>
-          <div class="steps-line"><span>${p ? `step ${p.step}/${p.total}` : "starting…"}${c.elapsed ? ` · ${dur(c.elapsed)} in` : ""}</span>
-            <span>${p && p.eta != null ? `~${dur(p.eta)} left` : ""}</span></div></div>`
       : (S.outputs || []).length === 0 ? html`<div class="empty">Nothing made yet. Finished images and videos appear here.</div>` : null}
     ${(S.outputs || []).length > 0 && html`<div class="gallery">
       ${S.outputs.map(o => {
@@ -214,9 +252,7 @@ export function VideoSide({ S, ui }) {
       ${queued.length > 0 && html`<span class="tag">${queued.length} queued</span>`}
       <span class="grow"></span>
       ${queued.length > 0 && html`<button class="btn sm ghost danger" disabled=${ui.busy.has("comfy-clear")}
-        onClick=${() => ui.act("comfy-clear", "comfy-clear", {},
-          { title: "Clear the queue?", text: `${queued.length} waiting job${queued.length > 1 ? "s are" : " is"} removed. The running job continues.`,
-            yes: "Clear queue", danger: true })}><${I} n="eraser" />Clear queue</button>`}
+        onClick=${() => ui.act("comfy-clear", "comfy-clear", {})}><${I} n="eraser" />Clear queue</button>`}
     </div>
     ${run ? html`<div class="jobcard">
         <div class="jc-top"><span class="led warn blink"></span><${I} n=${kindIcon[run.kind] || "image"} />
@@ -257,9 +293,9 @@ export function VideoSide({ S, ui }) {
 }
 
 export function Now({ S, ui, span }) {
-  return html`<section class=${"panel now" + (hasService(S, "comfyui") ? "" : " single")} id="p-now" data-span=${span} aria-label="Now running">
+  return html`<${Box} at="p-now" id="p-now" cls=${"now" + (hasService(S, "comfyui") ? "" : " single")} span=${span} label="Now running">
     <${ChatSide} S=${S} ui=${ui} />${hasService(S, "comfyui") && html`<${VideoSide} S=${S} ui=${ui} />`}
-  </section>`;
+  <//>`;
 }
 
 /* ---------------- chat models ---------------- */
@@ -386,8 +422,8 @@ export function Alerts({ S, ui, span }) {
   const n = S.notify;
   if (!n) return null;
   const onPhone = /Android/i.test(navigator.userAgent);
-  const copy = (t, what) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => ui.toast(`${what} copied`),
-    () => ui.toast(t));
+  const copy = (t, what) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => ui.say(`${what} copied`),
+    () => ui.say(t));
   const b = ui.busy.has("notify");
   return html`<${Panel} id="alerts" span=${span} title="Phone alerts" icon="bell"
       acts=${html`<span class="tag ${!n.server_up ? "bad" : n.enabled ? "ok" : ""}">${!n.server_up ? "server stopped" : n.enabled ? "on" : "off"}</span>`}>
@@ -454,7 +490,7 @@ curl -s ${o}/api/status
 curl -s -X POST ${o}/api/mode -H 'X-Hikma: 1' \\
      -H 'Content-Type: application/json' -d '{"mode":"video"}'`;
   return html`<${Panel} id="help" span=${span} title="Command line & API" icon="terminal"
-      acts=${html`<button class="btn sm ghost" onClick=${() => navigator.clipboard?.writeText(text).then(() => ui.toast("Copied"))}>
+      acts=${html`<button class="btn sm ghost" onClick=${() => navigator.clipboard?.writeText(text).then(() => ui.say("Copied"))}>
         <${I} n="copy" />Copy</button>`}>
     <p class="pnote">Any Claude session on this machine can run <code class="mono">hikma</code>. From other devices: Tailscale SSH, or the web API.</p>
     <pre class="code" role="group" aria-label="Command line & API" tabindex="0">${text}</pre>

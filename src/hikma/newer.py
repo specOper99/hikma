@@ -22,12 +22,11 @@ import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import admin, booking, events, llm, status, store
+from . import admin, booking, events, llm, outside, status, store, undo
 from .config import DATA, EVENTS, LLAMA
 from .util import NET_ERRORS, HikmaError, http, tail_text
 
@@ -165,9 +164,8 @@ class Run:
         self.requests = 0
 
     def _http(self, url: str, timeout: int = 20) -> Any:
-        req = urllib.request.Request(url, headers=admin.hf_headers())
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with outside.ask(url, admin.hf_headers(), timeout=timeout) as r:
                 left = re.search(r"r=(\d+);t=(\d+)", r.headers.get("RateLimit") or "")
                 if left and int(left.group(1)) < 15:  # nearly at the limit: wait for the window to end
                     if self.task:
@@ -715,9 +713,8 @@ CARD_PROMPT = (
 
 
 def card_text(repo: str, limit: int = 6000) -> str:
-    req = urllib.request.Request(f"{HF}/{repo}/raw/main/README.md", headers=admin.hf_headers())
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with outside.ask(f"{HF}/{repo}/raw/main/README.md", admin.hf_headers(), timeout=20) as r:
             text = r.read(200_000).decode(errors="replace")
     except NET_ERRORS:
         return ""
@@ -864,6 +861,10 @@ def hide(body: dict, source: str = "hikma") -> str:
         else:
             hidden.pop(key, None)
         _save(STATE, cur)
+    done = "Hid a newer model" if body.get("on", True) else "Put a newer model back on the list"
+    events.log_event("action", f"{done}: {key.partition(':')[2]}", source)
+    if body.get("on", True):
+        undo.offer("hid a newer model", lambda: hide({"key": key, "on": False}, source))
     return "Hidden" if body.get("on", True) else "Shown again"
 
 

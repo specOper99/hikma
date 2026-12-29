@@ -1,11 +1,10 @@
 /* Hikma dashboard · pages/gallery.js: what was made: the cards, one result in full, and the page with all of them. */
 import { html, useState, useEffect } from "../preact.js";
-import { Modal, useJSON } from "../components.js";
+import { Box, Model3D, Modal, useJSON } from "../components.js";
 import { ListBar, ListState, Name, Pager, When, serverPages, useView } from "../list.js";
 import { active } from "../listcore.js";
 import { Compare } from "./compare.js";
-import { Model3D } from "../viewer3d.js";
-import { ago, api, GB, go, I, KIND_ICON, loc } from "../lib.js";
+import { key, ago, api, GB, go, I, KIND_ICON, loc } from "../lib.js";
 
 export function Card({ it, onOpen, selecting, selected, onSelect, v }) {
   const [bad, setBad] = useState(false);
@@ -28,10 +27,9 @@ export function Viewer({ it, ui, onClose, onChanged }) {
   const src = "/api/output?f=" + encodeURIComponent(it.rel);
   const asTemplate = async () => {
     const d = await api("template", { file: it.rel });
-    if (d.ok) { ui.toast(d.message); onClose(); go("create"); } else ui.toast(d.error, true);
+    if (d.ok) { onClose(); go("create"); } ui.say(d);
   };
-  const del = () => ui.act("del:" + it.rel, "output-delete", { files: [it.rel] },
-    { title: "Move to the trash?", text: it.rel + " goes to the server's Trash, where it can be restored.", yes: "Move to trash", danger: true })
+  const del = () => ui.act("del:" + it.rel, "output-delete", { files: [it.rel] })
     .then(() => { onClose(); onChanged && onChanged(); });
   /* the first look at a 3D model leaves its picture for the Gallery card, if the card has none yet; a model that was
      turned over leaves its new picture in place of the old one */
@@ -60,7 +58,7 @@ export function Viewer({ it, ui, onClose, onChanged }) {
             .map(([k, x]) => html`<div key=${k}><span>${k}</span><code>${x}</code></div>`)}</div>
         ${it.prompt && html`<div class="vprompt"><span>Prompt</span><p>${it.prompt}</p>
           <button class="btn sm ghost" onClick=${() => {
-            navigator.clipboard?.writeText(it.prompt); ui.toast("Prompt copied");
+            navigator.clipboard?.writeText(it.prompt); ui.say("Prompt copied");
           }}><${I} n="copy" />Copy</button></div>`}
         <div class="vacts">
           <a class="btn sm" href=${src} download=${it.rel.split("/").pop()}><${I} n="download" />Download</a>
@@ -90,17 +88,14 @@ export function GalleryPage({ ui }) {
   const p = G ? serverPages(G.count, page, view.size) : null;
   useEffect(() => { if (p && page > p.page) setPage(p.page); }, [p?.pages]);
   useEffect(() => { const t = setTimeout(() => setQQ(view.q), 300); return () => clearTimeout(t); }, [view.q]);
-  const del = () => ui.act("bulkdel", "output-delete", { files: [...sel] }, { title: `Move ${sel.size} file${sel.size > 1 ? "s" : ""} to the trash?`,
-    text: "They go to the server's Trash, where they can be restored.", yes: "Move to trash", danger: true }).then(() => {
-      setSel(new Set()); setSelecting(false); reload();
-    });
+  const del = () => ui.act("bulkdel", "output-delete", { files: [...sel] }).then(() => { setSel(new Set()); setSelecting(false); reload(); });
   const picked = (G?.items || []).filter(it => sel.has(it.rel));
   const two = sel.size === 2 && picked.length === 2 && picked[0].type === picked[1].type && ["image", "video"].includes(picked[0].type)
     ? [...picked].sort((x, y) => x.mtime - y.mtime) : null;
   return html`<div class="grid page">
     <div class="pagehead"><h1>Gallery</h1>
       <p class="muted">${G ? `${G.count} file${G.count === 1 ? "" : "s"} · ${GB(G.bytes)} in ~/Pictures/AI` : "Everything ComfyUI has made."}</p></div>
-    <section class="panel" data-span="12">
+    <${Box} at="gallery-1">
       <div class="dl gal">
         <${ListBar} label="Gallery" rows=${[]} cols=${GCOLS} filters=${filters} view=${view} change=${move} base=${base} always cards>
           ${selecting ? html`<button type="button" class="btn sm" disabled=${!two} title="Choose two pictures or two videos to see them one over the other"
@@ -109,7 +104,7 @@ export function GalleryPage({ ui }) {
               <button type="button" class="btn sm ghost" onClick=${() => {
               setSelecting(false); setSel(new Set());
             }}>Done</button>`
-            : html`<button type="button" class="btn sm ghost" onClick=${() => setSelecting(true)}><${I} n="circle-check" />Select</button>`}<//>
+            : html`<button type="button" class="btn sm ghost" aria-keyshortcuts=${key("s")} onClick=${() => setSelecting(true)}><${I} n="circle-check" />Select</button>`}<//>
         ${ListState({ items: G && (G.all ?? G.count) ? G.items.length || active(view) ? [1] : [] : G ? [] : null, shown: G?.items.length, error: err,
           retry: reload, view, change: move, empty: "Nothing made yet." })
           || html`<div class="cards">${G.items.map(it => html`<${Card} key=${it.rel} it=${it} selecting=${selecting} selected=${sel.has(it.rel)}
@@ -118,7 +113,7 @@ export function GalleryPage({ ui }) {
             })} v=${pics[it.rel]} onOpen=${() => ui.setMedia2({ ...it, _reload: reload, _pictured: () => setPics(p => ({ ...p, [it.rel]: Date.now() }))
               })} />`)}</div>`}
         ${p && html`<${Pager} p=${p} total=${G.count} view=${view} change=${move} setPage=${setPage} label="Gallery" />`}</div>
-    </section>
+    <//>
     ${cmp && html`<${Compare} items=${cmp} onClose=${() => setCmp(null)} />`}
   </div>`;
 }

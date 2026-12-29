@@ -26,6 +26,7 @@ DEFAULTS: dict[str, Any] = {
         "data_dir": "~/.local/share/hikma",
         "outputs_dir": "~/Pictures/AI",
         "default_model": "",  # empty: the first model in the presets file
+        "hsts": False,  # tell browsers to use only https for this machine's name, on every port
     },
     "chat": {  # llama.cpp `llama-server` in router mode
         "url": "http://127.0.0.1:1234",
@@ -79,6 +80,7 @@ DEFAULTS: dict[str, Any] = {
         "auto_resume": True,
         "editor_dirs": [],
         "lists": {},  # choices that live on the machine: [tools.lists.<name>] folder = "...", or command = [...]
+        "words": {},  # what your tools say, in other languages: [tools.words.ar] "Idea to film" = "..."
         "list": [],
     },  # largest file sent to a tool; carry on after a power cut
 }
@@ -120,6 +122,7 @@ _d, _c, _s, _u, _o, _a, _t, _adm = (CFG[k] for k in ("dashboard", "chat", "speec
 
 # --- dashboard ---
 DASH_PORT: int = int(_d["port"])
+HSTS: bool = bool(_d["hsts"])
 DASH_UNIT: str = _d["unit"]
 DATA: Path = _p(_d["data_dir"])
 EVENTS = DATA / "events.jsonl"

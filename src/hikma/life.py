@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from http.server import HTTPServer
 
-from . import log
+from . import levels, log
 
 PING = 20  # seconds between two signs of life
 SAVE_WITHIN = 3.0  # seconds for everything that is saved at the end
@@ -65,8 +65,10 @@ def watch(port: int, first_look: Callable[[], bool], sleep: Callable[[float], No
     _state["ready"] = True
     log.info("server", "ready", seconds=round(time.monotonic() - began, 1))
     while not _state["stopping"]:
-        if answers(port):
+        well = answers(port)
+        if well:
             tell_systemd("WATCHDOG=1")
+        levels.beat(well)
         sleep(PING)
 
 
@@ -74,10 +76,8 @@ def save_all(savers: list[Callable[[], None]], within: float = SAVE_WITHIN) -> b
     """Run every saver at once and wait for them, but not longer than `within`. One that fails does not stop another."""
 
     def one(fn: Callable[[], None]) -> None:
-        try:
+        with log.going_on("server", "something could not be saved at the end", what=fn.__name__):  # the others still have to be saved
             fn()
-        except Exception as e:  # noqa: BLE001 - the others still have to be saved
-            log.error("server", "something could not be saved at the end", e, what=fn.__name__)
 
     threads = [threading.Thread(target=one, args=(fn,), daemon=True) for fn in savers]
     end = time.monotonic() + within

@@ -94,6 +94,10 @@ function Theme({ prefs, ui }) {
     <${Pick} label="Motion" value=${prefs.motion} onPick=${(motion) => set({ motion })} options=${[["auto", "Auto"], ["reduced", "Reduced"]]} />
     <div class="setting"><span>Colours for kinds<small>A colour each for pictures, video, sound, 3D and text. Off: only their icons.</small></span>
       <${Toggle} checked=${prefs.kinds} label="Colours for kinds" onChange=${(kinds) => set({ kinds })} /></div>
+    <${Pick} label="Pages" hint="Simple: Overview, Chat, Create, Gallery and Tools." value=${prefs.view} onPick=${(view) => set({ view })}
+      options=${[["full", "All"], ["simple", "Simple"]]} />
+    <div class="setting"><span>Single-key shortcuts<small>Press ? for the list. Ctrl K works also without them.</small></span>
+      <${Toggle} checked=${prefs.keys} label="Single-key shortcuts" onChange=${(keys) => set({ keys })} /></div>
     <div class="setting"><span>Only on this device<small>
       ${prefs.ownTheme ? "This device keeps a theme of its own." : "Your theme is saved with your login, so every device you use shows it."}</small></span>
       <${Toggle} checked=${prefs.ownTheme} label="Only on this device" onChange=${ui.ownTheme} /></div>`;
@@ -161,9 +165,9 @@ export function Sheet({ prefs, ui, actions, onClose }) {
       <div class="setting"><span>Desktop notifications<small>When this page is open: finished videos and problems.</small></span>
         <${Toggle} checked=${notifOn} label="Desktop notifications" onChange=${async (on) => {
           if (!on) return set({ notify: false });
-          if (!("Notification" in window)) return ui.toast("This browser doesn't support notifications.", true);
+          if (!("Notification" in window)) return ui.say("This browser doesn't support notifications.", true);
           const p = await Notification.requestPermission();
-          if (p !== "granted") ui.toast("Notifications are blocked for this site in your browser settings.", true);
+          if (p !== "granted") ui.say("Notifications are blocked for this site in your browser settings.", true);
           set({ notify: p === "granted" });
         }} /></div>
     </div>

@@ -31,6 +31,8 @@ THEME: dict[str, tuple] = {
     "corners": ("look", "sharp", "soft", "round"),
     "motion": ("auto", "reduced"),
     "kinds": (True, False),
+    "view": ("full", "simple"),  # which pages the menu shows
+    "keys": (True, False),  # shortcuts of a single key
 }
 COLOUR = re.compile(r"#[0-9a-f]{6}")
 _lock = threading.Lock()

@@ -74,8 +74,7 @@ function Webhooks({ ui }) {
           ${h.last.ok ? "delivered" : "failed, " + h.last.detail}</span></span>` : html`<span class="faint">–</span>` }]}
       acts=${h => [{ label: "Test", text: true, disabled: ui.busy.has("hooktest"), run: () => ui.act("hooktest", "webhook-test", { id: h.id }).then(reload) },
         { label: "Edit", icon: "pencil", run: () => edit(h) },
-        { label: "Delete", icon: "trash-2", danger: true, run: () => ui.act("hookdel", "webhook-delete", { id: h.id },
-          { title: `Delete the webhook "${h.name}"?`, text: "Alerts stop going there.", yes: "Delete", danger: true }).then(reload) }]} /><//>`;
+        { label: "Delete", icon: "trash-2", danger: true, run: () => ui.act("hookdel", "webhook-delete", { id: h.id }).then(reload) }]} /><//>`;
 }
 
 /* ---------------- setup check and version (System page) ---------------- */

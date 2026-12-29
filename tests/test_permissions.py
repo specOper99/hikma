@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from hikma import access, actions, chatkeys, metrics, server, services, status, studio, tailscale, tools
+from hikma import accepts, access, actions, chatkeys, metrics, server, services, status, studio, tailscale, tools
+from test_accepts import example
 
 TS = {"dns": "box.tail1234.ts.net", "owner": "owner@example.com"}
 PEOPLE = {"viewer": "friend@example.com", "operator": "helper@example.com", "admin": TS["owner"]}
@@ -45,7 +46,7 @@ def srv():
     for path in list(actions.GET_ROUTES):
         mp.setitem(actions.GET_ROUTES, path, lambda p, path=path: reached.append(path) or {"reached": path})
     s = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
+    threading.Thread(target=s.serve_forever, args=(0.01,), daemon=True).start()
     yield s.server_address[1], reached
     s.shutdown()
     mp.undo()
@@ -84,7 +85,9 @@ def test_reading(srv, path, role):
 def test_acting(srv, name, role):
     port, reached = srv
     reached.clear()
-    code, _, body = ask(port, "POST", f"/api/{name}", person(role) | {"X-Hikma": "1"}, '{"theme": {}}')
+    code, _, body = ask(
+        port, "POST", f"/api/{name}", person(role) | {"X-Hikma": "1"}, json.dumps(example(accepts.BODIES.get(name, accepts.table())))
+    )
     needed = "operator" if name == "chat-stream" else access.action_role(name)
     if may(role, needed):
         assert code == 200, body

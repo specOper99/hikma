@@ -80,14 +80,12 @@ def _record() -> None:
         old.unlink()
     n = 0
     while True:
-        try:
+        with log.going_on("blackbox", "a reading failed"):  # the recorder must never stop because of one bad reading
             line = json.dumps(reading(system.quick(), status.LATEST, read("/proc/pressure/memory", "") or "", time.time()))
             store.append_line(path, line)  # on the disk before going on: this may be the last line this run ever writes
             n += 1
             if n % 400 == 0:
                 trim(path)
-        except Exception as e:  # noqa: BLE001 - the recorder must never stop because of one bad reading
-            log.error("blackbox", "a reading failed", e)
         time.sleep(INTERVAL)
 
 

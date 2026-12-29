@@ -217,6 +217,20 @@ folders whose programs you are content to see started from the dashboard: a tool
 machine as you, with what people type into its form. Tools made on the page are kept in the data folder
 (`tools/made.json`); those from the settings file cannot be changed on the page.
 
+## Your tools in other languages
+
+Hikma never translates the names you give your tools. If people use the dashboard in another language, say yourself
+what a tool, its fields, hints and choices are called there:
+
+```toml
+[tools.words.ar]
+"Idea to film" = "من فكرة إلى فيلم"
+"Scenes" = "المشاهد"
+```
+
+The left side is the text exactly as the tool says it. What is left out stays as it is, and the program always gets the
+original choice. The languages are `ar`, `ckb`, `fr`, `tr` and `ur`.
+
 ## How a tool runs
 
 Where the user's systemd manager is available (the usual case), each run is its own transient unit named

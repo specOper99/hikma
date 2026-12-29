@@ -158,3 +158,16 @@ def sweep(folder: Path, now: float | None = None) -> int:
                 p.unlink()
                 n += 1
     return n
+
+
+def lost(folder: Path, since: float = 0) -> list[Path]:
+    """Of those, the ones that no version before could stand in for: what they held is gone."""
+
+    def saved(p: Path) -> bool:
+        try:
+            _parse(p.with_name(p.name.removesuffix(".damaged") + ".bak"))
+            return True
+        except (OSError, ValueError):
+            return False
+
+    return [p for p in damaged(folder) if p.stat().st_mtime >= since and not saved(p)]

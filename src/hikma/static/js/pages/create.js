@@ -1,22 +1,23 @@
 /* Hikma dashboard · pages/create.js: a new picture, video, sound or 3D model from a saved workflow. */
 import { html, useState, useEffect } from "../preact.js";
-import { NumberInput, Panel, useJSON } from "../components.js";
+import { Box, NumberInput, Panel, useJSON } from "../components.js";
 import { DataList, Name } from "../list.js";
 import { usualText } from "./now.js";
 import { api, clock, I, KIND_ICON, Kind, liveModel, lsGet, lsSet, modeConfirm, riskText, now, takeGoto } from "../lib.js";
+import { Wait } from "../messages.js";
 import { Card } from "./gallery.js";
 
 export function ImageField({ f, value, onChange, ui, up }) {
   const [prev, setPrev] = useState(null), [busy, setBusy] = useState(false);
   const pick = async (file) => {
     if (!file) return;
-    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) return ui.toast("Use a PNG, JPEG or WebP image", true);
-    if (file.size > 25 * 2 ** 20) return ui.toast("Images up to 25 MB", true);
+    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) return ui.say("Use a PNG, JPEG or WebP image", true);
+    if (file.size > 25 * 2 ** 20) return ui.say("Images up to 25 MB", true);
     setBusy(true); setPrev(URL.createObjectURL(file));
     const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(file); });
     const d = await api("comfy-upload", { name: file.name, data });
     setBusy(false);
-    d.ok ? onChange(d.message) : ui.toast(d.error, true);
+    d.ok ? onChange(d.message) : ui.say(d);
   };
   return html`<div class="field"><span>${f.label}</span>
     <label class=${"drop" + (up ? "" : " off")} onDragOver=${e => e.preventDefault()} onDrop=${e => { e.preventDefault(); pick(e.dataTransfer.files[0]); }}>
@@ -32,7 +33,7 @@ const KNOWN = { "Batch size": { min: 1, max: 16, step: 1, look: "stepper" }, "St
   "Denoise": { min: 0, max: 1, step: 0.05, look: "slider" } };
 const SHAPES = [["Wide", 16, 9], ["Tall", 9, 16], ["Square", 1, 1], ["Photo", 3, 2], ["Portrait", 2, 3]];
 export function CreatePage({ S, ui }) {
-  const [Tp, reload] = useJSON("templates", [], 0);
+  const [Tp, reload, err] = useJSON("templates", [], 0);
   const [sel, setSel] = useState(() => takeGoto()?.template || lsGet("hikma.tpl", null));
   const [v, setV] = useState({}), [more, setMore] = useState(false), [count, setCount] = useState(1), [fixed, setFixed] = useState({});
   const up = S.comfy?.up;
@@ -42,7 +43,7 @@ export function CreatePage({ S, ui }) {
   const [fit] = useJSON(t ? "create-fit?template=" + t.id : null, [t?.id, S.comfy?.job_id, liveModel(S)?.id], 20000);
   const tight = fit && fit.known && !fit.fits;
   useEffect(() => { if (t) { lsSet("hikma.tpl", t.id); setV({}); setFixed({}); } }, [t?.id]);
-  if (!Tp) return html`<div class="pagemsg">Loading…</div>`;
+  if (!Tp) return html`<${Wait} err=${err} again=${reload} />`;
   const f = t?.fields;
   const val = (k, d) => v[k] ?? d;
   const main = f?.texts.find(x => !x.negative), neg = f?.texts.filter(x => x.negative) || [], other = f?.texts.filter(x => x !== main && !x.negative) || [];
@@ -59,7 +60,7 @@ export function CreatePage({ S, ui }) {
     ui.act("create", "create", { template: t.id, texts, numbers, images, seeds, count, force: !!tight },
       tight ? { title: "Not enough free memory", text: fit.text, yes: "Queue anyway", danger: true } : null);
   };
-  const tplAct = (body, confirm) => ui.act("tpl:" + t.id, "template", { id: t.id, ...body }, confirm).then(reload);
+  const tplAct = (body) => ui.act("tpl:" + t.id, "template", { id: t.id, ...body }).then(reload);
   /* a width and a height become shapes of about the size the workflow was saved with; frames with a frame rate become seconds */
   const one = (label) => { const xs = (f?.numbers || []).filter(x => x.label === label); return xs.length === 1 ? xs[0] : null; };
   const W = one("Width"), Hn = one("Height"), Ln = one("Length (frames)"), Fp = one("Frames per second");
@@ -76,7 +77,7 @@ export function CreatePage({ S, ui }) {
     <div class="tplrow" data-span="12" role="tablist" aria-label="Templates">
       ${Tp.map(x => html`<button role="tab" aria-selected=${String(x.id === t?.id)} class="tpl" key=${x.id} onClick=${() => setSel(x.id)}>
       <${Kind} k=${x.kind} /><span><b>${x.name}</b><small>${x.models[0] || ""}</small></span>${x.favorite && html`<${I} n="star" />`}</button>`)}</div>
-    ${t && html`<section class="panel" data-span="12">
+    ${t && html`<${Box} at="create-1">
       <div class="ph"><h2><${I} n=${KIND_ICON[t.kind] || "image"} />${t.name}</h2><div class="acts">
         <button class="btn sm icon ghost" title=${t.favorite ? "Unpin" : "Pin to the front"} aria-label="Favourite"
           onClick=${() => tplAct({ favorite: !t.favorite })}><${I} n=${t.favorite ? "pin-off" : "pin"} /></button>
@@ -85,8 +86,7 @@ export function CreatePage({ S, ui }) {
           if (n) tplAct({ name: n });
         }}><${I} n="pencil" /></button>
         <button class="btn sm icon ghost danger" title="Delete template" aria-label="Delete template"
-          onClick=${() => tplAct({ delete: true }, { title: "Delete this template?", text: t.name + ". Your images and videos are not touched.", yes: "Delete",
-          danger: true })}><${I} n="trash-2" /></button></div></div>
+          onClick=${() => tplAct({ delete: true })}><${I} n="trash-2" /></button></div></div>
       <p class="pnote">${[t.models.join(", "), t.loras.length ? "LoRA: " + t.loras.join(", ") : null, t.source ? "from " + t.source
         : null].filter(Boolean).join(" · ")}</p>
       ${tight && html`<div class="alert warn memwarn"><${I} n="triangle-alert" /><span>${fit.text}</span>
@@ -141,7 +141,7 @@ export function CreatePage({ S, ui }) {
           <label class="field sm-f"><span>Start at</span><input class="inp" type="time" value=${at} onInput=${e => setAt(e.currentTarget.value)} /></label>
           <button class="btn" disabled=${!/^\d\d:\d\d$/.test(at) || ui.busy.has("create")} onClick=${() => submit(at)}>
             <${I} n="hourglass" />Hold until then</button></div>`}
-      </div></section>`}
+      </div><//>`}
     ${H && H.length > 0 && html`<${Panel} id="cr-held" span=${12} title="Waiting for their time" icon="hourglass">
       <${DataList} id="held" label="Waiting for their time" items=${H} sort="time" rowKey=${h => h.id} rowName=${h => h.title} cols=${[
           { id: "name", label: "What", main: true, get: h => h.title, cell: h => html`<${Name} b=${h.title} data />` },

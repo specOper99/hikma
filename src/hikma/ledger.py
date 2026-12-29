@@ -27,7 +27,7 @@ _clock: dict = {"last": None}
 
 def short(signature: str | None) -> str:
     """A workflow's signature is long; rows carry a short mark of it."""
-    return hashlib.sha1((signature or "").encode()).hexdigest()[:12] if signature else ""
+    return hashlib.sha1((signature or "").encode(), usedforsecurity=False).hexdigest()[:12] if signature else ""
 
 
 def _rows() -> list[dict]:

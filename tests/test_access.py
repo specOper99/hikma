@@ -25,7 +25,7 @@ def srv(tmp_data, monkeypatch):
     access.OPERATOR_ACTIONS.add("test-op")
     monkeypatch.setitem(actions.ACTIONS, "test-admin", lambda b, src: calls.append(("admin", src)) or "done")
     s = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
+    threading.Thread(target=s.serve_forever, args=(0.01,), daemon=True).start()
     yield s.server_address[1], calls
     s.shutdown()
     access.OPERATOR_ACTIONS.discard("test-op")
@@ -157,3 +157,81 @@ def test_the_phone_alert_address_is_only_for_admins():
     assert access.redact(full, "admin") is full and access.redact({"a": 1}, "viewer") == {"a": 1}
     assert access.redact(full, "operator") == {"notify": {"enabled": True}, "a": 1} and full["notify"]["topic"] == "secret"
     assert access.redact({"notify": None}, "viewer") == {"notify": {}}
+
+
+@pytest.fixture
+def counts(monkeypatch):
+    """Counting by a clock that the test sets, with what was written to the log and to the activity."""
+    now, said, logged = [1000.0], [], []
+    monkeypatch.setattr(access.time, "time", lambda: now[0])
+    monkeypatch.setattr(access.events, "log_event", lambda kind, text, source, meta=None: said.append((kind, text, source)))
+    monkeypatch.setattr(access.log, "warning", lambda part, msg, **f: logged.append((msg, f["source"])))
+    return type("Counts", (), {"now": now, "said": said, "logged": logged})
+
+
+def test_ten_wrong_tokens_within_a_minute_make_their_sender_wait(counts):
+    waits = []
+    for i in range(10):
+        counts.now[0] = 1000.0 + i
+        waits.append(access.wrong("100.64.0.9"))
+    assert waits == [0] * 9 + [52], "the tenth waits until the first is a minute old"
+    assert counts.said == [("error", "Somebody sent 10 wrong tokens within a minute", "100.64.0.9")]
+    assert counts.logged == [("a wrong token was refused", "100.64.0.9")], "one line, not ten"
+    assert access.wrong("100.64.0.10", "chat key") == 0, "somebody else does not wait"
+    assert counts.logged[-1] == ("a wrong chat key was refused", "100.64.0.10")
+    access.wrong("100.64.0.9")
+    assert len(counts.said) == 1, "the owner is told once"
+
+
+def test_wrong_tokens_are_forgotten_after_a_minute(counts):
+    for _ in range(9):
+        access.wrong("a")
+    counts.now[0] += 60
+    assert access.wrong("a") == 0 and len(access._wrong["a"]) == 1
+    counts.now[0] += 60.5
+    access.wrong("b")
+    assert set(access._wrong) == {"b"}
+
+
+def test_wrong_tokens_from_countless_places_do_not_fill_the_memory(counts):
+    for i in range(1000):
+        access.wrong(f"place {i}")
+    assert len(access._wrong) == 1000 and "others" not in access._wrong
+    access.wrong("place 5")
+    assert len(access._wrong["place 5"]) == 2, "a known place goes on being counted by itself"
+    access.wrong("one more")
+    assert len(access._wrong["others"]) == 1 and "one more" not in access._wrong
+
+
+@pytest.mark.parametrize(("method", "most"), [("POST", 120), ("GET", 3000)])
+def test_a_program_that_asks_without_end_waits_for_the_next_minute(counts, method, most):
+    counts.now[0] = 1210.0  # ten seconds into a minute
+    assert [access.too_many("me", method) for _ in range(most)] == [0] * most
+    assert counts.logged == []
+    assert [access.too_many("me", method) for _ in range(2)] == [51, 51]
+    assert counts.logged == [(f"more than {most} requests within a minute; the next ones wait", "me")]
+    assert access.too_many("you", method) == 0
+    counts.now[0] = 1260.0
+    assert access.too_many("me", method) == 0 and set(access._asked) == {("me", method)}
+
+
+def test_what_a_viewer_may_do_too():
+    assert {n: access.action_role(n) for n in ("prefs", "page-error", "mode", "token-create")} == {
+        "prefs": "viewer", "page-error": "viewer", "mode": "operator", "token-create": "admin",
+    }  # fmt: skip
+
+
+def test_what_is_kept_of_a_token_and_what_is_said(tmp_data, monkeypatch, counts):
+    monkeypatch.setattr(access, "DATA", tmp_data)
+    made = access.token_create({"name": " " + "n" * 60 + "cut off", "role": "viewer"}, "me")
+    assert len(made["token"]) == 3 + 43
+    [t] = access.tokens()
+    assert t == {"id": t["id"], "name": "n" * 60, "role": "viewer", "created": 1000.0, "last_used": None} and len(t["id"]) == 8
+    header = "Bearer " + made["token"]
+    for later, kept in ((0, 1000.0), (60, 1000.0), (60.5, 1060.5)):  # written once a minute, not at every request
+        counts.now[0] = 1000.0 + later
+        assert access.token_identity(header) == {"role": "viewer", "who": "token " + "n" * 60}
+        assert access.tokens()[0]["last_used"] == kept
+    assert access.token_revoke({"id": t["id"]}, "me") == f"Token '{'n' * 60}' revoked"
+    assert [x[1:] for x in counts.said] == [(f"Created API token '{'n' * 60}' (viewer)", "me"), (f"Revoked API token '{'n' * 60}'", "me")]
+    assert access.token_identity(header) is None and not list(tmp_data.glob("tokens.json.bak")), "no older version could bring it back"

@@ -5,7 +5,7 @@ import secrets
 import time
 import urllib.parse
 
-from . import booking, events, ledger, preview
+from . import booking, events, ledger, preview, undo
 from .config import COMFY, COMFY_LOG, COMFY_UNIT, OUTPUT_TYPES, OUTPUTS
 from .util import BAD_DATA, HikmaError, http, run, tail_text
 
@@ -211,6 +211,18 @@ def comfy_jobs() -> dict | None:
     return {"jobs": jobs, "done": done[:8]}
 
 
+def _queue_again(items: list) -> str:
+    """Put jobs that were taken off ComfyUI's queue back: [number, id, graph, extra data, ...] each, at the place they had."""
+    booking.check("Queuing a job")
+    for it in sorted(items, key=lambda it: it[0]):
+        extra = it[3] if len(it) > 3 and isinstance(it[3], dict) else {}
+        body = {"prompt": it[2], "number": it[0], "client_id": extra.get("client_id") or preview.CLIENT, "extra_data": extra}
+        r = http(COMFY + "/prompt", body, timeout=10)
+        if not isinstance(r, dict) or not r.get("prompt_id"):
+            raise HikmaError(f"ComfyUI did not accept the job: {r}")
+    return "Back in the queue" if len(items) == 1 else f"{len(items)} jobs are back in the queue"
+
+
 def comfy_cancel(job_id, source="hikma") -> str:
     q = http(COMFY + "/queue", timeout=2)
     if not isinstance(q, dict):
@@ -224,6 +236,7 @@ def comfy_cancel(job_id, source="hikma") -> str:
         return "Stopping the running job (it ends after the current step)"
     if job_id in pending:
         http(COMFY + "/queue", {"delete": [job_id]}, timeout=10)
+        undo.offer("removed a queued ComfyUI job", lambda: _queue_again([it for it in q["queue_pending"] if it[1] == job_id]))
         events.log_event("action", "Removed a queued ComfyUI job", source)
         return "Removed the job from the queue"
     raise HikmaError("that job is no longer running or queued")
@@ -237,6 +250,7 @@ def comfy_clear(source="hikma") -> str:
     if not n:
         return "Nothing is waiting in the queue"
     http(COMFY + "/queue", {"clear": True}, timeout=10)
+    undo.offer("cleared the ComfyUI queue", lambda: _queue_again(q["queue_pending"]))
     events.log_event("action", f"Cleared {n} queued ComfyUI job{'s' if n != 1 else ''}", source)
     return f"Removed {n} queued job{'s' if n != 1 else ''}; the running job continues"
 

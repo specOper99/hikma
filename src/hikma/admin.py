@@ -15,12 +15,11 @@ import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 from pathlib import Path
 from typing import IO, Any
 
-from . import comfy, events, llm, log, services, store, system
+from . import comfy, events, levels, llm, log, outside, services, store, system
 from .config import APT_LOG, CHAT_MODELS, COMFY_DIR, COMFY_MODELS, DATA, HELPER, LLAMA_DIR, SPEECH_UNIT, STAGING
 from .util import BAD_DATA, NET_ERRORS, HikmaError, run
 
@@ -90,6 +89,7 @@ def task(kind, title, fn, *args) -> dict:
                 t["log"] = (t["log"] + [line])[-200:]
 
         cancelled = False
+        thread: threading.Thread
 
     handle = T()
     t["_h"] = handle
@@ -117,7 +117,8 @@ def task(kind, title, fn, *args) -> dict:
         if kind == "download":
             save_downloads()
 
-    threading.Thread(target=runner, daemon=True).start()
+    handle.thread = threading.Thread(target=runner, daemon=True)
+    handle.thread.start()
     return t
 
 
@@ -145,6 +146,7 @@ def task_clear(source="hikma", ids=None) -> str:
         for tid in gone:
             del TASKS[tid]
     save_downloads()
+    events.log_event("action", f"Cleared {len(gone)} finished task(s) from the list", source)
     return "Finished tasks cleared" if ids is None else f"{len(gone)} removed from the list"
 
 
@@ -269,6 +271,17 @@ def preset_remove(pid, delete_files=False, source="hikma") -> str:
 
 
 PRESET_EXTRA = ("lora", "spec-type", "spec-draft-n-max", "spec-draft-ngl", "reasoning-budget")
+
+
+def root_only(path: str) -> bool:
+    """Whether only root can change this program, and put another in its place. It runs as root, so it must be so."""
+    try:
+        found = [os.stat(p) for p in (path, os.path.dirname(os.path.realpath(path)))]
+    except OSError:
+        return False
+    return all(s.st_uid == 0 and not s.st_mode & 0o022 for s in found)
+
+
 SETTINGS_HELPER = 4  # the root helper version that can change a preset and install a chat template
 TEMPLATE_MAX = 256 * 1024
 
@@ -406,9 +419,8 @@ def hf_headers() -> dict:
 
 
 def hf_get(url, timeout=20) -> Any:
-    req = urllib.request.Request(url, headers=hf_headers())
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with outside.ask(url, hf_headers(), timeout=timeout) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise HikmaError(
@@ -552,16 +564,19 @@ def resume_interrupted(delay: float = 15, waits: tuple = RESUME_WAITS) -> None:
                 body = resume_body(t)
                 t["interrupted"] = False
                 if not body:
+                    levels.went_on(lost=1)
                     continue
                 try:
                     download_start(body, "restart")
                     t["detail"] = "stopped by a restart; resumed as a new task"
+                    levels.went_on(kept=1)
                 except HikmaError as e:
                     if str(e).startswith("could not reach") and wait is not None:
                         t["interrupted"], offline = True, True
                         t["detail"] = "stopped by a restart; waiting for the internet to come back"
                     else:
                         t["detail"] = f"stopped by a restart; could not resume: {e}"
+                        levels.went_on(lost=1)
             save_downloads()
             if not offline or wait is None:
                 break
@@ -643,7 +658,8 @@ def download_start(body, source="hikma") -> str:
 
 
 def _download(t, repo, files, target, subdir, preset) -> str:
-    job = STAGING / ("dl-" + hashlib.sha1((repo + "|" + "|".join(f["path"] for f in files)).encode()).hexdigest()[:12])
+    what = "|".join([repo, *(f["path"] for f in files)])
+    job = STAGING / ("dl-" + hashlib.sha1(what.encode(), usedforsecurity=False).hexdigest()[:12])
     job.mkdir(parents=True, exist_ok=True)
     lock = lock_job(job)  # held until this function returns
     try:
@@ -722,8 +738,8 @@ def _fetch(t, repo: str, f: dict, part: _Part, before: int, total: int) -> None:
         tries += 1
         start = part.have
         try:
-            req = urllib.request.Request(url, headers={**hf_headers(), **({"Range": f"bytes={start}-"} if start else {})})
-            with urllib.request.urlopen(req, timeout=60) as r, open(part.path, "ab" if start else "wb") as out:
+            headers = {**hf_headers(), **({"Range": f"bytes={start}-"} if start else {})}
+            with outside.ask(url, headers, timeout=60) as r, open(part.path, "ab" if start else "wb") as out:
                 if start and r.status != 206:  # the server sends the whole file again
                     part.start_over(out)
                     start = 0

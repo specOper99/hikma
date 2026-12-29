@@ -10,15 +10,26 @@
 <link rel="icon" href="/icon.svg">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="preload" href="/static/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/jetbrains-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/vendor/uplot.css">
+<script src="/static/js/first.js"></script>
 <link rel="stylesheet" href="/static/css/app.css">
 <script src="/static/js/theme.js"></script>
+<script defer fetchpriority="high" src="/static/vendor/preact-htm.js"></script>
+<link rel="modulepreload" href="/static/js/app.js">
+<link rel="modulepreload" href="/static/js/preact.js">
+<link rel="modulepreload" href="/static/js/actions.js">
+<link rel="modulepreload" href="/static/js/lib.js">
+<link rel="modulepreload" href="/static/js/i18n.js">
+<link rel="modulepreload" href="/static/js/components.js">
+<link rel="modulepreload" href="/static/js/messages.js">
+<link rel="modulepreload" href="/static/js/overview.js">
+<link rel="modulepreload" href="/static/js/list.js">
+<link rel="modulepreload" href="/static/js/listcore.js">
+<link rel="modulepreload" href="/static/js/palette.js">
+<link rel="modulepreload" href="/static/js/pages/power.js">
+<link rel="modulepreload" href="/static/js/shell.js">
 </head>
 <body>
 <div id="app"><div id="boot">Connecting…</div></div>
-<script src="/static/vendor/preact-htm.js"></script>
-<script src="/static/vendor/uplot.js"></script>
 <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

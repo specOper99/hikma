@@ -64,7 +64,7 @@ def _watch(boot: str) -> None:
 
     key, last = None, None
     while True:
-        try:
+        with log.going_on("recovery", "what runs could not be noted"):  # never stop remembering because of one bad answer
             latest = status.LATEST
             if latest and not ups.shutting_down():
                 c = latest.get("comfy") or {}
@@ -77,8 +77,6 @@ def _watch(boot: str) -> None:
                 if now != key:
                     _save("state.json", {"boot": boot, "t": round(time.time()), **last})
                     key = now
-        except Exception as e:  # noqa: BLE001 - never stop remembering because of one bad answer
-            log.error("recovery", "what runs could not be noted", e)
         time.sleep(CHECK)
 
 
