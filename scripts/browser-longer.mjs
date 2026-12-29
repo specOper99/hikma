@@ -43,7 +43,8 @@ const LOOK = `(() => { const out = [], seen = (e) => e.checkVisibility({ checkOp
 const ONE_WORD = /^[^\s]*[\d_./@:\\-][^\s]*$/, DATE = /^(?:\p{L}{2,9}\.?,? )?\d{1,2}(?: \p{L}{3,9}\.?|:\d\d)(?:[ ,]+(?:à )?[\d:]+)*$/u;
 const NAMES = /^(?:[\W\d]*(?:GiB|MiB|KiB|kWh|RPM|tok\/s|MB\/s|Hikma|GPU|CPU|PID|GHz|Docker|ffmpeg|NVMe SSD|SATA SSD|hikma [a-z-]+|[a-z-]+ = [a-z]+|NPU|RAM|USB|API|ComfyUI|Open WebUI|Tailscale|Hugging Face|GitHub|ntfy|llama\.cpp)[\W\d]*)+$/;
 
-/* The dialogs, where the longest sentences are: Customize, Actions, all pages, and a question before something is stopped */
+/* The dialogs, where the longest sentences are: Customize, Actions, all pages, and a question before something is stopped.
+   What opens each is a fixed selector without quotes: it goes into the page's code as it is. */
 const DIALOGS = [["Customize", "header .btn.icon.ghost"], ["Actions", ".cmdk"], ["More", ".navmore"], ["a question", "#p-services .btn.danger"]];
 
 export function longerTests({ send, evaluate, until, fail, open, visit, SIZES, PAGES, onEvent }) {
@@ -64,7 +65,7 @@ export function longerTests({ send, evaluate, until, fail, open, visit, SIZES, P
       for (const page of PAGES) { await visit(page, `longer ${lang} ${size.name} ${page}`); visits++; await note(page); }
       await visit("overview", `longer ${lang} ${size.name} dialogs`);
       for (const [name, opener] of DIALOGS) {
-        if (!await evaluate(`(() => { const b = document.querySelector(${JSON.stringify(opener)}); if (!b?.checkVisibility()) return false; b.click(); return true; })()`)) continue;
+        if (!await evaluate(`(() => { const b = document.querySelector("${opener}"); if (!b?.checkVisibility()) return false; b.click(); return true; })()`)) continue;
         await until(`document.querySelector("dialog[open]")`, `${name} in the made-up language`);
         await note(name);
         await evaluate(`document.querySelector("dialog[open]").dispatchEvent(new Event("cancel", { cancelable: true })), document.querySelector("dialog[open]")?.close()`);

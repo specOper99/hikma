@@ -44,7 +44,7 @@ const chrome = spawn(chromePath, ["--headless=new", `--remote-debugging-port=${C
   "--disable-gpu", "--enable-unsafe-swiftshader", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 
 let ws, id = 0;
-const waiting = new Map(), errors = [], failures = [], events = {};
+const waiting = new Map(), errors = [], failures = [], events = new Map();
 const send = (method, params = {}) => new Promise((res, rej) => { waiting.set(++id, [res, rej]); ws.send(JSON.stringify({ id, method, params })); });
 const evaluate = async (expression) => {
   const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -698,7 +698,7 @@ try {
   ws.addEventListener("message", (e) => {
     const m = JSON.parse(e.data), w = waiting.get(m.id);
     if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); }
-    else if (events[m.method]) events[m.method](m.params);
+    else if (events.has(m.method)) events.get(m.method)(m.params);
     else if (m.method === "Runtime.exceptionThrown") errors.push("script error: " + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split("\n")[0]);
     else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push("console error: " + m.params.args.map(a => a.value ?? a.description ?? "").join(" ").slice(0, 200));
     else if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push(`${m.params.entry.text.slice(0, 160)} ${m.params.entry.url || ""}`);
@@ -735,7 +735,7 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
     await open({ lang, scheme: "dark" }, size);
     for (const page of PAGES) { await visit(page, `${lang} ${size.name} ${page}`); visits++; }
   }
-  if (!site && part("longer")) visits += await longerTests({ send, evaluate, until, fail, open, visit, SIZES, PAGES, onEvent: (name, f) => { events[name] = f; } })(join(root, "src/hikma/static/js/i18n"));
+  if (!site && part("longer")) visits += await longerTests({ send, evaluate, until, fail, open, visit, SIZES, PAGES, onEvent: (name, f) => events.set(name, f) })(join(root, "src/hikma/static/js/i18n"));
   if (site) {
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
     errors.length = 0;
