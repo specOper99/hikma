@@ -405,6 +405,8 @@ def door(h, method: str) -> None:
                 _tokens(json.loads(raw), seen)
             except ValueError:
                 pass
+            passed = False
+            count(key["id"], seen[0], seen[1])  # before the answer: who asks again at once meets the limit
             return h.send(r.status, raw, kind.split(";")[0].strip())
         _pass_stream(h, r, hide_usage, seen)
     except (BrokenPipeError, ConnectionResetError):

@@ -294,6 +294,20 @@ def test_the_command_line_makes_lists_and_stops_keys(door, monkeypatch, capsys):
     assert cli.main(["chat-key", "remove", "phone app"]) == 0 and ask(door, "GET", "/v1/models", key)[0] == 401
 
 
+def test_an_answer_is_counted_before_it_is_sent(door, monkeypatch):
+    key, sent = make(daily=40), []
+    real = server.Handler.send
+
+    def send(self, code, *more, **kw):
+        sent.append((code, chatkeys.view()["keys"][0]["today"]))
+        return real(self, code, *more, **kw)
+
+    monkeypatch.setattr(server.Handler, "send", send)
+    assert ask(door, "POST", "/v1/chat/completions", key, CHAT)[0] == 200
+    assert sent == [(200, {"requests": 1, "tokens": 42})], "once, and already there when the answer leaves"
+    assert ask(door, "POST", "/v1/chat/completions", key, CHAT)[0] == 429
+
+
 def raw(door, text: bytes) -> tuple[int, str]:
     """A request written by hand, for what no proper client would send."""
     import socket

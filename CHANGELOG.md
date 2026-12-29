@@ -50,6 +50,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Fixed
 - **The Hugging Face token was sent along** to the file servers that Hugging Face redirects a download to. It goes to
   huggingface.co only now.
+- A chat key's tokens were counted a moment after the answer left, so a quick second request could pass the daily limit.
 - The *Logs* page sat a few points further to the right than the other pages.
 
 ## [0.8.0] - 2026-12-28
