@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
 ### Added
 - **What 1.x keeps, written down and tested**: API routes, commands and options, settings, what a tool prints, webhooks and
   the assistant's tools ([`docs/compatibility.md`](docs/compatibility.md), [`docs/promises.json`](docs/promises.json)).
@@ -28,7 +30,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - What a service does, and the size and speed of a model, were cut off on the Overview; two marks beside each other
   ran into each other on the Models page, and long names under the phone's buttons.
 - Prompts, device names and file kinds were looked up in the language file; names stay as they are now.
-
 
 ## [0.9.0] - 2026-12-29
 

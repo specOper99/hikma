@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Hikma",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "summary": "A dashboard for a local AI server",
   "description": "Written by scripts/openapi.py. Stable through 1.x: docs/compatibility.md.",
   "license": {
