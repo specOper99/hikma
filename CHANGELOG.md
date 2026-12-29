@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Links in the notes of a release on GitHub lead to the documents of that version; they led nowhere.
+
 ## [1.0.0] - 2026-12-29
 
 ### Added
