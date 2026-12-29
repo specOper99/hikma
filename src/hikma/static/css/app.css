@@ -1236,6 +1236,7 @@ dialog.compare:not([open]) { display: none; }
 :root[data-motion="reduced"] .spin, :root[data-motion="reduced"] .btn[aria-busy="true"]::after { animation: blink 2s ease-in-out infinite !important; }
 .btn[aria-busy="true"]::after { content: ""; flex: none; width: 1em; height: 1em; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .9s linear infinite; }
 .btn.icon[aria-busy="true"] > .i { display: none; }
+.roomy { min-height: 100vh; }
 .waits { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; min-height: 3em; } .waits p { margin: 0; }
 .waits.quiet, .waits.sm { justify-content: flex-start; }
 @media (max-width: 700px) { .says { bottom: calc(76px + env(safe-area-inset-bottom)); } dialog .says { bottom: 0; } }

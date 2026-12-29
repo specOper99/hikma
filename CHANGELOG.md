@@ -39,6 +39,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Words that count follow each language's own grammar (Arabic has six forms), and a name of a model or file keeps its
   order inside Arabic, Kurdish and Urdu text.
 - Every button can be hit with a finger, and each page's code is fetched when it is opened.
+- **Pages open sooner on a slow line**, because the browser asks for all the parts at once, and what you read does not
+  jump when the numbers arrive.
 - `[dashboard] hsts = true` tells browsers to use only https for this machine's name. It is off, because it would hold
   for every other port of that name too.
 - **For developers**: `scripts/mutation.py` breaks one small thing at a time in the files that decide who may do what

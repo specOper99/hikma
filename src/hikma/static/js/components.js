@@ -143,8 +143,12 @@ export function layout(list) {
   return out;
 }
 
+/* An answer that was asked for before the page was drawn: its panel starts full, and nothing below it has to move. */
+const had = new Map();
+export const have = (path, answer) => had.set(path, answer);
+const take = (path) => { const d = had.get(path); had.delete(path); return d ?? null; };
 export function useJSON(path, deps, every) {
-  const [d, setD] = useState(null), [err, setErr] = useState(null);
+  const [d, setD] = useState(() => take(path)), [err, setErr] = useState(null);
   const load = useCallback(async () => {
     if (path == null) return;  // nothing to ask for yet
     try {
@@ -186,3 +190,6 @@ export function Seg({ value, options, onChange, label }) {
 export function Stat({ k, v, sub }) {
   return html`<div class="stat"><small>${k}</small><b class="num">${v}</b>${sub && html`<span class="muted sm">${sub}</span>`}</div>`;
 }
+/* the same tiles while their numbers are on the way, so that nothing below them moves when they come */
+export const StatsSoon = ({ names, err }) => html`<div class="stats" data-span="12">${names.map(k => html`<${Stat} key=${k} k=${k} v="–"
+  sub=${err ? "not known" : "Checking…"} />`)}</div>`;

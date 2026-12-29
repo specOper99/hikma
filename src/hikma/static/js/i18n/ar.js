@@ -2394,6 +2394,7 @@ export default {
   "\"{a}\" must be one of {b}": "يجب أن تكون قيمة \"{a}\" واحدة من: {b}",
   "\"{a}\" must be text": "يجب أن تكون قيمة \"{a}\" نصًا",
   "could not restore from the trash: {a}": "تعذرت الاستعادة من سلة المهملات: {a}",
+  "not known": "غير معروف",
 };
 
 /* counted words, one form for each kind of number: "{0:day}" in a phrase (i18n.js says how) */

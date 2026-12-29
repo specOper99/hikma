@@ -105,9 +105,13 @@ export function Console({ S, ui, span }) {
 }
 
 /* ---------------- trends (uPlot small multiples, synced crosshair) ---------------- */
+let plots = null;  // the library that draws the charts, fetched with the first of them
+const library = () => plots ??= new Promise((good, bad) => document.head.append(
+  Object.assign(document.createElement("script"), { src: "/static/vendor/uplot.js", onload: good, onerror: bad })));
 export function Chart({ metric, data, stamp }) {
-  const box = useRef(), plot = useRef(), [hover, setHover] = useState(null);
+  const box = useRef(), plot = useRef(), latest = useRef(), [hover, setHover] = useState(null);
   const series = useMemo(() => [data.map(r => r[0]), data.map(r => r[metric.k])], [data, metric.k]);
+  latest.current = series;
   useEffect(() => {
     const [ar, ag, ab] = rgb("--accent"), accent = `rgb(${ar},${ag},${ab})`;
     const faint = `rgb(${rgb("--faint")})`, line = `rgb(${rgb("--line2")})`;
@@ -127,10 +131,15 @@ export function Chart({ metric, data, stamp }) {
       series: [{}, { stroke: accent, width: 2, fill, points: { show: false } }],
       hooks: { setCursor: [(u) => setHover(u.cursor.idx == null ? null : u.cursor.idx)] },
     };
-    plot.current = new uPlot(opts, series, box.current);
-    const ro = new ResizeObserver(() => plot.current.setSize({ width: box.current.clientWidth, height: 96 }));
-    ro.observe(box.current);
-    return () => { ro.disconnect(); plot.current.destroy(); };
+    let gone = false, ro = null;
+    library().then(() => {
+      if (gone) return;
+      opts.width = box.current.clientWidth;
+      plot.current = new uPlot(opts, latest.current, box.current);
+      ro = new ResizeObserver(() => plot.current.setSize({ width: box.current.clientWidth, height: 96 }));
+      ro.observe(box.current);
+    }, () => { plots = null; });
+    return () => { gone = true; ro?.disconnect(); plot.current?.destroy(); plot.current = null; };
   }, [stamp]);
   useEffect(() => { plot.current && plot.current.setData(series); }, [series]);
   const i = hover ?? series[1].length - 1;

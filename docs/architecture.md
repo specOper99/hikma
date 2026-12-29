@@ -52,6 +52,9 @@ Conventions:
   ES module. No bundler, no npm install: edit a file and reload.
 - `js/lib.js` (helpers, preferences, constants) → `js/components.js` (shared pieces) → `js/overview.js`
   (Overview panels) and `js/pages/*.js` (one file per group of pages) → `js/app.js` (routing, header, sidebar).
+- **What a page needs is asked for at once.** `index.html` names every module that `js/app.js` imports, and `js/first.js` adds
+  those of the page at this address and the first answers of the server; `scripts/check-imports.mjs` fails when a list is not
+  what the modules import. A panel whose data is on the way keeps its place (`StatsSoon`, `.roomy`), so nothing jumps.
 - **Every list is a `DataList`** from `js/list.js`: say its columns, its first sort and its filters, and it sorts,
   searches, filters, pages, stacks on a narrow screen and remembers how it was left (in the address and in the
   browser). `js/listcore.js` holds the logic without a page, tested by `tests/js/list.test.mjs`; `scripts/check-js.mjs`

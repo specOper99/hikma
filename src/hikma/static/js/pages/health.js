@@ -1,6 +1,6 @@
 /* Hikma dashboard · pages/health.js */
 import { html, useState } from "../preact.js";
-import { Box, Panel, Seg, Stat, useJSON } from "../components.js";
+import { Box, Panel, Seg, Stat, StatsSoon, useJSON } from "../components.js";
 import { DataList, Name, Rows } from "../list.js";
 import { key, clock, dur, EV, I, loc, now, tstamp } from "../lib.js";
 import { Wait } from "../messages.js";
@@ -60,16 +60,17 @@ export function HealthPage({ S, ui }) {
   const again = async () => { setRunning(true); await rerun(); setRunning(false); };
   return html`<div class="grid page">
     <div class="pagehead"><h1>Health</h1><p class="muted">Is everything working, and has it been? Checks run when you open this page.</p></div>
-    ${C && html`<div class="stats" data-span="12">
+    ${!C ? html`<${StatsSoon} names=${["Checks passed", "Warnings", "Problems", "Overall"]} err=${cerr} />` : html`<div class="stats" data-span="12">
       <${Stat} k="Checks passed" v=${`${C.summary.ok} / ${C.items.length}`} sub=${"ran " + clock(C.t)} />
       <${Stat} k="Warnings" v=${C.summary.warn} sub=${C.summary.warn ? "worth a look" : "none"} />
       <${Stat} k="Problems" v=${C.summary.bad} sub=${C.summary.bad ? "need attention" : "none"} />
-      <${Stat} k="Overall" v=${C.summary.bad ? "Attention" : C.summary.warn ? "Mostly fine" : "All good"} sub=${"checked " + C.items.length + " things"} />
-    </div>`}
+      <${Stat} k="Overall" v=${C.summary.bad ? "Attention" : C.summary.warn ? "Mostly fine" : "All good"}
+        sub=${"checked " + C.items.length + " things"} /></div>`}
     <${Panel} id="hl-checks" span=${12} title="Checks" icon="circle-check"
       acts=${html`<button class="btn sm" aria-keyshortcuts=${key("r")} disabled=${running}
         onClick=${again}><${I} n="refresh-cw" />${running ? "Checking…" : "Run again"}</button>`}>
-      <${CheckList} id="checks" label="Checks" items=${C && C.items} error=${cerr} retry=${again} words=${{ ok: "passed", warn: "warning", bad: "problem" }} />
+      <div class=${C || cerr ? "" : "roomy"}><${CheckList} id="checks" label="Checks" items=${C && C.items} error=${cerr}
+        retry=${again} words=${{ ok: "passed", warn: "warning", bad: "problem" }} /></div>
       ${C?.items.some(x => x.group === "Strix Halo tuning")
         && html`<p class="pnote"><a class="doclink" href="guide.html?doc=strix-halo" target="_blank"
         rel="noopener noreferrer">Why the Strix Halo settings, with sources</a></p>`}

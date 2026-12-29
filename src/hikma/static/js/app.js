@@ -2,7 +2,7 @@
 import { html, render, useState, useEffect, useRef, useMemo, useCallback } from "./preact.js";
 import { buildActions } from "./actions.js";
 import { initLang, lang, setOwn } from "./i18n.js";
-import { Confirm, Guard, Logs, Mark, Media, Modal, layout } from "./components.js";
+import { Confirm, Guard, Logs, Mark, Media, Modal, have, layout } from "./components.js";
 import { I, PAGES, api, cap, loadPrefs, modeConfirm, single, now, pageOf, pagesFor, panelsFor, savePrefs, theme } from "./lib.js";
 import { Activity, Alerts, Attention, Console, Help, Jobs, Models, Network, Now, Services, Storage, Trends, activityLine } from "./overview.js";
 import { LOST, Says, ahead, busyHere, follow, here, later, say, pageTurned } from "./messages.js";
@@ -52,7 +52,12 @@ export function App() {
   }, []);
   const refresh = useCallback(async () => {
     try {
-      const r = await fetch("/api/status", { cache: "no-store" }); if (!r.ok) throw 0; setS(await r.json());
+      const first = globalThis.hikmaFirst; globalThis.hikmaFirst = null;  // asked for by first.js
+      if (first) {
+        const s = await first.status, g = first.glance && await Promise.race([first.glance.catch(() => null), new Promise(f => setTimeout(f, 500))]);
+        if (g) have("glance", g);
+        setS(s);
+      } else { const r = await fetch("/api/status", { cache: "no-store" }); if (!r.ok) throw 0; setS(await r.json()); }
       setOk(Date.now());
     } catch (e) { tick(x => x + 1); }
   }, []);

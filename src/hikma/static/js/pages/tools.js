@@ -432,7 +432,7 @@ function Picker({ tools, runs, sel, onPick }) {
       onInput=${e => setQ(e.currentTarget.value)} /></div>
     ${KINDS.map(([k, name]) => [k, name, shown.filter(x => kindOf(x.icon) === k)]).filter(g => g[2].length).map(([k, name, list]) =>
       html`<div class="toolgroup" key=${k}>
-      <h3 class="toolhead" data-k=${k}>${name}</h3><div class="toolgrid" role="tablist" aria-label=${name}>${list.map(x => card(x, true))}</div></div>`)}
+      <h2 class="toolhead" data-k=${k}>${name}</h2><div class="toolgrid" role="tablist" aria-label=${name}>${list.map(x => card(x, true))}</div></div>`)}
     ${!shown.length && html`<p class="muted sm">No tool has that word.</p>`}
   </section>`;
 }

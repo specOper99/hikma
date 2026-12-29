@@ -91,7 +91,8 @@ export function rulesTests({ send, evaluate, until, fail, click, type, open, sle
     const where = "keyboard";
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
     errors.length = 0;
-    const hit = (k, more = "") => evaluate(`(() => { dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, bubbles: true${more} })); return true; })()`);
+    const hit = (key, more = {}) => evaluate(`(() => { dispatchEvent(new KeyboardEvent("keydown",
+      JSON.parse(decodeURIComponent("${encodeURIComponent(JSON.stringify({ key, bubbles: true, ...more }))}")))); return true; })()`);
     await hit("g"); await hit("s");
     await until(`location.hash.startsWith("#schedule") && !!document.querySelector("main [aria-keyshortcuts=n]")`, "the Schedule page after g s");
     await hit("?");
@@ -106,7 +107,7 @@ export function rulesTests({ send, evaluate, until, fail, click, type, open, sle
     await hit("f");
     if (await evaluate(`document.activeElement?.type`) !== "search") fail(where, "f does not go to the search of the list");
     await evaluate(`document.activeElement.blur()`);
-    await hit("k", ", ctrlKey: true");
+    await hit("k", { ctrlKey: true });
     await until(`!!document.querySelector("dialog.palette[open]")`, "the search of actions after Ctrl K");
     await type("dialog.palette input", "theme");
     await until(`document.querySelector("dialog.palette").innerText.includes("Switch theme")`, "Switch theme among the actions");
@@ -116,7 +117,7 @@ export function rulesTests({ send, evaluate, until, fail, click, type, open, sle
     await hit("g"); await hit("m"); await hit("?"); await sleep(300);
     if (await evaluate(`location.hash === "#models" || !!document.querySelector("dialog[open]")`)) fail(where, "a single key works although they are off");
     if (await evaluate(`!!document.querySelector("main [aria-keyshortcuts]")`)) fail(where, "a shortcut is announced although they are off");
-    await hit("k", ", ctrlKey: true");
+    await hit("k", { ctrlKey: true });
     await until(`!!document.querySelector("dialog.palette[open]")`, "the search of actions with single keys off");
     for (const e of errors) fail(where, e);
   }

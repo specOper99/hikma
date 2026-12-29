@@ -2394,4 +2394,5 @@ export default {
   "\"{a}\" must be one of {b}": "\"{a}\" şunlardan biri olmalı: {b}",
   "\"{a}\" must be text": "\"{a}\" metin olmalı",
   "could not restore from the trash: {a}": "çöp kutusundan geri yüklenemedi: {a}",
+  "not known": "bilinmiyor",
 };

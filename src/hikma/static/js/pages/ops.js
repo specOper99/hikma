@@ -1,6 +1,6 @@
 /* Hikma dashboard · pages/ops.js */
 import { html, useState, useEffect } from "../preact.js";
-import { Box, NumberInput, Panel, Seg, Stat, TextModal, Toggle, bar, useJSON } from "../components.js";
+import { Box, NumberInput, Panel, Seg, Stat, StatsSoon, TextModal, Toggle, bar, useJSON } from "../components.js";
 import { key, api, cap, GB, GiB, I, loc, MB, mname, now, rate, tstamp, uptime } from "../lib.js";
 import { Wait } from "../messages.js";
 import { DataList, Name, Rows, When } from "../list.js";
@@ -83,7 +83,7 @@ export function ProcessesPage({ S, ui }) {
   };
   return html`<div class="grid page">
     <div class="pagehead"><h1>Processes</h1><p class="muted">Programs, containers and network ports on this server.</p></div>
-    ${P && html`<div class="stats" data-span="12">
+    ${!P ? html`<${StatsSoon} names=${["Processes", "CPU in use", "Load average", "Containers"]} err=${perr} />` : html`<div class="stats" data-span="12">
       <${Stat} k="Processes" v=${P.totals.count} sub=${`${P.totals.threads.toLocaleString(loc())} threads`} />
       <${Stat} k="CPU in use" v=${Math.round(P.totals.cpu / P.totals.cpus) + "%"} sub=${`of ${P.totals.cpus} threads`} />
       <${Stat} k="Load average" v=${P.totals.load[0].toFixed(2)} sub=${`5 min ${P.totals.load[1].toFixed(2)} · 15 min ${P.totals.load[2].toFixed(2)}`} />

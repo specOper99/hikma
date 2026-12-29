@@ -9,7 +9,7 @@ const list = (d) => readdirSync(root + d).filter(f => /\.(js|css|svg)$/.test(f))
 /* what app.js imports, and what those import, is fetched before anything shows; the rest (pages, viewers) follows when it is needed */
 const first = new Set(), add = (f) => { if (first.has(f)) return; first.add(f);
   for (const m of readFileSync(join(root, f), "utf8").matchAll(/^import [^;]*? from "([^"]+)";/gm)) add(posix.join(posix.dirname(f), m[1])); };
-add("js/theme.js"); add("js/app.js");
+add("js/theme.js"); add("js/first.js"); add("js/app.js");
 const rest = [...list("js/"), ...list("js/pages/")].filter(f => !first.has(f) && f !== "js/guide.js");
 const parts = [["our own code to start", [...first], 62], ["pages, fetched when opened", rest, 115], ["styles", list("css/"), 23], ["libraries", list("vendor/"), 28], ["page and icons", ["index.html", "icons.svg"], 6.5]];
 let bad = 0, all = 0;

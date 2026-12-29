@@ -36,7 +36,7 @@ def test_a_page_runs_and_styles_only_what_hikma_serves(srv):  # noqa: F811
 
 def test_no_page_has_a_style_or_a_script_written_into_it():
     for f in server.STATIC.glob("*.html"):
-        assert not re.search(r"<style|\sstyle=|\son\w+=|<script(?![^>]*src=)[^>]*>\s*\S", f.read_text()), f.name
+        assert not re.search(r"<style|\sstyle=|\son\w+=|<script(?![^>]*src=)[^>]*>\s*\S", f.read_text(), re.IGNORECASE), f.name
 
 
 def test_https_only_is_said_when_the_owner_wants_it(srv, monkeypatch):  # noqa: F811

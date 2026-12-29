@@ -2394,4 +2394,5 @@ export default {
   "\"{a}\" must be one of {b}": "\"{a}\" دەبێت یەکێک بێت لە: {b}",
   "\"{a}\" must be text": "\"{a}\" دەبێت دەق بێت",
   "could not restore from the trash: {a}": "نەتوانرا لە تەنەکەی خۆڵ بگەڕێنرێتەوە: {a}",
+  "not known": "نەزانراو",
 };
