@@ -206,7 +206,7 @@ main { max-width: 1440px; margin: 0 auto; padding: var(--gap) max(20px, env(safe
 .rows > * { display: flex; align-items: center; gap: 12px; padding: 8px var(--pad); min-height: var(--row); border-top: 1px solid var(--line); }
 .rows .nm { flex: 1; }
 .rows .nm b { font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.rows .nm small { display: block; color: var(--muted); font-size: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows .nm small { display: block; color: var(--muted); font-size: var(--t3); overflow-wrap: anywhere; }
 .rows .end { display: flex; gap: 4px; align-items: center; flex: none; }
 .empty { padding: 20px var(--pad); border-top: 1px solid var(--line); color: var(--muted); display: flex; gap: 10px; align-items: center; }
 .sub { padding: 14px var(--pad) 6px; font: 600 var(--t3) var(--head); color: var(--muted); border-top: 1px solid var(--line); }
@@ -826,6 +826,7 @@ main a { overflow-wrap: anywhere; }  /* long addresses (Tailscale names) wrap on
   .sidenav a, .navmore { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 54px;
     padding: 4px 2px; font-size: var(--t2); font-weight: 500; color: var(--muted); border: 0; background: transparent; border-radius: var(--r-sm); }
   .sidenav a .i, .navmore .i { width: 20px; height: 20px; }
+  .sidenav a span, .navmore span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sidenav a[aria-current="page"], .navmore[aria-current="page"] { color: var(--ink); background: transparent; box-shadow: inset 0 2px 0 var(--accent); }
   .sidenav a[aria-current="page"] .i, .navmore[aria-current="page"] .i { color: var(--accent); }
   .navmore { position: relative; cursor: pointer; }
@@ -1193,6 +1194,7 @@ dialog.compare:not([open]) { display: none; }
 .dl.stack tbody tr:hover > td, .dl.stack tr.sel-row > td { background: none; }
 .dl.stack td[data-l]:not(.main)::before { content: attr(data-l); flex: none; font: var(--t3) var(--sans); color: var(--muted); text-align: start; margin-inline-end: auto; }
 .dl.stack td:has(> .faint:only-child), .dl.stack td.ends:has(> div:empty) { display: none; }
+.dl.stack td:has(> .tag + .tag) { flex-wrap: wrap; justify-content: flex-end; }
 .dl.stack td.main { order: -1; grid-column: 1 / -1; width: auto; max-width: none; justify-content: flex-start; text-align: start; }
 .dl.stack td.main b, .dl.stack td.main small { white-space: normal; overflow-wrap: anywhere; }
 .dl.stack td.ends { grid-column: 1 / -1; width: auto; justify-content: flex-end; padding-top: 4px; }

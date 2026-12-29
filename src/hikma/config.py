@@ -2,7 +2,8 @@
 
 Hikma looks for a TOML file in this order: the ``HIKMA_CONFIG`` environment variable,
 ``~/.config/hikma/config.toml``, then ``/etc/hikma/config.toml``. Every key is optional; the defaults
-match the layout the README's setup guide creates. See ``hikma.example.toml`` for every key.
+match the layout the README's setup guide creates. See ``hikma.example.toml`` for every key. A mistake in a line is
+noted and the default used (confcheck.py); a file that is no TOML at all stops the start, with the line to look at.
 
 Other modules import the constants below; nothing else reads the file.
 """
@@ -15,11 +16,13 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from . import confcheck
+
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent  # the installed package (static files live here)
 UID = os.getuid()
 
-DEFAULTS: dict[str, Any] = {
+DEFAULTS: dict[str, dict[str, Any]] = {
     "dashboard": {
         "port": 8090,
         "unit": "hikma.service",  # user unit that runs `hikma serve`
@@ -103,20 +106,30 @@ def config_path() -> Path | None:
     return None
 
 
-def load(path: Path | None = None) -> dict:
+def load(path: Path | None = None) -> tuple[dict, list[confcheck.Note]]:
+    """The settings, and what to say about the lines that could not be used."""
     path = path or config_path()
-    cfg = DEFAULTS
-    if path and path.exists():
-        with open(path, "rb") as f:
-            cfg = _merge(DEFAULTS, tomllib.load(f))
-    return cfg
+    if not path or not path.exists():
+        gone = confcheck.Note(
+            key="file", text=f"{path} is not there; the defaults are used", fix="Correct HIKMA_CONFIG, or leave it out.", old=False
+        )
+        return DEFAULTS, [gone] if path else []
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        # the defaults could name another data folder or let in more people than the file does, so nothing starts
+        raise SystemExit(
+            f"hikma: the settings file {path} cannot be read: {e}\nNothing was started or changed. Correct that line, then try again."
+        ) from None
+    good, notes = confcheck.check(raw, DEFAULTS)
+    return _merge(DEFAULTS, good), notes
 
 
 def _p(value: str) -> Path:
     return Path(os.path.expanduser(value))
 
 
-CFG = load()
+CFG, CONFIG_NOTES = load()
 CONFIG_FILE = config_path()
 _d, _c, _s, _u, _o, _a, _t, _adm = (CFG[k] for k in ("dashboard", "chat", "speech", "comfyui", "openwebui", "alerts", "tailscale", "admin"))
 
@@ -176,7 +189,7 @@ OUTPUT_TYPES = {
 }
 
 STORAGE = [("Chat models", str(CHAT_MODELS)), ("ComfyUI models", str(COMFY_MODELS)), ("Your AI outputs", str(OUTPUTS))] + [
-    (x["label"], os.path.expanduser(x["path"])) for x in CFG["storage"]["extra"]
+    (str(x["label"]), os.path.expanduser(str(x["path"]))) for x in CFG["storage"]["extra"] if x.get("label") and x.get("path")
 ]
 
 # name -> how to manage it. kind: system/user = systemd unit, docker = container

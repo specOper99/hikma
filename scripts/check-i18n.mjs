@@ -54,7 +54,7 @@ const HOLD = /\{(\w+)(?::(\w+))?\}/g, holders = (s) => [...s.matchAll(HOLD)].map
 for (const f of readdirSync(resolve(js, "i18n")).filter(f => f.endsWith(".js"))) {
   const code = f.replace(".js", "");
   if (!LANGS[code]) fail(`${f}: no entry in LANGS for "${code}"`);
-  const { default: dict, counts = {} } = await import(pathToFileURL(resolve(js, "i18n", f)));
+  const { default: dict, counts = {}, reviewed } = await import(pathToFileURL(resolve(js, "i18n", f)));
   let n = 0;
   const used = new Set();
   for (const [w, forms] of Object.entries(counts)) for (const c of new Intl.PluralRules(code).resolvedOptions().pluralCategories)
@@ -68,7 +68,8 @@ for (const f of readdirSync(resolve(js, "i18n")).filter(f => f.endsWith(".js")))
     if (k !== k.trim()) fail(`${f}: "${k}" has spaces around it`);
   }
   for (const w of Object.keys(counts)) if (!used.has(w)) fail(`${f}: no phrase uses the counted word "${w}"`);
-  console.log(`${f}: ${n} phrases`);
+  if (typeof reviewed !== "string" || reviewed && !/^.+, 20\d\d-\d\d-\d\d$/.test(reviewed)) fail(`${f}: \`reviewed\` must be "" or "name, 2027-01-31"`);
+  console.log(`${f}: ${n} phrases, ${reviewed ? "reviewed by " + reviewed : "not yet reviewed by a reader of the language"}`);
 }
 for (const code of Object.keys(LANGS)) {
   if (code !== "en" && !readdirSync(resolve(js, "i18n")).includes(code + ".js")) fail(`LANGS lists "${code}" but static/js/i18n/${code}.js does not exist`);

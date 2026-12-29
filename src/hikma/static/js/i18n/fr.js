@@ -1,5 +1,7 @@
 /* Hikma dashboard · French. Keys are the English text exactly as the page shows it; see i18n.js and CONTRIBUTING.md.
    {0}, {1}… are numbers; {a}, {b}… are names and other changing parts. Not yet reviewed by a native speaker: corrections are welcome. */
+/* Who read this whole language as its reader, and when: "name, 2027-01-31". Empty: nobody yet. See docs/translations.md. */
+export const reviewed = "";
 export default {
   "\" now: it won't be shown again.": " » maintenant : il ne sera plus affiché.",
   "% available while on": " % de disponibilité quand l'ordinateur est allumé",
@@ -1274,7 +1276,6 @@ export default {
   "Set UMA/VRAM to the minimum ({0} MB) in the BIOS; Linux shares memory with the GPU on demand (GTT)": "Réglez UMA/VRAM au minimum ({0} MB) dans le BIOS ; Linux partage la mémoire avec le GPU à la demande (GTT)",
   "Set up your phone": "Configurer votre téléphone",
   "Settings": "Paramètres",
-  "Settings, schedule, alerts, webhooks and templates, plus a copy of the chat server's model list. Backups contain private addresses, so keep them safe.": "Paramètres, planification, alertes, webhooks et gabarits, plus une copie de la liste des modèles du serveur de discussion. Les sauvegardes contiennent des adresses privées : gardez-les en lieu sûr.",
   "Settings: context, thinking, LoRA, chat template": "Paramètres : contexte, réflexion, LoRA, gabarit de discussion",
   "Settings: {a}": "Paramètres : {a}",
   "Setup check": "Vérification de l'installation",
@@ -2395,6 +2396,29 @@ export default {
   "\"{a}\" must be text": "« {a} » doit être un texte",
   "could not restore from the trash: {a}": "impossible de restaurer depuis la corbeille : {a}",
   "not known": "inconnu",
+  "Settings, schedule, alerts, webhooks, templates and model notes, plus copies of the settings file and the chat server's model list. Backups contain private addresses, so keep them safe.": "Paramètres, planification, alertes, webhooks, modèles de tâches et notes sur les modèles, avec une copie du fichier de réglages et de la liste des modèles du serveur de discussion. Les sauvegardes contiennent des adresses privées : gardez-les en lieu sûr.",
+  "Model notes": "Notes sur les modèles",
+  "Settings are understood": "Les réglages sont compris",
+  "every name and value in the file": "chaque nom et chaque valeur du fichier",
+  "Setting {a}": "Réglage {a}",
+  "is not a setting that Hikma knows; it was left out": "n'est pas un réglage connu de Hikma ; il a été ignoré",
+  "is not a section that Hikma knows; it was left out": "n'est pas une section connue de Hikma ; elle a été ignorée",
+  "Did you mean {a}?": "Vouliez-vous dire {a} ?",
+  "It can be: {a}.": "Valeurs possibles : {a}.",
+  "Rename it to {a}. The old name works until {b}.": "Renommez-le en {a}. L'ancien nom fonctionne jusqu'à {b}.",
+  "Correct the line in the settings file.": "Corrigez la ligne dans le fichier de réglages.",
+  "Until it is corrected Hikma uses {a}.": "En attendant la correction, Hikma utilise {a}.",
+  "must be a number": "doit être un nombre",
+  "must be text": "doit être du texte",
+  "must be {a}": "doit être {a}",
+  "must be one of {a}": "doit être l'une de ces valeurs : {a}",
+  "dashboard ({device})": "tableau de bord ({device})",
+  "task": "tâche",
+  "Python 3.11 or newer": "Python 3.11 ou plus récent",
+  "Data folder fits this version": "Le dossier de données convient à cette version",
+  "layout {0}": "format {0}",
+  "written by Hikma {a}, which is newer than this one": "écrit par Hikma {a}, plus récent que celui-ci",
+  "Update Hikma: git pull, or pipx upgrade hikma": "Mettez Hikma à jour : git pull, ou pipx upgrade hikma",
 };
 
 /* counted words, one form for each kind of number: "{0:day}" in a phrase (i18n.js says how) */

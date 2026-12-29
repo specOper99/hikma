@@ -107,7 +107,7 @@ export function BackupPanel(props) {
 }
 
 const PART_TEXT = { "settings.json": "Settings", "schedule.json": "Schedule", "notify.json": "Phone alerts", "webhooks.json": "Webhooks",
-  "templates.json": "Create templates" };
+  "templates.json": "Create templates", "model-notes.json": "Model notes" };
 function BackupBox({ ui }) {
   const [saved, reloadSaved] = useJSON("backups", [], 0);
   const [file, setFile] = useState(null), [parts, setParts] = useState(["settings.json", "schedule.json"]);
@@ -125,7 +125,7 @@ function BackupBox({ ui }) {
     text: `From ${file.name} (made ${new Date(file.b.created * 1000).toLocaleString(loc())}): ${parts.join(", ")}. The current files are kept as *.before-restore.`, yes: "Restore", danger: true }).then(() => setFile(null));
   const tog = (p) => setParts(x => x.includes(p) ? x.filter(y => y !== p) : [...x, p]);
   return html`<${Panel} id="hl-backup" span=${6} title="Backup" icon="download">
-    <p class="pnote">Settings, schedule, alerts, webhooks and templates, plus a copy of the chat server's model list. Backups contain private addresses, so keep them safe.</p>
+    <p class="pnote">Settings, schedule, alerts, webhooks, templates and model notes, plus copies of the settings file and the chat server's model list. Backups contain private addresses, so keep them safe.</p>
     <div class="padded">
       <div class="days"><button class="btn sm primary" disabled=${ui.busy.has("backup")}
         onClick=${() => ui.act("backup", "backup-now", {}).then(reloadSaved)}>Back up now</button><a class="btn sm" href="/api/backup" download>
@@ -174,7 +174,7 @@ export function ActivityPage() {
             return html`<span class="lcell"><${I} n=${icon} c=${cls} /><span>${e.text}</span></span>`;
           } },
           { id: "kind", label: "Kind", get: e => KINDS[e.kind] || e.kind, cell: e => html`<span class="sm">${KINDS[e.kind] || e.kind}</span>` },
-          { id: "who", label: "By", get: srcOf, cell: e => html`<span class="sm muted">${srcOf(e)}</span>` }]}
+          { id: "who", label: "By", get: srcOf, cell: e => html`<span class="sm muted" translate=${/\(/.test(e.source) ? "no" : null}>${srcOf(e)}</span>` }]}
         filters=${[{ id: "kind", label: "Kind", get: e => e.kind, name: k => KINDS[k] || k }, { id: "who", label: "By", get: srcOf },
           { id: "when", label: "When", few: 0, options: SPANS.map(s => s.slice(0, 2)),
             get: e => SPANS.filter(s => now() - e.t < s[2] * 86400).map(s => s[0]) }]}

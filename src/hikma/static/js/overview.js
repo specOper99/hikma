@@ -401,7 +401,7 @@ export function Network({ S, ui, span }) {
           : html`<${Toggle} checked=${sh.on} disabled=${ui.busy.has("share:" + sh.name)} label=${"Share " + sh.label}
               onChange=${(on) => ui.act("share:" + sh.name, "share", { name: sh.name, on }, on ? null : { title: `Stop sharing ${sh.label}?`,
                 text: "Your other devices can't open it until you turn sharing back on.", yes: "Stop sharing", danger: true })} />`}</div></div>`)}
-      <div><div class="nm"><b>Tailscale SSH</b><small class="mono">ssh ${S.host ? S.host.split(".")[0] : ""}</small></div>
+      <div><div class="nm"><b translate="no">Tailscale SSH</b><small class="mono" translate="no">ssh ${S.host ? S.host.split(".")[0] : ""}</small></div>
         <div class="end"><${Toggle} checked=${S.ssh} disabled=${ui.busy.has("ssh")} label="Tailscale SSH"
           onChange=${(on) => ui.act("ssh", "ssh", { on }, on ? null : { title: "Turn off Tailscale SSH?",
             text: "You won't be able to log in to this machine from your other devices.", yes: "Turn off", danger: true })} /></div></div>
@@ -409,7 +409,8 @@ export function Network({ S, ui, span }) {
     <div class="sub">Your devices</div>
     <${DataList} id="tailnet" label="Your devices" items=${S.devices || []} sort="-seen" rowKey=${d => d.name} rowName=${d => d.name} cols=${[
       { id: "name", label: "Device", main: true, get: d => d.name, text: d => `${d.name} ${d.os}`,
-        cell: d => html`<${Name} pre=${html`<${I} n=${OS_ICON[d.os] || "monitor"} />`} b=${d.name} data small=${d.os} />` },
+        cell: d => html`<${Name} pre=${html`<${I} n=${OS_ICON[d.os] || "monitor"} />`} b=${d.name} data
+          small=${d.os && html`<span translate="no">${d.os}</span>`} />` },
       { id: "seen", label: "Last seen", num: true, get: d => d.online ? 9e12 : Date.parse(d.last_seen) > 0 ? Date.parse(d.last_seen) / 1000 : null,
         text: d => d.online ? "online" : "",
         cell: d => d.online ? html`<span class="tag ok">online</span>` : Date.parse(d.last_seen)

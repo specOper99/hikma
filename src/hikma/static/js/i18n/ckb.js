@@ -1,5 +1,7 @@
 /* Hikma dashboard · Kurdish (Sorani). Keys are the English text exactly as the page shows it; see i18n.js and CONTRIBUTING.md.
    {0}, {1}… are numbers; {a}, {b}… are names and other changing parts. Not yet reviewed by a native speaker: corrections are welcome. */
+/* Who read this whole language as its reader, and when: "name, 2027-01-31". Empty: nobody yet. See docs/translations.md. */
+export const reviewed = "";
 export default {
   "\" now: it won't be shown again.": "\" ئێستا کۆپی بکە: جارێکی تر پیشان نادرێت.",
   "% available while on": "% بەردەست بووە لە کاتی کارکردندا",
@@ -1274,7 +1276,6 @@ export default {
   "Set UMA/VRAM to the minimum ({0} MB) in the BIOS; Linux shares memory with the GPU on demand (GTT)": "لە BIOS دا UMA/VRAM بکە بە کەمترین بڕ ({0} MB)؛ Linux بەپێی پێویست بیرگە لەگەڵ GPU هاوبەش دەکات (GTT)",
   "Set up your phone": "ڕێکخستنی مۆبایلەکەت",
   "Settings": "ڕێکخستنەکان",
-  "Settings, schedule, alerts, webhooks and templates, plus a copy of the chat server's model list. Backups contain private addresses, so keep them safe.": "ڕێکخستنەکان، خشتەی کات، ئاگادارکردنەوەکان، webhook ەکان و قاڵبەکان، لەگەڵ کۆپییەک لە لیستی مۆدێلەکانی ڕاژەکاری گفتوگۆ. پاشەکەوتەکان ناونیشانی تایبەتیان تێدایە، بۆیە لە شوێنێکی پارێزراودا هەڵیانبگرە.",
   "Settings: context, thinking, LoRA, chat template": "ڕێکخستنەکان: دەق، بیرکردنەوە، LoRA، قاڵبی گفتوگۆ",
   "Settings: {a}": "ڕێکخستنەکان: {a}",
   "Setup check": "پشکنینی دامەزراندن",
@@ -2395,4 +2396,27 @@ export default {
   "\"{a}\" must be text": "\"{a}\" دەبێت دەق بێت",
   "could not restore from the trash: {a}": "نەتوانرا لە تەنەکەی خۆڵ بگەڕێنرێتەوە: {a}",
   "not known": "نەزانراو",
+  "Settings, schedule, alerts, webhooks, templates and model notes, plus copies of the settings file and the chat server's model list. Backups contain private addresses, so keep them safe.": "ڕێکخستنەکان و خشتەی کات و ئاگادارکردنەوەکان و وێبهووکەکان و قاڵبەکان و تێبینی مۆدێلەکان، لەگەڵ کۆپییەک لە پەڕگەی ڕێکخستنەکان و لیستی مۆدێلەکانی ڕاژەی چات. کۆپییە پاشەکەوتەکان ناونیشانی تایبەتیان تێدایە، بۆیە بە پارێزراوی هەڵیانبگرە.",
+  "Model notes": "تێبینی مۆدێلەکان",
+  "Settings are understood": "ڕێکخستنەکان تێگەیشتراون",
+  "every name and value in the file": "هەموو ناو و نرخێک لە پەڕگەکەدا",
+  "Setting {a}": "ڕێکخستنی {a}",
+  "is not a setting that Hikma knows; it was left out": "ڕێکخستنێک نییە کە حیکمە بیناسێت؛ بەکار نەهێنرا",
+  "is not a section that Hikma knows; it was left out": "بەشێک نییە کە حیکمە بیناسێت؛ بەکار نەهێنرا",
+  "Did you mean {a}?": "مەبەستت {a} بوو؟",
+  "It can be: {a}.": "دەکرێت ببێتە: {a}.",
+  "Rename it to {a}. The old name works until {b}.": "ناوەکەی بگۆڕە بۆ {a}. ناوە کۆنەکە تا {b} کار دەکات.",
+  "Correct the line in the settings file.": "هێڵەکە لە پەڕگەی ڕێکخستنەکان ڕاست بکەرەوە.",
+  "Until it is corrected Hikma uses {a}.": "تا ڕاست دەکرێتەوە حیکمە {a} بەکار دەهێنێت.",
+  "must be a number": "دەبێت ژمارە بێت",
+  "must be text": "دەبێت دەق بێت",
+  "must be {a}": "دەبێت {a} بێت",
+  "must be one of {a}": "دەبێت یەکێک بێت لە {a}",
+  "dashboard ({device})": "داشبۆرد ({device})",
+  "task": "ئەرک",
+  "Python 3.11 or newer": "Python 3.11 یان نوێتر",
+  "Data folder fits this version": "فۆڵدەری داتا لەگەڵ ئەم وەشانە دەگونجێت",
+  "layout {0}": "پێکهاتەی {0}",
+  "written by Hikma {a}, which is newer than this one": "حیکمە {a} نووسیویەتی، کە لەم وەشانە نوێترە",
+  "Update Hikma: git pull, or pipx upgrade hikma": "حیکمە نوێ بکەرەوە: git pull یان pipx upgrade hikma",
 };

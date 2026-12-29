@@ -1,5 +1,7 @@
 /* Hikma dashboard · Arabic. Keys are the English text exactly as the page shows it; see i18n.js and CONTRIBUTING.md.
    {0}, {1}… are numbers; {a}, {b}… are names and other changing parts. */
+/* Who read this whole language as its reader, and when: "name, 2027-01-31". Empty: nobody yet. See docs/translations.md. */
+export const reviewed = "";
 export default {
   "\" now: it won't be shown again.": "\" الآن: لن يُعرض مرة أخرى.",
   "% available while on": "% من وقت التشغيل",
@@ -1274,7 +1276,6 @@ export default {
   "Set UMA/VRAM to the minimum ({0} MB) in the BIOS; Linux shares memory with the GPU on demand (GTT)": "اضبط UMA/VRAM على الحد الأدنى ({0} MB) في BIOS؛ Linux يشارك الذاكرة مع GPU عند الطلب (GTT)",
   "Set up your phone": "إعداد هاتفك",
   "Settings": "الإعدادات",
-  "Settings, schedule, alerts, webhooks and templates, plus a copy of the chat server's model list. Backups contain private addresses, so keep them safe.": "الإعدادات والجدولة والتنبيهات وويب هوك والقوالب، مع نسخة من قائمة نماذج خادم المحادثة. النسخ الاحتياطية تحتوي على عناوين خاصة، فاحفظها في مكان آمن.",
   "Settings: context, thinking, LoRA, chat template": "الإعدادات: السياق، التفكير، LoRA، قالب المحادثة",
   "Settings: {a}": "الإعدادات: {a}",
   "Setup check": "فحص الإعداد",
@@ -2395,6 +2396,29 @@ export default {
   "\"{a}\" must be text": "يجب أن تكون قيمة \"{a}\" نصًا",
   "could not restore from the trash: {a}": "تعذرت الاستعادة من سلة المهملات: {a}",
   "not known": "غير معروف",
+  "Settings, schedule, alerts, webhooks, templates and model notes, plus copies of the settings file and the chat server's model list. Backups contain private addresses, so keep them safe.": "الإعدادات والجدولة والتنبيهات وروابط الويب والقوالب وملاحظات النماذج، مع نسخة من ملف الإعدادات ومن قائمة نماذج خادم المحادثة. تحتوي النسخ الاحتياطية على عناوين خاصة، فاحفظها في مكان آمن.",
+  "Model notes": "ملاحظات النماذج",
+  "Settings are understood": "الإعدادات مفهومة",
+  "every name and value in the file": "كل اسم وقيمة في الملف",
+  "Setting {a}": "الإعداد {a}",
+  "is not a setting that Hikma knows; it was left out": "ليس إعدادًا تعرفه حكمة؛ لم يُستخدم",
+  "is not a section that Hikma knows; it was left out": "ليس قسمًا تعرفه حكمة؛ لم يُستخدم",
+  "Did you mean {a}?": "هل تقصد {a}؟",
+  "It can be: {a}.": "يمكن أن يكون: {a}.",
+  "Rename it to {a}. The old name works until {b}.": "غيّر اسمه إلى {a}. يبقى الاسم القديم صالحًا حتى {b}.",
+  "Correct the line in the settings file.": "صحّح السطر في ملف الإعدادات.",
+  "Until it is corrected Hikma uses {a}.": "إلى أن يُصحَّح تستخدم حكمة {a}.",
+  "must be a number": "يجب أن يكون رقمًا",
+  "must be text": "يجب أن يكون نصًا",
+  "must be {a}": "يجب أن يكون {a}",
+  "must be one of {a}": "يجب أن يكون واحدًا من {a}",
+  "dashboard ({device})": "لوحة التحكم ({device})",
+  "task": "مهمة",
+  "Python 3.11 or newer": "Python 3.11 أو أحدث",
+  "Data folder fits this version": "مجلد البيانات يناسب هذا الإصدار",
+  "layout {0}": "التنسيق {0}",
+  "written by Hikma {a}, which is newer than this one": "كتبته حكمة {a}، وهي أحدث من هذا الإصدار",
+  "Update Hikma: git pull, or pipx upgrade hikma": "حدّث حكمة: git pull أو pipx upgrade hikma",
 };
 
 /* counted words, one form for each kind of number: "{0:day}" in a phrase (i18n.js says how) */

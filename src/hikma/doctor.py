@@ -12,11 +12,12 @@ import sys
 import tomllib
 from pathlib import Path
 
-from . import admin, layout, tailscale, ups
+from . import admin, confcheck, layout, tailscale, ups
 from .config import (
     CHAT_MODELS,
     COMFY_DIR,
     CONFIG_FILE,
+    CONFIG_NOTES,
     DASH_UNIT,
     DATA,
     HELPER,
@@ -159,6 +160,13 @@ def check_layout(found: dict) -> dict:
     return item("Hikma", "Data folder fits this version", not newer, said, "Update Hikma: git pull, or pipx upgrade hikma")
 
 
+def check_settings(notes: list[confcheck.Note]) -> list[dict]:
+    """One line for each setting that could not be used, or for all of them when they are fine."""
+    if not notes:
+        return [item("Hikma", "Settings are understood", True, "every name and value in the file")]
+    return [item("Hikma", f"Setting {n['key']}", None if n["old"] else False, n["text"], n["fix"]) for n in notes]
+
+
 def checks() -> list[dict]:
     out = [
         check_python(sys.version_info[:3]),
@@ -169,6 +177,7 @@ def checks() -> list[dict]:
             str(CONFIG_FILE) if CONFIG_FILE else "using the defaults",
             "Copy hikma.example.toml to ~/.config/hikma/config.toml",
         ),
+        *check_settings(CONFIG_NOTES),
         check_layout(layout.found(DATA)),
         item("Hikma", "Data folder is writable", os.access(DATA, os.W_OK), str(DATA), f"mkdir -p {DATA}"),
     ]

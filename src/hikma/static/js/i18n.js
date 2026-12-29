@@ -18,7 +18,8 @@ export const LANGS = {
 const ATTRS = ["title", "placeholder", "aria-label", "alt", "data-l"];  // data-l: the name of a cell that a phone shows (css attr())
 const CODE = "script, style, pre, code, textarea", NAMES = '[translate="no"]', SKIP = CODE + ", " + NAMES;
 const HOLD = /\{(\w+)(?::(\w+))?\}/g;
-const NUM = /\d+(?:[.,:]\d+)*/g, NUM_SRC = "(\\d+(?:[.,:]\\d+)*)";
+/* 1,480 or 1.480, and 1 480 as French writes it: a thousand may stand apart by a narrow or a fixed space */
+const NUM = /\d+(?:[.,:\u202f\u00a0]\d+)*/g, NUM_SRC = "(\\d+(?:[.,:\u202f\u00a0]\\d+)*)";
 
 let strings = null, base = {}, counts = {}, rules = null, own = null, patterns = [], current = "en", where;
 const cache = new Map(), doneText = new WeakMap(), doneAttr = new WeakMap(), english = new WeakMap(), missing = new Set();
