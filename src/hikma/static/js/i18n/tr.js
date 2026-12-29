@@ -2419,4 +2419,5 @@ export default {
   "layout {0}": "{0} düzeni",
   "written by Hikma {a}, which is newer than this one": "bu sürümden daha yeni olan Hikma {a} tarafından yazıldı",
   "Update Hikma: git pull, or pipx upgrade hikma": "Hikma'yı güncelleyin: git pull veya pipx upgrade hikma",
+  "{0}% charged": "%{0} dolu",
 };

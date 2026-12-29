@@ -32,6 +32,18 @@ def fields(shape: dict, skip: tuple | dict = ()) -> str:
     return "; ".join(out)
 
 
+def commands() -> str:
+    from hikma import cli
+
+    text = (cli.__doc__ or "").strip()
+    return (
+        "# Commands\n\nWhat `hikma help` prints, written by `scripts/make-api-docs.py`; don't edit by hand.\n"
+        "`hikma <command> --help` shows one. "
+        "Which of these stay: [compatibility.md](compatibility.md).\n\n"
+        f"```text\n{text}\n```\n"
+    )
+
+
 def render() -> str:
     from hikma import accepts, access, actions
 
@@ -86,4 +98,5 @@ def render() -> str:
 
 if __name__ == "__main__":
     (ROOT / "docs/api.md").write_text(render())
-    print("docs/api.md written")
+    (ROOT / "docs/commands.md").write_text(commands())
+    print("docs/api.md and docs/commands.md written")

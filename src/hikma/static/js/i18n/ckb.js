@@ -2419,4 +2419,5 @@ export default {
   "layout {0}": "پێکهاتەی {0}",
   "written by Hikma {a}, which is newer than this one": "حیکمە {a} نووسیویەتی، کە لەم وەشانە نوێترە",
   "Update Hikma: git pull, or pipx upgrade hikma": "حیکمە نوێ بکەرەوە: git pull یان pipx upgrade hikma",
+  "{0}% charged": "{0}٪ بارگاوی کراوە",
 };

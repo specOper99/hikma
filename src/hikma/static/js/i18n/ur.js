@@ -2419,6 +2419,7 @@ export default {
   "layout {0}": "ترتیبِ ڈیٹا {0}",
   "written by Hikma {a}, which is newer than this one": "اسے حکمہ {a} نے لکھا، جو اس ورژن سے نیا ہے",
   "Update Hikma: git pull, or pipx upgrade hikma": "حکمہ اپ ڈیٹ کریں: git pull یا pipx upgrade hikma",
+  "{0}% charged": "{0}% چارج",
 };
 
 /* counted words, one form for each kind of number: "{0:day}" in a phrase (i18n.js says how) */

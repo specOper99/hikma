@@ -4,7 +4,7 @@
    It also presses the main buttons: chat, model settings, Create, and a mode switch.
 
      node scripts/browser-test.mjs                 run the checks
-     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, answers, chains, lists, access, theme, large, rules, shell or longer (each on ports of its own, so they can run together)
+     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, answers, chains, lists, access, theme, large, rules, shell, narrow or longer (each on ports of its own, so they can run together)
      node scripts/browser-test.mjs --only access   can everyone use every page? With AXE=<path of axe.min.js> also axe's checks (CI has them)
      node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
      node scripts/browser-test.mjs --site <url>    check a built browser demo (scripts/build-demo-site.py) at that address
@@ -24,7 +24,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
-const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "answers", "chains", "lists", "access", "theme", "large", "rules", "shell", "longer"], part = (p) => !only || only === p;
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "answers", "chains", "lists", "access", "theme", "large", "rules", "shell", "narrow", "longer"], part = (p) => !only || only === p;
 if (only && !PARTS.includes(only)) { console.error(`--only takes one of: ${PARTS.join(", ")}`); process.exit(2); }
 const step = only ? PARTS.indexOf(only) * 100 + 100 : 0;
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097 + step), CDP = +(process.env.HIKMA_CDP_PORT || 9334 + step);
@@ -729,6 +729,12 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
   const rules = rulesTests({ send, evaluate, until, fail, click, type, open, sleep, base, errors, SIZES, PAGES });
   if (!site && part("rules")) await rules.rules();
   if (!site && part("shell")) await rules.pages();
+  /* 320 pixels wide: what a page of 1280 becomes when it is made four times larger (WCAG 1.4.10). `visit` finds sideways scrolling */
+  if (!site && part("narrow")) for (const lang of (process.env.HIKMA_LANGS || "en,ar").split(",")) {
+    const size = { ...SIZES[1], name: "320 pixels", w: 320, h: 640 };
+    await open({ lang, scheme: "dark" }, size);
+    for (const page of PAGES) { await visit(page, `${lang} ${size.name} ${page}`); visits++; }
+  }
   if (!site && part("longer")) visits += await longerTests({ send, evaluate, until, fail, open, visit, SIZES, PAGES, onEvent: (name, f) => { events[name] = f; } })(join(root, "src/hikma/static/js/i18n"));
   if (site) {
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
@@ -749,7 +755,7 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
   }
   if (shotsDir) await takeShots(shotsDir);
   if (failures.length) { console.error(`${failures.length} problem${failures.length > 1 ? "s" : ""}:`); for (const f of [...new Set(failures)]) console.error("  " + f); }
-  else console.log(`${only ? only + ": " : ""}${visits ? `${visits} page views in ${only === "longer" ? "a made-up language" : new Set(runs.map(r => r[0])).size + " languages"}, ` : ""}no errors`);
+  else console.log(`${only ? only + ": " : ""}${visits ? `${visits} page views in ${only === "longer" ? "a made-up language" : (new Set(runs.map(r => r[0])).size || 2) + " languages"}, ` : ""}no errors`);
   code = failures.length ? 1 : 0;
 } catch (e) {
   console.error("browser test failed to run:", e.message);

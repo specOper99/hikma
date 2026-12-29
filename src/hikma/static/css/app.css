@@ -654,7 +654,7 @@ label.btn { cursor: pointer; }
 @media (max-width: 1099px) { .navgrp { display: none; } }
 
 /* ---------- notification bell ---------- */
-.bellwrap { position: relative; }
+.bellwrap { position: relative; flex: none; }
 .bell { position: relative; }
 .bell .count { position: absolute; top: 2px; inset-inline-end: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: var(--on-accent);
   font: 700 var(--t1)/var(--t5) var(--sans); text-align: center; }
@@ -1185,7 +1185,7 @@ dialog.compare:not([open]) { display: none; }
 .dl.stack .lsort { display: inline-flex; }
 .dl.stack .lbar .lq { flex: 1 1 100%; width: 100%; max-width: none; }
 .dl.stack table, .dl.stack tbody { display: block; }
-.dl.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .dl.stack thead button { visibility: hidden; }  /* the pick list sorts instead: the keyboard must not stop where nothing is seen */
+.dl.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .dl.stack thead button { visibility: hidden; }  /* the pick list sorts instead */
 .dl.stack tbody tr { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 4px 20px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .dl.stack tbody tr:first-child, .dl.stack tbody tr.under { border-top: 0; }
 .dl.stack tbody tr.under { padding: 0; }

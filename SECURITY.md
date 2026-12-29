@@ -5,7 +5,8 @@ restart the machine. Please report security problems privately.
 
 ## Reporting a vulnerability
 
-Use GitHub's **Report a vulnerability** button on the repository's Security tab (private advisory). Please don't
+Use GitHub's **[Report a vulnerability](https://github.com/specOper99/hikma/security/advisories/new)** button on the repository's
+Security tab (a private advisory; [how it works](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)). Please don't
 open a public issue for security problems. Include what an attacker needs (network position, account) and what
 they gain.
 
@@ -63,4 +64,9 @@ Out of scope:
 
 ## Supported versions
 
-Only the latest release gets security fixes while Hikma is below 1.0: update to it first, then see whether the problem is still there.
+| Version | Security fixes |
+|---|---|
+| the latest 1.x | yes |
+| 0.x | no: updating keeps your settings and data ([how](docs/operations.md)) |
+
+Update first, then see whether the problem is still there.

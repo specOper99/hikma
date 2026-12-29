@@ -14,7 +14,7 @@ dependencies = []          # standard library only, on purpose
 authors = [{ name = "Hikma contributors" }]
 keywords = ["llama.cpp", "comfyui", "strix-halo", "ryzen-ai-max", "self-hosted", "dashboard", "local-ai"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Web Environment",
     "Intended Audience :: End Users/Desktop",
     "Operating System :: POSIX :: Linux",

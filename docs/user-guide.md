@@ -218,8 +218,8 @@ off). Put the router on the UPS too, or you will not get the alert.
 ## Language
 
 Customize (the sliders button) → *Language*: English, العربية, کوردی (Sorani), اردو, Français, Türkçe, or Automatic,
-which follows the browser. Arabic, Kurdish and Urdu turn the whole layout right-to-left. The translations other than
-Arabic were not checked by native speakers yet. To correct one, open Customize → *Review this translation*: every
+which follows the browser. Arabic, Kurdish and Urdu turn the whole layout right-to-left. No translation has been read through as a
+whole by a native reader yet ([how to help](translations.md)). To correct one, open Customize → *Review this translation*: every
 phrase is listed next to its translation, a correction is used at once in your browser, and *Save to a file* gives
 you a file to attach to an issue so it reaches everyone. Names, prompts, chat messages and log lines stay as they are. Some server messages,
 such as older Activity entries, stay in English. The choice is kept per browser.
@@ -232,6 +232,7 @@ such as older Activity entries, stay in English. The choice is kept per browser.
 - **Mute** all alerts during maintenance, or one kind from its banner.
 
 An alert is sent only when a problem has lasted 30 seconds, and at most every 30 minutes for the same problem.
+[Running Hikma](operations.md) says what each one means and what to do.
 
 ## Automation
 
