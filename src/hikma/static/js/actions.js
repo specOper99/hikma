@@ -40,7 +40,7 @@ export function buildActions(S, ui) {
   if (cj?.done?.[0]) add({ id: "comfy-rerun-last", group: "Image & video", icon: "repeat", title: "Run the last ComfyUI job again (new seed)",
     hint: cj.done[0].models[0] || "", run: () => ui.act("comfy-rerun", "comfy-rerun", { id: cj.done[0].id, new_seed: true }) });
   for (const x of S.models || []) if (S.settings && S.settings.default_model !== x.id)
-    add({ id: "default:" + x.id, group: "Chat models", icon: "star", title: `Chat mode loads ${mname(x)}`, hint: x.id,
+    add({ id: "default:" + x.id, group: "Chat models", icon: "star", title: `Chat mode loads ${mname(x)}`, hint: x.id, data: true,
       run: () => ui.act("settings", "settings", { default_model: x.id }) });
   add({ id: "page:models", group: "Pages", icon: "package", title: "Models: install, download, remove", short: true, run: () => {
     location.hash = "#models";

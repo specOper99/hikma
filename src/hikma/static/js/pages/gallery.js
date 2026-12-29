@@ -18,7 +18,7 @@ export function Card({ it, onOpen, selecting, selected, onSelect, v }) {
       ${it.type === "video" && html`<span class="badge"><${I} n="play" />${it.duration ? it.duration.toFixed(1) + " s" : ""}</span>`}
       ${it.type === "3d" && html`<span class="badge"><${I} n="box" />3D</span>`}
       ${selecting && html`<span class="tick"><${I} n=${selected ? "circle-check" : "circle"} /></span>`}</div>
-    <div class="cmeta"><b>${it.prompt ? it.prompt : it.rel.split("/").pop()}</b>
+    <div class="cmeta"><b translate="no" dir="auto">${it.prompt ? it.prompt : it.rel.split("/").pop()}</b>
       <small>${[it.models[0], it.w ? `${it.w}×${it.h}` : null, ago(it.mtime)].filter(Boolean).join(" · ")}</small></div>
   </button>`;
 }
@@ -56,7 +56,7 @@ export function Viewer({ it, ui, onClose, onChanged }) {
              ["Model", it.models.join(", ")], ["LoRA", it.loras.join(", ")], ["Seed", it.seed], ["Steps", it.steps]].filter(r => r[1] !== null
                && r[1] !== undefined && r[1] !== "")
             .map(([k, x]) => html`<div key=${k}><span>${k}</span><code>${x}</code></div>`)}</div>
-        ${it.prompt && html`<div class="vprompt"><span>Prompt</span><p>${it.prompt}</p>
+        ${it.prompt && html`<div class="vprompt"><span>Prompt</span><p translate="no" dir="auto">${it.prompt}</p>
           <button class="btn sm ghost" onClick=${() => {
             navigator.clipboard?.writeText(it.prompt); ui.say("Prompt copied");
           }}><${I} n="copy" />Copy</button></div>`}

@@ -4,7 +4,7 @@
    It also presses the main buttons: chat, model settings, Create, and a mode switch.
 
      node scripts/browser-test.mjs                 run the checks
-     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, lists, access, theme, large, rules or shell (each on ports of its own, so they can run together)
+     node scripts/browser-test.mjs --only lists    one part: pages, languages, buttons, tools, answers, chains, lists, access, theme, large, rules, shell, narrow or longer (each on ports of its own, so they can run together)
      node scripts/browser-test.mjs --only access   can everyone use every page? With AXE=<path of axe.min.js> also axe's checks (CI has them)
      node scripts/browser-test.mjs --shots <dir>   also save the README screenshots there
      node scripts/browser-test.mjs --site <url>    check a built browser demo (scripts/build-demo-site.py) at that address
@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { longerTests } from "./browser-longer.mjs";
 import { rulesTests } from "./browser-rules.mjs";
 import { quoted, themeTests } from "./browser-theme.mjs";
 
@@ -23,7 +24,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const shotsDir = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
 const site = args.includes("--site") ? args[args.indexOf("--site") + 1].replace(/\/$/, "") : null;  // a static demo: no server of ours
-const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "lists", "access", "theme", "large", "rules", "shell"], part = (p) => !only || only === p;
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null, PARTS = ["pages", "languages", "buttons", "tools", "answers", "chains", "lists", "access", "theme", "large", "rules", "shell", "narrow", "longer"], part = (p) => !only || only === p;
 if (only && !PARTS.includes(only)) { console.error(`--only takes one of: ${PARTS.join(", ")}`); process.exit(2); }
 const step = only ? PARTS.indexOf(only) * 100 + 100 : 0;
 const PORT = +(process.env.HIKMA_DEMO_PORT || 8097 + step), CDP = +(process.env.HIKMA_CDP_PORT || 9334 + step);
@@ -43,7 +44,7 @@ const chrome = spawn(chromePath, ["--headless=new", `--remote-debugging-port=${C
   "--disable-gpu", "--enable-unsafe-swiftshader", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 
 let ws, id = 0;
-const waiting = new Map(), errors = [], failures = [];
+const waiting = new Map(), errors = [], failures = [], events = new Map();
 const send = (method, params = {}) => new Promise((res, rej) => { waiting.set(++id, [res, rej]); ws.send(JSON.stringify({ id, method, params })); });
 const evaluate = async (expression) => {
   const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -201,6 +202,16 @@ async function useTheTools() {
   await click("Idea to film");
   await until(`!document.querySelector("main .createform .altf")`, "the first tool's form again");
 
+  for (const e of errors) fail(where, e);
+}
+
+/* A tool that has a question, and what its answer does */
+async function answerATool() {
+  const where = "tools";
+  await open({ lang: "en", scheme: "dark" }, SIZES[0]);
+  errors.length = 0;
+  await evaluate(`location.hash = "#tools"`);
+  await until(`!!document.querySelector("main .createform textarea")`, "the form of a tool");
   /* a tool that asks before it goes on: mark a picture, change its words, have it made again, then approve */
   const ask = `document.querySelector("main [data-list=runs] .ask")`;
   await type("main .createform textarea", "A keeper finds a letter in a bottle");
@@ -219,13 +230,23 @@ async function useTheTools() {
   await until(`!!document.querySelector("main .nowlist .asknote")`, "the waiting tool on the Now page");
   await evaluate(`location.hash = "#tools"`);
   await click("Make the clips", ask);
-  await until(`[...document.querySelectorAll("main [data-list=runs] tr.run.done:not(.under)")].filter(t => t.querySelector("b").innerText === "Idea to film").length === 3`, "the tool finished after its question was answered", 40000);
+  await until(`[...document.querySelectorAll("main [data-list=runs] tr.run.done:not(.under)")].filter(t => t.querySelector("b").innerText === "Idea to film").length === 2`, "the tool finished after its question was answered", 40000);
   await evaluate(`document.querySelector('main .createform input[aria-label="Let me approve the pictures first"]')?.click()`);
   await click("Recording to minutes");
   await until(`!!document.querySelector("main .createform .drop")`, "the file field of a tool");
   await click("From the Gallery");
   await until(`!!document.querySelector("main .filealt select") || document.querySelector("main .filealt").innerText.includes("Nothing in the Gallery")`, "the Gallery's files for a tool");
 
+  for (const e of errors) fail(where, e);
+}
+
+/* Tools one after another, a tool of one's own, and the Now page */
+async function chainTools() {
+  const where = "tools";
+  await open({ lang: "en", scheme: "dark" }, SIZES[0]);
+  errors.length = 0;
+  await evaluate(`location.hash = "#tools"`);
+  await until(`!!document.querySelector("main .createform textarea")`, "the form of a tool");
   /* one tool after another, added to the queue; then taken off it */
   await click("Idea to film");
   await type("main .createform textarea", "A kite over the sea");
@@ -677,6 +698,7 @@ try {
   ws.addEventListener("message", (e) => {
     const m = JSON.parse(e.data), w = waiting.get(m.id);
     if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); }
+    else if (events.has(m.method)) events.get(m.method)(m.params);
     else if (m.method === "Runtime.exceptionThrown") errors.push("script error: " + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split("\n")[0]);
     else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push("console error: " + m.params.args.map(a => a.value ?? a.description ?? "").join(" ").slice(0, 200));
     else if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push(`${m.params.entry.text.slice(0, 160)} ${m.params.entry.url || ""}`);
@@ -697,6 +719,8 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
   }
   if (!site && part("buttons")) { await pressTheButtons(); await pressMoreButtons(); await reviewATranslation(); }  // those need the demo whose buttons work
   if (!site && part("tools")) await useTheTools();
+  if (!site && part("answers")) await answerATool();
+  if (!site && part("chains")) await chainTools();
   if (!site && part("lists")) await sortEveryList();
   if (!site && part("access")) await everyoneCanUseIt();
   const themes = themeTests({ send, evaluate, until, fail, click, open, visit, sleep, base, errors, SIZES, PAGES });
@@ -705,6 +729,13 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
   const rules = rulesTests({ send, evaluate, until, fail, click, type, open, sleep, base, errors, SIZES, PAGES });
   if (!site && part("rules")) await rules.rules();
   if (!site && part("shell")) await rules.pages();
+  /* 320 pixels wide: what a page of 1280 becomes when it is made four times larger (WCAG 1.4.10). `visit` finds sideways scrolling */
+  if (!site && part("narrow")) for (const lang of (process.env.HIKMA_LANGS || "en,ar").split(",")) {
+    const size = { ...SIZES[1], name: "320 pixels", w: 320, h: 640 };
+    await open({ lang, scheme: "dark" }, size);
+    for (const page of PAGES) { await visit(page, `${lang} ${size.name} ${page}`); visits++; }
+  }
+  if (!site && part("longer")) visits += await longerTests({ send, evaluate, until, fail, open, visit, SIZES, PAGES, onEvent: (name, f) => events.set(name, f) })(join(root, "src/hikma/static/js/i18n"));
   if (site) {
     await open({ lang: "en", scheme: "dark" }, SIZES[0]);
     errors.length = 0;
@@ -724,7 +755,7 @@ await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"
   }
   if (shotsDir) await takeShots(shotsDir);
   if (failures.length) { console.error(`${failures.length} problem${failures.length > 1 ? "s" : ""}:`); for (const f of [...new Set(failures)]) console.error("  " + f); }
-  else console.log(`${only ? only + ": " : ""}${visits ? `${visits} page views in ${new Set(runs.map(r => r[0])).size} languages, ` : ""}no errors`);
+  else console.log(`${only ? only + ": " : ""}${visits ? `${visits} page views in ${only === "longer" ? "a made-up language" : (new Set(runs.map(r => r[0])).size || 2) + " languages"}, ` : ""}no errors`);
   code = failures.length ? 1 : 0;
 } catch (e) {
   console.error("browser test failed to run:", e.message);

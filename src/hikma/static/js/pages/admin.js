@@ -254,7 +254,7 @@ export function Files({ inv, ui, reload }) {
     <${DataList} id="files" label="Files on disk" items=${items} sort="-size" rowKey=${f => f.path} rowName=${f => f.rel} cols=${[
         { id: "name", label: "File", main: true, get: f => f.name, text: f => f.rel, cell: f => html`<${Name} b=${f.name} mono data title=${f.path}>
           ${f.link && html` <span class="tag" title="A link: the file itself is somewhere else">link</span>`}<//>` },
-        { id: "kind", label: "Kind", get: f => f.kind, cell: f => html`<span class="sm">${f.kind}</span>` },
+        { id: "kind", label: "Kind", get: f => f.kind, cell: f => html`<span class="sm" translate=${f.chat ? null : "no"}>${f.kind}</span>` },
         { id: "size", label: "Size", num: true, get: f => f.size, cell: f => GB(f.size) },
         { id: "used", label: "Used by", get: f => f.chat ? f.used_by.join(" ") || "unused" : null, cell: f => !f.chat
           ? html`<span class="faint" title="Hikma cannot tell which workflows use a file">–</span>` : html`<span class="tagrow">

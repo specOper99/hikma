@@ -43,7 +43,7 @@ from . import (
     undo,
     ups,
 )
-from .config import DASH_PORT, DATA, HERE, HSTS, OUTPUTS, TAILSCALE
+from .config import CONFIG_NOTES, DASH_PORT, DATA, HERE, HSTS, OUTPUTS, TAILSCALE
 from .util import HikmaError, file_in
 
 MANIFEST = {
@@ -600,6 +600,8 @@ LONG_BODIES = {
 def serve(port: int = DASH_PORT) -> None:
     # background work runs only inside the dashboard service, never in a CLI call
     store.private_folder(DATA)
+    for n in CONFIG_NOTES:
+        log.warning("settings", f"{n['key']} {n['text']}. {n['fix']}")
     layout.upgrade(DATA)  # before anything reads a file of the version before
     recovery.start()  # it sets aside what the previous run left, before anything overwrites it
     booking.start()

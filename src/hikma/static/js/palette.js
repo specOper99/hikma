@@ -34,7 +34,7 @@ export function Palette({ actions, prefs, ui, onClose }) {
         const pinned = prefs.pins.includes(a.id);
         return html`${g}<li class="it" id=${"pal-" + i} role="option" aria-selected=${String(i === sel)} aria-disabled=${String(!!a.disabled)}
             onMouseMove=${() => setSel(i)} onClick=${() => run(a)}>
-          <${I} n=${a.icon} /><span class="t">${a.title}${a.hint && html`<small>${a.hint}</small>`}</span>
+          <${I} n=${a.icon} /><span class="t">${a.title}${a.hint && html`<small translate=${a.data ? "no" : null}>${a.hint}</small>`}</span>
           ${a.on && html`<span class="led acc" title="current"></span>`}
           <button class="btn sm icon ghost pinbtn ${pinned ? "on" : ""}" title=${pinned ? "Unpin from the top bar" : "Pin to the top bar"}
             aria-label=${(pinned ? "Unpin " : "Pin ") + a.title}

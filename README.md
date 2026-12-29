@@ -8,8 +8,8 @@ with ComfyUI, Open WebUI for the family, and phone alerts, all managed from any 
 scholars of many backgrounds translated, tested and freely shared knowledge. Hikma tries to do the same in a
 small way: make running your own AI understandable and open to everyone.*
 
-> Status: early (0.6). Built and used daily on a 128 GB Strix Halo machine running Ubuntu.
-> It should work on any machine with the same stack; please report what you find.
+> Status: used daily on a 128 GB Strix Halo machine running Ubuntu; it should work on any machine with the same stack.
+> What scripts and settings may rely on is [written down](docs/compatibility.md) and tested. Please report what you find.
 
 **Try it now in your browser:** <https://specoper99.github.io/hikma/> (made-up data; buttons only answer with a message).
 
@@ -137,19 +137,12 @@ See [SECURITY.md](SECURITY.md) for reporting a vulnerability.
 
 ## Documentation
 
-| | |
+| You want to | Read |
 |---|---|
-| [Setup](docs/setup.md) | from a bare machine to a working server |
-| [User guide](docs/user-guide.md) | what each page is for, alerts, automation |
-| [Troubleshooting](docs/troubleshooting.md) | what you see, why, and what to do |
-| [Strix Halo settings](docs/strix-halo.md) | memory, kernel, firmware and llama.cpp, with sources |
-| [Your own tools](docs/tools.md) | programs of yours on the Tools page: forms, the queue, chains |
-| [AI assistants (MCP)](docs/mcp.md) | the dashboard as tools for Claude Code, OpenCode and other MCP clients |
-| [API reference](docs/api.md) | every route, its role and its body |
-| [What stays the same](docs/compatibility.md) | what scripts may rely on, and how changes are announced ([OpenAPI](docs/openapi.json)) |
-| [Security](docs/security.md) | what Hikma defends against, and the ASVS 5.0 checklist with its evidence |
-| [Architecture](docs/architecture.md) | how the code is organised |
-| [Releasing](docs/releasing.md) | tagging a release, checking its files, screenshots, publishing to PyPI |
+| look around first | [First steps](docs/first-steps.md), ten minutes with made-up data |
+| get something done | [Set up a server](docs/setup.md) · [run it: backup, update, move, alerts](docs/operations.md) · [something is wrong](docs/troubleshooting.md) · [your own tools](docs/tools.md) · [AI assistants (MCP)](docs/mcp.md) |
+| look something up | [Every page](docs/user-guide.md) · [commands](docs/commands.md) · [settings](hikma.example.toml) · [API](docs/api.md) · [what stays the same](docs/compatibility.md) · [Strix Halo settings](docs/strix-halo.md) · [accessibility](docs/accessibility.md) |
+| understand it | [How it is built](docs/architecture.md) · [security](docs/security.md) · [all guides and decisions](docs/README.md) · [where it is going](ROADMAP.md) |
 
 ## Strix Halo notes
 

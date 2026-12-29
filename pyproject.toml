@@ -14,7 +14,7 @@ dependencies = []          # standard library only, on purpose
 authors = [{ name = "Hikma contributors" }]
 keywords = ["llama.cpp", "comfyui", "strix-halo", "ryzen-ai-max", "self-hosted", "dashboard", "local-ai"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Web Environment",
     "Intended Audience :: End Users/Desktop",
     "Operating System :: POSIX :: Linux",
@@ -69,4 +69,4 @@ addopts = "-q"
 [tool.pyright]
 include = ["src"]
 # New modules are checked strictly; add each new one here.
-strict = ["src/hikma/accepts.py", "src/hikma/filetype.py", "src/hikma/levels.py", "src/hikma/outside.py", "src/hikma/problems.py", "src/hikma/undo.py"]
+strict = ["src/hikma/accepts.py", "src/hikma/confcheck.py", "src/hikma/filetype.py", "src/hikma/levels.py", "src/hikma/outside.py", "src/hikma/problems.py", "src/hikma/undo.py"]

@@ -35,7 +35,7 @@ export function ProcessesPage({ S, ui }) {
   const procs = {
     cols: [
       { id: "name", label: "Program", main: true, get: p => p.label || p.name, text: p => `${p.label || ""} ${p.name} ${p.cmd}`,
-        cell: p => html`<${Name} b=${p.label || p.name} small=${html`<span class="mono" translate="no">${p.cmd}</span>`} title=${p.cmd}>
+        cell: p => html`<${Name} b=${p.label || p.name} data=${!p.label} small=${html`<span class="mono" translate="no">${p.cmd}</span>`} title=${p.cmd}>
           ${p.label && html` <small class="mono" translate="no">${p.name}</small>`}<//>` },
       { id: "user", label: "Owner", get: p => p.user, cell: p => html`<span class="mono sm muted" translate="no">${p.user}</span>` },
       { id: "cpu", label: "CPU", num: true, get: p => p.cpu, cell: p => html`${bar(Math.min(100, p.cpu / 4))}${p.cpu.toFixed(1)}%` },
@@ -72,7 +72,8 @@ export function ProcessesPage({ S, ui }) {
   };
   const portsOf = {
     cols: [
-      { id: "name", label: "What", main: true, get: x => x.name, cell: x => x.name ? html`<b>${x.name}</b>` : html`<span class="muted">unknown</span>` },
+      { id: "name", label: "What", main: true, get: x => x.name,
+        cell: x => x.name ? html`<b translate="no">${x.name}</b>` : html`<span class="muted">unknown</span>` },
       { id: "port", label: "Port", num: true, get: x => x.port, cell: x => html`${x.port}<small class="muted"> ${x.proto}</small>`,
         text: x => `${x.port} ${x.proto}` },
       { id: "scope", label: "Reachable from", get: x => x.scope,
@@ -114,8 +115,8 @@ export function HardwarePage({ S, ui }) {
   const g = S.machine.gpu || {};
   return html`<div class="grid page">
     <div class="pagehead"><h1>Hardware</h1>
-      <p class="muted">${[H.bios.sys_vendor, H.bios.product_name].filter(Boolean).join(" ")} · BIOS ${H.bios.bios_version || "?"} (${H.bios.bios_date
-      || "?"})</p></div>
+      <p class="muted" translate="no">${[H.bios.sys_vendor, H.bios.product_name].filter(Boolean).join(" ")} · BIOS
+        ${" "}${H.bios.bios_version || "?"} (${H.bios.bios_date || "?"})</p></div>
     <div class="stats" data-span="12">
       <${Stat} k="Up for" v=${uptime(H.uptime)} sub=${"since " + tstamp(now() - H.uptime)} />
       <${Stat} k="CPU" v=${(H.cpu.mhz / 1000).toFixed(2) + " GHz"} sub=${`${H.cpu.cores} threads · peak ${(H.cpu.mhz_max / 1000).toFixed(2)} GHz`} />
@@ -128,7 +129,7 @@ export function HardwarePage({ S, ui }) {
       <${Panel} id="h-temp" span=${6} title="Temperatures" icon="thermometer">
         <${DataList} id="temps" label="Temperatures" items=${temps} sort="name" rowKey=${t => t.chip + t.label} rowName=${t => t.chip} cols=${[
           { id: "name", label: "Sensor", main: true, get: t => t.chip, text: t => `${t.chip} ${t.label || ""}`,
-            cell: t => html`<${Name} b=${t.chip} small=${t.label} />` },
+            cell: t => html`<${Name} b=${t.chip} data small=${t.label && html`<span translate="no">${t.label}</span>`} />` },
           { id: "temp", label: "Temperature", num: true, get: t => t.temp, cell: t => {
             const pct = t.temp / (t.crit || 100) * 100;
             return html`${bar(pct, pct > 85 ? "bad" : pct > 70 ? "warn" : "")}<b>${t.temp.toFixed(0)}°C</b>`;
@@ -219,7 +220,7 @@ export function LogsPage() {
           { id: "unit", label: "Source", get: e => e.src, cell: e => html`<span class="mono sm muted" translate="no">${e.src}</span>` },
           { id: "msg", label: "Message", main: true, get: e => e.msg, sort: false,
             cell: e => html`<span class="logline mono" translate="no">${e.msg}</span>` }]}
-        filters=${[{ id: "level", label: "Level", get: e => LEVEL(e.p) }, { id: "unit", label: "Source", get: e => e.src }]} />
+        filters=${[{ id: "level", label: "Level", get: e => LEVEL(e.p) }, { id: "unit", label: "Source", get: e => e.src, data: true }]} />
       ${L?.truncated && html`<p class="pnote">These are the newest 400. Narrow the search to see older ones.</p>`}
     <//>
   </div>`;
@@ -323,7 +324,7 @@ export function SessionsPanel() {
       <div class="side-sub pad">Devices using this dashboard</div>
       <${DataList} id="devices" label="Devices using this dashboard" items=${D.dashboard} sort="-seen" rowKey=${v => v.device} rowName=${v => v.device} cols=${[
         { id: "name", label: "Device", main: true, get: v => v.device,
-          cell: v => html`<${Name} pre=${html`<span class="led ${now() - v.last < 30 ? "ok" : ""}"></span>`} b=${v.device} />` },
+          cell: v => html`<${Name} pre=${html`<span class="led ${now() - v.last < 30 ? "ok" : ""}"></span>`} b=${v.device} data />` },
         { id: "seen", label: "Last seen", num: true, get: v => v.last, cell: v => now() - v.last < 30 ? "now" : html`<${When} t=${v.last} />` },
         { id: "requests", label: "Requests", num: true, get: v => v.count, cell: v => v.count.toLocaleString(loc()) }]} />
       <p class="pnote">Requests are counted since the dashboard started.</p>`}

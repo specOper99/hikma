@@ -5,6 +5,32 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
+### Added
+- **What 1.x keeps, written down and tested**: API routes, commands and options, settings, what a tool prints, webhooks and
+  the assistant's tools ([`docs/compatibility.md`](docs/compatibility.md), [`docs/promises.json`](docs/promises.json)).
+- **Settings are checked.** A misspelt or wrong line in `config.toml` no longer goes unnoticed or stops the start: it is left
+  out, and `hikma doctor`, the Setup check and the log name it, with the nearest name that exists.
+- **Up from every release since 0.6, and back.** Each change is tested on that way, and that a copied data folder works on
+  another computer.
+- `hikma restore <file>` puts a backup back; `hikma <command> --help`; `hikma version`. Backups also hold model notes and a
+  copy of the settings file.
+- **Guides in four kinds**, for learning, doing, looking up and understanding ([`docs/README.md`](docs/README.md)). New: first steps, running
+  Hikma (backup, update, going back, moving, what each alert means), all commands, improving a translation, the reasons for the main
+  decisions, a [roadmap](ROADMAP.md) and the answers to the OpenSSF checklist.
+- **An accessibility statement**: what was tested and how, and what is known not to work ([`docs/accessibility.md`](docs/accessibility.md)).
+- The browser test opens every page at 320 pixels, and in a made-up language with long words.
+
+### Changed
+- **`hikma` refuses an option that it does not know**, and says which one was probably meant. It left them out silently before.
+
+### Fixed
+- Numbers above a thousand were left in English in French and other languages that write them with a space.
+- What a service does, and the size and speed of a model, were cut off on the Overview; two marks beside each other
+  ran into each other on the Models page, and long names under the phone's buttons.
+- Prompts, device names and file kinds were looked up in the language file; names stay as they are now.
+
 ## [0.9.0] - 2026-12-29
 
 ### Added

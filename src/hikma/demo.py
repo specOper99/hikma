@@ -294,7 +294,7 @@ class World:
                 "comfyui": "images and video",
                 "openwebui": "chat in the browser, for the family",
                 "alerts": "ntfy, on the tailnet only",
-                "comfy-idle": "frees ComfyUI's memory after 30 idle minutes",
+                "comfy-idle": "frees video memory after 10–20 min idle",
                 "tts": "reads answers aloud",
             }[name]
             out.append(
@@ -346,10 +346,10 @@ class World:
             (
                 t - 3 * 3600 + 840,
                 "job_done",
-                "Download Cedar-27B-Instruct-GGUF · 2 files: installed 2 files, added as chat model 'cedar'",
+                "Download Cedar-27B-Instruct-GGUF · 2 files: installed 2 files, added as chat model 'cedar' (restart the chat server to use it)",
                 "task",
             ),
-            (t - 2 * 3600, "alert", "GPU memory is 91% full", "detected"),
+            (t - 2 * 3600, "alert", "GPU memory is 91% full. Something may crash if more is loaded.", "detected"),
             (t - 3000, "model", "Chat model Atlas-35B-A3B (atlas) went to sleep (idle)", "detected"),
             (t - 1200, "model", "Chat model Atlas-35B-A3B (atlas) woke up", "detected"),
             (t - 600, "action", "Backup saved", "schedule"),
@@ -474,7 +474,7 @@ class World:
                 "started": self.t0 - 3 * 3600,
                 "ended": self.t0 - 3 * 3600 + 840,
                 "progress": None,
-                "detail": "installed 2 files, added as chat model 'cedar'",
+                "detail": "installed 2 files, added as chat model 'cedar' (restart the chat server to use it)",
                 "log": [],
                 "repo": "example/Cedar-27B-Instruct-GGUF",
                 "target": "chat",
@@ -1250,12 +1250,17 @@ class World:
 
     def doctor(self) -> dict:
         rows = [
-            ("Hikma", "Version", True, __version__),
+            ("Hikma", "Python 3.11 or newer", True, "3.14.4"),
+            ("Hikma", "Settings are understood", True, "every name and value in the file"),
+            ("Hikma", "Data folder fits this version", True, "layout 1"),
+            ("Hikma", "Starts with the computer", True, "hikma.service: enabled"),
+            ("Hikma", "Runs without anyone logged in", True, "linger: yes"),
             ("Hikma", "Root helper", True, "/usr/local/sbin/hikma-root"),
-            ("Services", "Chat server (llama.cpp)", True, "llama.service"),
-            ("Services", "ComfyUI", True, "comfyui.service"),
+            ("Services", "Chat server", True, "llama.service installed"),
+            ("Services", "ComfyUI", True, "comfyui.service installed"),
+            ("Services", "Open WebUI", True, "container open-webui found"),
             ("Folders", "Chat models", True, "/var/lib/llama/models"),
-            ("Tools", "Docker", True, "29.1"),
+            ("Tools", "ffmpeg", True, "/usr/bin/ffmpeg"),
             ("Power", "UPS (battery backup)", True, "Demo UPS 900: online, 100% charged"),
             ("Remote access", "Tailscale", True, HOST),
         ]

@@ -8,7 +8,7 @@
               main  the name of the thing: always shown, and the first line of a row on a phone
               num   a number: at the end of its cell, in even figures; hide: not shown until asked for
    sort     "-size,name": biggest first, then by name
-   filters  [{ id, label, get, options: [[value, text]], name }]; without `options`, whatever the rows hold
+   filters  [{ id, label, get, options: [[value, text]], name, data: the values are names, not words }]; without `options`, whatever the rows hold
    acts     row => [{ label, icon, run, text, danger, disabled, title, href, open }]: the first two as buttons, the rest in a
             menu; href: a link; open: true or false on a button that opens the row's second line. { note } says why there is none
    batch    [{ label, icon, run(rows), danger, can(row) }]: rows get check boxes and a bar with these
@@ -127,7 +127,7 @@ function Filter({ f, rows, view, change }) {
         ${all.filter(c => !on.includes(c[0])).map(([v, t, n]) => html`<option value=${v} key=${v}>${t} (${n})</option>`)}</select>`}
     ${[...shown, ...gone].map(([v, t, n]) => html`<button type="button" class="fchip" key=${v} aria-pressed=${String(on.includes(v))}
       disabled=${!n && !on.includes(v)} onClick=${() => flip(v)}>
-      <span>${t}</span><i class="num">${n}</i>${on.includes(v) && html`<${I} n="x" s=${12} />`}</button>`)}</span>`;
+      <span translate=${f.data ? "no" : null}>${t}</span><i class="num">${n}</i>${on.includes(v) && html`<${I} n="x" s=${12} />`}</button>`)}</span>`;
 }
 
 /* The bar over a list: search, filters, sorting by name for a phone, and the View menu. Also used by the Gallery. */

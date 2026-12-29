@@ -11,7 +11,7 @@ Modules depend only on modules above them in this list, except where a function 
 
 | Layer | Modules | Job |
 |---|---|---|
-| Base | `config`, `util`, `log`, `store`, `outside`, `filetype`, `accepts` | Settings from the TOML file; running commands; HTTP to local services; the service's log; files that survive a power cut; the few addresses on the internet that may be asked; what a file is by its first bytes; what each request may hold |
+| Base | `config`, `confcheck`, `util`, `log`, `store`, `outside`, `filetype`, `accepts` | Settings from the TOML file, and what is wrong with them; running commands; HTTP to local services; the service's log; files that survive a power cut; the few addresses on the internet that may be asked; what a file is by its first bytes; what each request may hold |
 | Records | `events`, `notify`, `webhooks`, `settings`, `access`, `undo`, `problems` | Activity log; phone alerts and muting; alerts to other apps; settings changed from the dashboard; roles and API tokens; taking back what was just removed; the code and the next step of an error |
 | Machine | `system`, `services`, `tailscale`, `tuning` | Readings from /proc and /sys; systemd units and containers; Tailscale; Strix Halo checks |
 | AI services | `llm`, `comfy` | llama.cpp router (models, memory check, live requests); ComfyUI (jobs, queue, workflows) |
@@ -79,7 +79,9 @@ Conventions:
 - `python3 -m pytest`: the server. The `machine` fixture in `tests/conftest.py` is a computer that is not there: say what
   its programs print and its local servers answer, and look at what Hikma ran, asked and logged.
 - `node --test tests/js/*.test.mjs`: the front end's logic, without a browser (`tests/js/page.mjs` stands in for one).
-- `scripts/browser-test.sh`: every page in Chrome, against the demo.
+- `scripts/browser-test.sh`: every page in Chrome, against the demo; also at 320 pixels, and in a made-up language with long words.
+- `scripts/upgrade-test.py`: data written by each release since 0.6 is read by this version, then by the old one again.
+- `docs/openapi.json` and `docs/promises.json` list what 1.x keeps ([compatibility.md](compatibility.md)); tests compare them with the code.
 - Rules that hold for any input are tried on random input from a seed (`tests/test_properties.py`, and `random` in
   `tests/js/page.mjs`). A failure repeats; `HIKMA_SEED=7` tries other input. They only call what reads or checks:
   never add something that acts on the machine.

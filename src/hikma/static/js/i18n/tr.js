@@ -1,5 +1,7 @@
 /* Hikma dashboard · Turkish. Keys are the English text exactly as the page shows it; see i18n.js and CONTRIBUTING.md.
    {0}, {1}… are numbers; {a}, {b}… are names and other changing parts. Not yet reviewed by a native speaker: corrections are welcome. */
+/* Who read this whole language as its reader, and when: "name, 2027-01-31". Empty: nobody yet. See docs/translations.md. */
+export const reviewed = "";
 export default {
   "\" now: it won't be shown again.": "\" token'ı bir daha gösterilmeyecek.",
   "% available while on": "% açıkken kullanılabilir",
@@ -1274,7 +1276,6 @@ export default {
   "Set UMA/VRAM to the minimum ({0} MB) in the BIOS; Linux shares memory with the GPU on demand (GTT)": "BIOS'ta UMA/VRAM değerini en düşüğe ({0} MB) ayarlayın; Linux, belleği GPU ile gerektikçe paylaşır (GTT)",
   "Set up your phone": "Telefonunuzu ayarlayın",
   "Settings": "Ayarlar",
-  "Settings, schedule, alerts, webhooks and templates, plus a copy of the chat server's model list. Backups contain private addresses, so keep them safe.": "Ayarlar, zamanlama, uyarılar, webhook'lar ve şablonlar ile sohbet sunucusunun model listesinin bir kopyası. Yedekler özel adresler içerir, bu yüzden onları güvenli bir yerde saklayın.",
   "Settings: context, thinking, LoRA, chat template": "Ayarlar: bağlam, düşünme, LoRA, sohbet şablonu",
   "Settings: {a}": "Ayarlar: {a}",
   "Setup check": "Kurulum denetimi",
@@ -2395,4 +2396,28 @@ export default {
   "\"{a}\" must be text": "\"{a}\" metin olmalı",
   "could not restore from the trash: {a}": "çöp kutusundan geri yüklenemedi: {a}",
   "not known": "bilinmiyor",
+  "Settings, schedule, alerts, webhooks, templates and model notes, plus copies of the settings file and the chat server's model list. Backups contain private addresses, so keep them safe.": "Ayarlar, zamanlama, uyarılar, webhook'lar, şablonlar ve model notları; ayrıca ayar dosyasının ve sohbet sunucusundaki model listesinin kopyaları. Yedekler özel adresler içerir, güvenli bir yerde saklayın.",
+  "Model notes": "Model notları",
+  "Settings are understood": "Ayarlar anlaşılıyor",
+  "every name and value in the file": "dosyadaki her ad ve değer",
+  "Setting {a}": "{a} ayarı",
+  "is not a setting that Hikma knows; it was left out": "Hikma'nın bildiği bir ayar değil; kullanılmadı",
+  "is not a section that Hikma knows; it was left out": "Hikma'nın bildiği bir bölüm değil; kullanılmadı",
+  "Did you mean {a}?": "{a} mi demek istediniz?",
+  "It can be: {a}.": "Şunlardan biri olabilir: {a}.",
+  "Rename it to {a}. The old name works until {b}.": "Adını {a} yapın. Eski ad {b} sürümüne kadar çalışır.",
+  "Correct the line in the settings file.": "Ayar dosyasındaki satırı düzeltin.",
+  "Until it is corrected Hikma uses {a}.": "Düzeltilene kadar Hikma {a} kullanır.",
+  "must be a number": "bir sayı olmalı",
+  "must be text": "metin olmalı",
+  "must be {a}": "{a} olmalı",
+  "must be one of {a}": "şunlardan biri olmalı: {a}",
+  "dashboard ({device})": "pano ({device})",
+  "task": "görev",
+  "Python 3.11 or newer": "Python 3.11 veya daha yenisi",
+  "Data folder fits this version": "Veri klasörü bu sürüme uygun",
+  "layout {0}": "{0} düzeni",
+  "written by Hikma {a}, which is newer than this one": "bu sürümden daha yeni olan Hikma {a} tarafından yazıldı",
+  "Update Hikma: git pull, or pipx upgrade hikma": "Hikma'yı güncelleyin: git pull veya pipx upgrade hikma",
+  "{0}% charged": "%{0} dolu",
 };

@@ -46,8 +46,9 @@
   hikma chat-key new <name> [--daily <tokens>]   make a key (printed once; nobody can show it again)
   hikma chat-key off|on|remove <name>   stop a key for a while, let it work again, or take it away
   hikma chat-key limit <name> <tokens>  tokens a day for a key (0: no limit)
-  hikma download <owner/name> <file>... [--comfy <folder>] [--as <id>] [--ctx N]
-                                        download (verified) into the chat models, or a ComfyUI folder;
+  hikma download <owner/name> <file>... [--comfy <folder>] [--folder <name>] [--as <id>] [--ctx N]
+                                        download (verified) into the chat models (--folder: under that name),
+                                        or a ComfyUI folder;
                                         --as adds it to the chat server's list under that name
   hikma remove-model <id> [--delete-files]   take a chat model off the list (and delete its files)
   hikma model-set <id> [--ctx N|auto] [--thinking N|off|default] [--lora <file>|none] [--template <file>|none]
@@ -61,15 +62,21 @@
   hikma cut-off [run|dismiss]           jobs a sudden stop cut off: list them, run them again, or forget them
   hikma backup                          save Hikma's settings in the data folder (newest 14 kept)
   hikma cleanup <docker|journal|comfy-temp|staging>
-  hikma reboot                          restart the computer (refused while a job or update runs)
+  hikma restore <file> [--all]          put a saved backup back: settings and schedule (--all: alerts, webhooks,
+                                        Create templates and model notes too). What was there is kept beside it
+  hikma reboot [--force]                restart the computer (refused while a job or update runs, unless --force)
+  hikma version                         which Hikma this is
   hikma mcp                             the dashboard as tools for an AI session (Model Context Protocol on stdin/stdout)
-  hikma serve [--port 8090]             run the web dashboard (normally hikma-dashboard.service)
+  hikma serve [--port 8090]             run the web dashboard (normally hikma.service)
 
+Add --help to a command to see only its part of this text.
 The same actions are available over HTTP: GET /api/status, POST /api/<action> (see /api/help).
 """
 
+import difflib
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -80,6 +87,7 @@ from pathlib import Path
 from typing import Any
 
 from . import (
+    __version__,
     admin,
     beside,
     blackbox,
@@ -88,6 +96,7 @@ from . import (
     comfy,
     doctor,
     events,
+    health,
     llm,
     modes,
     newer,
@@ -220,7 +229,7 @@ def gpu_view() -> dict:
     return v if isinstance(v, dict) and "using" in v else booking.view(status.status(full=True))
 
 
-def gpu_wait(minutes: float, sleep=time.sleep) -> int:
+def gpu_wait(minutes: float) -> int:
     """Return 0 once nobody else has the GPU booked and nothing uses it, 1 when that takes longer than `minutes`."""
     end, said = time.time() + minutes * 60, None
     while True:
@@ -237,7 +246,7 @@ def gpu_wait(minutes: float, sleep=time.sleep) -> int:
         if why != said:
             print("Waiting for: " + ", ".join(why), flush=True)
             said = why
-        sleep(10)
+        time.sleep(max(0.0, min(10, end - time.time())))  # not past the end
 
 
 def gpu_command(args: list[str], src: str) -> int:
@@ -286,6 +295,31 @@ def dash_post(action, body, whole=False) -> Any:
 
 
 COMMANDS: dict = {}
+EVERYWHERE = {"--claim", "--over"}  # what any command may say about a booking of the GPU
+
+
+def manual() -> dict[str, tuple[str, set[str]]]:
+    """{command: (its part of the help text, its options)}: the help is the one place that lists them."""
+    out: dict[str, tuple[str, set[str]]] = {}
+    names: list[str] = []
+    for line in (__doc__ or "").splitlines():
+        if m := re.match(r"  hikma ([a-z|-]+)", line):
+            names = m[1].split("|")
+        elif not line.startswith("   "):
+            names = []
+        for c in names:
+            text, options = out.get(c, ("", set()))
+            out[c] = (text + line + "\n", options | set(re.findall(r"(?<![\w-])--?[a-z][a-z-]*", line)))
+    return out
+
+
+def check_options(cmd: str, args: list[str]) -> None:
+    """A misspelt option is refused: left out silently, `--unlod` would do something else than was meant."""
+    known = manual()[cmd][1] | EVERYWHERE
+    for a in args:
+        if re.fullmatch(r"--?[a-z][a-z-]*", a) and a not in known:
+            close = difflib.get_close_matches(a, sorted(known), n=1, cutoff=0.6)
+            raise HikmaError(f"hikma {cmd} has no option {a}." + (f" Did you mean {close[0]}?" if close else f" See: hikma {cmd} --help"))
 
 
 def command(*names: str) -> Callable:
@@ -647,6 +681,18 @@ def do_backup(cmd: str, args: list[str], src: str) -> int | None:
     print(dash_post("backup-now", {}))
 
 
+@command("restore")
+def do_restore(cmd: str, args: list[str], src: str) -> int | None:
+    everything = "--all" in args
+    try:
+        saved = json.loads(Path(next(a for a in args if a != "--all")).expanduser().read_text(encoding="utf-8"))
+    except StopIteration:
+        raise HikmaError("usage: hikma restore <file> [--all]") from None
+    except (OSError, ValueError) as e:
+        raise HikmaError(f"that file cannot be read as a backup: {e}. Choose a file that the Health page or hikma backup made") from None
+    print(dash_post("restore", {"backup": saved, "parts": list(health.BACKUP_PARTS if everything else health.BACKUP_PARTS[:2])}))
+
+
 @command("cleanup")
 def do_cleanup(cmd: str, args: list[str], src: str) -> int | None:
     print(dash_post("cleanup", {"kind": args[0] if args else ""}))
@@ -685,6 +731,9 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help", "help"):
         print((__doc__ or "").strip())
         return 0
+    if argv[0] in ("--version", "-V", "version"):
+        print(f"hikma {__version__}")
+        return 0
     cmd, args = argv[0], argv[1:]
     src = events.who_cli()
     try:
@@ -698,7 +747,12 @@ def main(argv: list[str]) -> int:
                 ALLOW["claim"] = claim_id
             booking.allow(ALLOW.get("over", False), ALLOW.get("claim", ""))
         if cmd not in COMMANDS:
-            raise HikmaError(f"unknown command '{cmd}'. Run: hikma help")
+            close = difflib.get_close_matches(cmd, sorted(COMMANDS), n=1, cutoff=0.6)
+            raise HikmaError(f"unknown command '{cmd}'." + (f" Did you mean {close[0]}?" if close else "") + " Run: hikma help")
+        if {"-h", "--help"} & set(args):
+            print(manual()[cmd][0].rstrip())
+            return 0
+        check_options(cmd, args)
         return COMMANDS[cmd](cmd, args, src) or 0
     except HikmaError as e:
         print(f"error: {e}", file=sys.stderr)

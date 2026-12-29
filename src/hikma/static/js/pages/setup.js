@@ -98,7 +98,8 @@ export function CheckList({ id, label, items, error, retry, words }) {
     rowName=${x => x.name} rowCls=${x => "check " + markOf(x)} cols=${[
       { id: "name", label: "Check", main: true, get: x => x.name, text: x => `${x.name} ${x.detail || ""} ${x.fix || ""}`,
         cell: x => html`<${Name} pre=${html`<${I} n=${CHECK[markOf(x)][0]} c=${markOf(x)} label=${words[markOf(x)]} />`} b=${x.name}
-        small=${html`<span class="wrap">${x.detail}</span>${x.ok !== true && x.fix && html`<span class="fix">${x.fix}</span>`}`} />` },
+        small=${html`<span class="wrap" dir=${/^\S+$/.test(x.detail) ? "ltr" : null}>${x.detail}</span>
+          ${x.ok !== true && x.fix && html`<span class="fix">${x.fix}</span>`}`} />` },
       { id: "group", label: "Group", get: x => x.group, cell: x => html`<span class="sm muted">${x.group}</span>` },
       { id: "state", label: "Result", get: x => CHECK[markOf(x)][1], text: x => words[markOf(x)], cell: x => html`<span class="tag ${markOf(x)}">
         ${words[markOf(x)]}</span>` }]}

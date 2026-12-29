@@ -1,0 +1,319 @@
+{
+ "commands": {
+  "backup": [],
+  "boot": [],
+  "cancel": [],
+  "chat-key": [
+   "--daily"
+  ],
+  "chat-keys": [],
+  "cleanup": [],
+  "clear-queue": [],
+  "crashes": [],
+  "cut-off": [],
+  "default-model": [],
+  "demo": [
+   "--port"
+  ],
+  "doctor": [],
+  "download": [
+   "--as",
+   "--comfy",
+   "--ctx",
+   "--folder"
+  ],
+  "events": [
+   "-n"
+  ],
+  "fit": [
+   "--json"
+  ],
+  "free-comfy": [],
+  "gpu": [
+   "--as",
+   "--claim",
+   "--minutes",
+   "--over"
+  ],
+  "hf-files": [],
+  "hf-search": [
+   "--all"
+  ],
+  "install": [
+   "--no-start"
+  ],
+  "inventory": [],
+  "jobs": [
+   "--json"
+  ],
+  "load": [
+   "--force"
+  ],
+  "logs": [
+   "-n"
+  ],
+  "mcp": [],
+  "mode": [
+   "--unload"
+  ],
+  "model-set": [
+   "--ctx",
+   "--lora",
+   "--template",
+   "--thinking"
+  ],
+  "model-updates": [
+   "--cards",
+   "--names"
+  ],
+  "models": [],
+  "notify": [],
+  "power": [],
+  "reboot": [
+   "--force"
+  ],
+  "remove-model": [
+   "--delete-files"
+  ],
+  "rerun": [
+   "--same-seed"
+  ],
+  "restart": [],
+  "restore": [
+   "--all"
+  ],
+  "serve": [
+   "--port"
+  ],
+  "share": [],
+  "side-by-side": [
+   "--blind"
+  ],
+  "ssh": [],
+  "start": [],
+  "status": [
+   "--json"
+  ],
+  "stop": [],
+  "tasks": [],
+  "unload": [
+   "--force"
+  ],
+  "updates": [],
+  "version": []
+ },
+ "every_command": [
+  "--claim",
+  "--over"
+ ],
+ "exit": {
+  "0": "done",
+  "1": "refused or failed, with a line that starts with `error:`",
+  "2": "something is missing from the command"
+ },
+ "environment": [
+  "HIKMA_CLAIM",
+  "HIKMA_CONFIG"
+ ],
+ "settings": {
+  "dashboard.data_dir": "text",
+  "dashboard.default_model": "text",
+  "dashboard.hsts": "boolean",
+  "dashboard.outputs_dir": "text",
+  "dashboard.port": "number",
+  "dashboard.unit": "text",
+  "chat.install_dir": "text",
+  "chat.models_dir": "text",
+  "chat.presets": "text",
+  "chat.unit": "text",
+  "chat.url": "text",
+  "speech.enabled": "boolean",
+  "speech.unit": "text",
+  "speech.url": "text",
+  "comfyui.dir": "text",
+  "comfyui.enabled": "boolean",
+  "comfyui.idle_timer": "text",
+  "comfyui.log": "text",
+  "comfyui.unit": "text",
+  "comfyui.url": "text",
+  "openwebui.container": "text",
+  "openwebui.enabled": "boolean",
+  "openwebui.url": "text",
+  "alerts.container": "text",
+  "alerts.enabled": "boolean",
+  "alerts.url": "text",
+  "tailscale.enabled": "boolean",
+  "tailscale.shares": "table",
+  "admin.apt_log": "text",
+  "admin.helper": "text",
+  "admin.staging_dir": "text",
+  "access.local": "text",
+  "access.users": "table",
+  "updates.check": "boolean",
+  "updates.repository": "text",
+  "storage.extra": "list",
+  "services.extra": "list",
+  "tools.auto_resume": "boolean",
+  "tools.editor_dirs": "list",
+  "tools.list": "list",
+  "tools.lists": "table",
+  "tools.upload_max_gib": "number",
+  "tools.words": "table"
+ },
+ "renamed_settings": {},
+ "tables": {
+  "services.extra": [
+   "container",
+   "detail",
+   "health",
+   "kind",
+   "label",
+   "name",
+   "unit"
+  ],
+  "storage.extra": [
+   "label",
+   "path"
+  ],
+  "tools.list": [
+   "command",
+   "detail",
+   "fields",
+   "gpu",
+   "icon",
+   "label",
+   "name",
+   "resume"
+  ],
+  "tools.list.fields": [
+   "accept",
+   "advanced",
+   "alt",
+   "alt_as",
+   "default",
+   "flag",
+   "from",
+   "hint",
+   "icon",
+   "kind",
+   "label",
+   "long",
+   "max",
+   "min",
+   "most",
+   "name",
+   "options",
+   "other",
+   "required",
+   "section",
+   "step"
+  ],
+  "tools.lists": [
+   "command",
+   "folder",
+   "sound"
+  ]
+ },
+ "tool_lines": [
+  "@answered",
+  "@ask",
+  "@job",
+  "@progress",
+  "@result"
+ ],
+ "webhooks": {
+  "formats": [
+   "discord",
+   "json",
+   "slack"
+  ],
+  "kinds": [
+   "alert",
+   "ask",
+   "job_done",
+   "job_failed",
+   "newer"
+  ]
+ },
+ "mcp_tools": {
+  "checks": [],
+  "events": [
+   "n"
+  ],
+  "gpu": [],
+  "gpu_claim": [
+   "minutes",
+   "over",
+   "why"
+  ],
+  "gpu_release": [
+   "over"
+  ],
+  "gpu_wait": [
+   "minutes"
+  ],
+  "ledger": [
+   "n"
+  ],
+  "mode": [
+   "mode",
+   "over",
+   "unload"
+  ],
+  "model": [
+   "action",
+   "model",
+   "over"
+  ],
+  "model_updates": [],
+  "model_updates_check": [
+   "cards",
+   "names"
+  ],
+  "models": [],
+  "now": [],
+  "side_by_side": [],
+  "side_by_side_run": [
+   "a",
+   "b",
+   "blind",
+   "max_tokens",
+   "over",
+   "prompts",
+   "thinking"
+  ],
+  "status": [],
+  "tool_answer": [
+   "ask",
+   "choice",
+   "id",
+   "marks"
+  ],
+  "tool_cancel": [
+   "id"
+  ],
+  "tool_log": [
+   "id"
+  ],
+  "tool_run": [
+   "at",
+   "over",
+   "queue",
+   "then",
+   "tool",
+   "values"
+  ],
+  "tools": [
+   "runs"
+  ]
+ },
+ "backup": [
+  "model-notes.json",
+  "notify.json",
+  "schedule.json",
+  "settings.json",
+  "templates.json",
+  "webhooks.json"
+ ],
+ "data_layout": 1
+}

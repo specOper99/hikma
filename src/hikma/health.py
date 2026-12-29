@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import admin, events, log, notify, ops, status, store, system, tailscale, tuning
-from .config import COMFY, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL, TAILSCALE
+from .config import COMFY, CONFIG_FILE, DATA, HELPER, LLAMA, LLAMA_INI, NTFY_URL, OPENWEBUI_URL, SERVICES, SPEECH_URL, TAILSCALE
 from .util import BAD_DATA, NET_ERRORS, HikmaError, ask_here, read, run
 
 UP_KEEP = 7 * 1440
@@ -349,7 +349,7 @@ def glance_of(found: dict | None, failed: int, asks: int, lost: int, updates: in
     return {"t": (found or {}).get("t"), "parts": list(parts.values()), "tiles": [t for t in tiles if t["n"]]}
 
 
-BACKUP_PARTS = ("settings.json", "schedule.json", "notify.json", "webhooks.json", "templates.json")
+BACKUP_PARTS = ("settings.json", "schedule.json", "notify.json", "webhooks.json", "templates.json", "model-notes.json")
 BACKUP_KEEP = 14
 
 
@@ -369,7 +369,9 @@ def backup() -> dict:
         "host": tailscale.tailscale_info().get("dns"),
         "files": files,
         "llama_ini": read(LLAMA_INI, ""),
-        "note": "Restore brings back settings, schedule and phone-alert settings. llama.ini is included for reference only.",
+        "config_toml": read(CONFIG_FILE, "") if CONFIG_FILE else "",
+        "note": "Restore puts back the parts under files. llama.ini and config.toml are there to look things up in; "
+        "copy them into place by hand. Tokens and chat keys are never in a backup: make new ones.",
     }
 
 

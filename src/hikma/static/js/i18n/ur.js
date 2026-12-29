@@ -1,5 +1,7 @@
 /* Hikma dashboard · Urdu. Keys are the English text exactly as the page shows it; see i18n.js and CONTRIBUTING.md.
    {0}, {1}… are numbers; {a}, {b}… are names and other changing parts. Not yet reviewed by a native speaker: corrections are welcome. */
+/* Who read this whole language as its reader, and when: "name, 2027-01-31". Empty: nobody yet. See docs/translations.md. */
+export const reviewed = "";
 export default {
   "\" now: it won't be shown again.": "\" ابھی کاپی کر لیں: یہ دوبارہ نہیں دکھایا جائے گا۔",
   "% available while on": "% دستیاب، آن رہنے کے دوران",
@@ -1274,7 +1276,6 @@ export default {
   "Set UMA/VRAM to the minimum ({0} MB) in the BIOS; Linux shares memory with the GPU on demand (GTT)": "BIOS میں UMA/VRAM کو کم سے کم ({0} MB) پر سیٹ کریں؛ Linux ضرورت پڑنے پر GPU کے ساتھ میموری بانٹتا ہے (GTT)",
   "Set up your phone": "اپنا فون سیٹ اپ کریں",
   "Settings": "ترتیبات",
-  "Settings, schedule, alerts, webhooks and templates, plus a copy of the chat server's model list. Backups contain private addresses, so keep them safe.": "ترتیبات، شیڈول، الرٹس، ویب ہکس اور ٹیمپلیٹس، ساتھ ہی چیٹ سرور کی ماڈل فہرست کی ایک نقل۔ بیک اپس میں نجی پتے ہوتے ہیں، اس لیے انہیں سنبھال کر رکھیں۔",
   "Settings: context, thinking, LoRA, chat template": "ترتیبات: سیاق، سوچ، LoRA، چیٹ ٹیمپلیٹ",
   "Settings: {a}": "ترتیبات: {a}",
   "Setup check": "سیٹ اپ کی جانچ",
@@ -2395,6 +2396,30 @@ export default {
   "\"{a}\" must be text": "\"{a}\" متن ہونا چاہیے",
   "could not restore from the trash: {a}": "ردی کی ٹوکری سے بحال نہیں ہو سکا: {a}",
   "not known": "معلوم نہیں",
+  "Settings, schedule, alerts, webhooks, templates and model notes, plus copies of the settings file and the chat server's model list. Backups contain private addresses, so keep them safe.": "ترتیبات، شیڈول، الرٹس، ویب ہکس، ٹیمپلیٹس اور ماڈلز کے نوٹس، ساتھ ہی ترتیبات کی فائل اور چیٹ سرور کے ماڈلز کی فہرست کی نقول۔ بیک اپ میں نجی پتے ہوتے ہیں، اس لیے انہیں محفوظ رکھیں۔",
+  "Model notes": "ماڈلز کے نوٹس",
+  "Settings are understood": "ترتیبات سمجھ لی گئی ہیں",
+  "every name and value in the file": "فائل کا ہر نام اور ہر قدر",
+  "Setting {a}": "ترتیب {a}",
+  "is not a setting that Hikma knows; it was left out": "ایسی ترتیب نہیں جسے حکمہ جانتا ہو؛ اسے چھوڑ دیا گیا",
+  "is not a section that Hikma knows; it was left out": "ایسا حصہ نہیں جسے حکمہ جانتا ہو؛ اسے چھوڑ دیا گیا",
+  "Did you mean {a}?": "کیا آپ کی مراد {a} تھی؟",
+  "It can be: {a}.": "یہ ہو سکتا ہے: {a}۔",
+  "Rename it to {a}. The old name works until {b}.": "اس کا نام {a} رکھ دیں۔ پرانا نام {b} تک کام کرے گا۔",
+  "Correct the line in the settings file.": "ترتیبات کی فائل میں یہ سطر درست کریں۔",
+  "Until it is corrected Hikma uses {a}.": "درست ہونے تک حکمہ {a} استعمال کرتا ہے۔",
+  "must be a number": "ایک عدد ہونا چاہیے",
+  "must be text": "متن ہونا چاہیے",
+  "must be {a}": "{a} ہونا چاہیے",
+  "must be one of {a}": "ان میں سے ایک ہونا چاہیے: {a}",
+  "dashboard ({device})": "ڈیش بورڈ ({device})",
+  "task": "کام",
+  "Python 3.11 or newer": "Python 3.11 یا اس سے نیا",
+  "Data folder fits this version": "ڈیٹا فولڈر اس ورژن کے مطابق ہے",
+  "layout {0}": "ترتیبِ ڈیٹا {0}",
+  "written by Hikma {a}, which is newer than this one": "اسے حکمہ {a} نے لکھا، جو اس ورژن سے نیا ہے",
+  "Update Hikma: git pull, or pipx upgrade hikma": "حکمہ اپ ڈیٹ کریں: git pull یا pipx upgrade hikma",
+  "{0}% charged": "{0}% چارج",
 };
 
 /* counted words, one form for each kind of number: "{0:day}" in a phrase (i18n.js says how) */

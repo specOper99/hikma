@@ -20,6 +20,8 @@ node --test tests/js/*.test.mjs        # the front end's logic, without a browse
 scripts/coverage.sh                    # the tests in four processes, and how much they reach (Python 3.14)
 scripts/browser-test.sh                # opens every page in Chrome or Chromium, against the demo
 python3 scripts/mutation.py access     # only after changing access, chatkeys or tools: do the tests notice mistakes? (bubblewrap)
+python3 scripts/promises.py --check    # is a command, an option or a setting gone that 1.x promises?
+python3 scripts/upgrade-test.py        # data of each release since 0.6: up to this version, and back (needs the tags)
 bin/hikma demo                         # the dashboard on made-up data: http://127.0.0.1:8099
 HIKMA_CONFIG=hikma.example.toml bin/hikma serve   # run from the checkout
 ```
@@ -43,6 +45,7 @@ front end has no build step. If something truly needs a library, raise it in an 
   needs a test for the refusal cases too.
 - **Words on screen** are for people who are not system administrators: say what happens, in plain language,
   and what to do about a problem.
+- **New commands and settings** go in `hikma help` or `src/hikma/example.toml`; then run `python3 scripts/promises.py`.
 - **New actions and routes** go in `API_HELP`, what they take in `src/hikma/accepts.py`, and an answer in `demo.py`.
   Then run `python3 scripts/make-api-docs.py && python3 scripts/openapi.py`. Tests fail if the API reference or the
   example config is out of date, and if an answer loses a field that `docs/openapi.json` promises
@@ -50,6 +53,8 @@ front end has no build step. If something truly needs a library, raise it in an 
 - Update `CHANGELOG.md` under "Unreleased".
 
 ## Translations
+
+[docs/translations.md](docs/translations.md) is for readers of a language. This part is about the files.
 
 The interface is written in English and translated in the browser (`src/hikma/static/js/i18n.js`). To add a language:
 

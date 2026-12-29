@@ -19,6 +19,7 @@ def test_api_reference_is_current():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert (ROOT / "docs/api.md").read_text() == mod.render(), "run: python3 scripts/make-api-docs.py"
+    assert (ROOT / "docs/commands.md").read_text() == mod.commands(), "run: python3 scripts/make-api-docs.py"
 
 
 def test_example_config_names_every_setting():
@@ -34,9 +35,32 @@ def test_example_config_names_every_setting():
 
 
 def test_links_between_documents_work():
-    for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md")]:
+    for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]:
         for target in re.findall(r"\]\((?!https?://|#)([^)#]+)", doc.read_text()):
             assert (doc.parent / target).exists(), f"{doc.name} links to {target}, which does not exist"
+
+
+def test_every_guide_can_be_found_from_the_first_page_of_the_guides():
+    index = (ROOT / "docs/README.md").read_text()
+    for doc in (ROOT / "docs").rglob("*.md"):
+        name = doc.relative_to(ROOT / "docs").as_posix()
+        assert name == "README.md" or f"]({name})" in index, f"docs/README.md does not name {name}"
+
+
+def test_the_operations_guide_explains_every_alert():
+    guide = (ROOT / "docs/operations.md").read_text()
+    keys = re.findall(r'"key": "([a-z-]+)"', (ROOT / "src/hikma/status.py").read_text())
+    assert len(keys) >= 9
+    for key in keys:
+        assert f"`{key + '<service>' if key.endswith('-') else key}`" in guide, f"docs/operations.md does not explain the alert {key}"
+
+
+def test_what_the_translations_page_says_about_readers_is_what_the_files_say():
+    page = (ROOT / "docs/translations.md").read_text()
+    for f in (ROOT / "src/hikma/static/js/i18n").glob("*.js"):
+        by = re.search(r'^export const reviewed = "(.*)";$', f.read_text(), re.M)
+        assert by, f"{f.name} does not say who read it"
+        assert not by[1] or by[1] in page, f"docs/translations.md does not name {by[1]}"
 
 
 def test_workflows_run_only_code_that_was_looked_at():
