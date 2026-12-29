@@ -79,6 +79,14 @@ def test_the_notes_of_a_tag():
         notes.notes("v3.0.0", "3.0.0", CHANGELOG)
 
 
+def test_a_link_in_the_notes_leads_somewhere_from_the_page_of_a_release():
+    said = notes.notes("v2.0.0", "2.0.0", "## [2.0.0] - 2027-01-02\n- [`a`](docs/a.md#b), [map](MAP.md), [c](https://example.com/c)\n")
+    at = "https://github.com/specOper99/hikma/blob/v2.0.0"
+    assert said == f"- [`a`]({at}/docs/a.md#b), [map]({at}/MAP.md), [c](https://example.com/c)"
+    named = re.findall(r"\]\((?![a-z]+:|#)([^)#]+)", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    assert named and not [n for n in named if not (ROOT / n).is_file()], "the changelog links to a file that is not there"
+
+
 def test_every_action_and_every_tool_in_the_workflows_is_pinned():
     for f in (ROOT / ".github/workflows").glob("*.yml"):
         text = f.read_text()
