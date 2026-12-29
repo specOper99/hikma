@@ -148,7 +148,8 @@ const had = new Map();
 export const have = (path, answer) => had.set(path, answer);
 const take = (path) => { const d = had.get(path); had.delete(path); return d ?? null; };
 export function useJSON(path, deps, every) {
-  const [d, setD] = useState(() => take(path)), [err, setErr] = useState(null);
+  const was = useRef(null);
+  const [d, setD] = useState(() => was.current = take(path)), [err, setErr] = useState(null);
   const load = useCallback(async () => {
     if (path == null) return;  // nothing to ask for yet
     try {
@@ -158,7 +159,8 @@ export function useJSON(path, deps, every) {
     catch (e) { setErr(e.message); }
   }, [path]);
   useEffect(() => {
-    load();
+    if (was.current == null) load();
+    was.current = null;
     const t = every && setInterval(() => { if (!document.hidden) load(); }, every);
     addEventListener("hikma-changed", load);  // something was undone
     return () => { clearInterval(t); removeEventListener("hikma-changed", load); };

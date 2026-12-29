@@ -111,6 +111,7 @@ def finished(t=None):
     end = time.monotonic() + 10
     while t["ended"] is None and time.monotonic() < end:
         threading.Event().wait(0.01)
+    t["_h"].thread.join(5)  # it says that it ended before the list of downloads is on the disk
     return t
 
 

@@ -107,6 +107,7 @@ export function Console({ S, ui, span }) {
 /* ---------------- trends (uPlot small multiples, synced crosshair) ---------------- */
 let plots = null;  // the library that draws the charts, fetched with the first of them
 const library = () => plots ??= new Promise((good, bad) => document.head.append(
+  Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/static/vendor/uplot.css" }),
   Object.assign(document.createElement("script"), { src: "/static/vendor/uplot.js", onload: good, onerror: bad })));
 export function Chart({ metric, data, stamp }) {
   const box = useRef(), plot = useRef(), latest = useRef(), [hover, setHover] = useState(null);

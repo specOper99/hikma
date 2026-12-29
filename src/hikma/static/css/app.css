@@ -119,7 +119,7 @@ a:hover { text-decoration-color: currentColor; }
 .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-#boot { display: grid; place-items: center; min-height: 60vh; color: var(--muted); font: var(--t4) var(--mono); }
+#boot { display: grid; place-items: center; min-height: 60vh; color: var(--muted); font: var(--t4) var(--sans); }
 
 /* ---------- buttons & controls ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 0 12px;

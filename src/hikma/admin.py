@@ -89,6 +89,7 @@ def task(kind, title, fn, *args) -> dict:
                 t["log"] = (t["log"] + [line])[-200:]
 
         cancelled = False
+        thread: threading.Thread
 
     handle = T()
     t["_h"] = handle
@@ -116,7 +117,8 @@ def task(kind, title, fn, *args) -> dict:
         if kind == "download":
             save_downloads()
 
-    threading.Thread(target=runner, daemon=True).start()
+    handle.thread = threading.Thread(target=runner, daemon=True)
+    handle.thread.start()
     return t
 
 

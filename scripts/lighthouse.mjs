@@ -1,5 +1,5 @@
 /* Google's Lighthouse against the demo: how fast a page is on a slow phone, whether everybody can use it, and whether it
-   follows good practice. Three runs a page, the middle one counts. Lighthouse is not part of Hikma and is not fetched
+   follows good practice. Five runs a page, the middle one counts. Lighthouse is not part of Hikma and is not fetched
    here: LIGHTHOUSE=<path to its cli/index.js> CHROME=<path> node scripts/lighthouse.mjs */
 import { spawn, execFile } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 
 const PAGES = { Overview: "", Models: "#models", Health: "#health", Tools: "#tools" };
 const GOALS = { performance: 90, accessibility: 100, "best-practices": 95 };
-const RUNS = 3, PORT = process.env.HIKMA_DEMO_PORT || "8094", site = `http://127.0.0.1:${PORT}/`;
+const RUNS = 5, PORT = process.env.HIKMA_DEMO_PORT || "8094", site = `http://127.0.0.1:${PORT}/`;
 const cli = process.env.LIGHTHOUSE;
 if (!cli) { console.error("LIGHTHOUSE is not set: the path of Lighthouse's cli/index.js"); process.exit(2); }
 
@@ -26,9 +26,10 @@ try {
     const got = [];
     for (let i = 0; i < RUNS; i++) {
       const file = join(out, `${name}-${i}.json`);
-      await run(process.execPath, [cli, site + hash, "--quiet", "--output=json", `--output-path=${file}`, "--max-wait-for-load=15000",
+      const once = () => run(process.execPath, [cli, site + hash, "--quiet", "--output=json", `--output-path=${file}`, "--max-wait-for-load=15000",
         `--only-categories=${Object.keys(GOALS).join(",")}`, "--chrome-flags=--headless=new --no-sandbox"],
       { env: { ...process.env, CHROME_PATH: process.env.CHROME || "" }, timeout: 120000 });
+      await once().catch(e => { console.error(`${name}: measured again, Lighthouse itself stopped (${String(e.stderr || e.message).trim().slice(0, 200)})`); return once(); });
       got.push(JSON.parse(readFileSync(file, "utf8")));
     }
     const cells = Object.entries(GOALS).map(([kind, goal]) => {
